@@ -1,0 +1,16 @@
+{
+  "name": "rig",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Rig — an Electron harness for infrastructure work",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @rig/desktop dev",
+    "build": "pnpm -r --if-present build",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "start": "pnpm --filter @rig/desktop start"
+  }
+}

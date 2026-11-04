@@ -1,0 +1,21 @@
+node_modules/
+dist/
+out/
+release/
+.cache/
+*.tsbuildinfo
+
+.env
+.env.*
+!.env.example
+
+*.log
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Python agent service (reserved for the live runtime)
+.venv/
+__pycache__/
+*.pyc

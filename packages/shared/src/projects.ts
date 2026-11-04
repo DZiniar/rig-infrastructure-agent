@@ -1,0 +1,41 @@
+import type { Project } from './types'
+
+const now = Date.now()
+
+export function seedProjects(): Project[] {
+  return [
+    {
+      id: 'prj_payments_prod',
+      name: 'payments-prod',
+      description: 'Payment gateway, ledger workers and the production AWS account.',
+      environment: 'production',
+      health: 'healthy',
+      provider: 'AWS',
+      region: 'eu-central-1',
+      createdAt: now - 1000 * 60 * 60 * 24 * 42,
+      lastActiveAt: now - 1000 * 60 * 12,
+    },
+    {
+      id: 'prj_edge_cluster',
+      name: 'edge-cluster',
+      description: 'Global edge nodes, DNS failover and TLS termination.',
+      environment: 'staging',
+      health: 'degraded',
+      provider: 'GCP',
+      region: 'europe-west4',
+      createdAt: now - 1000 * 60 * 60 * 24 * 18,
+      lastActiveAt: now - 1000 * 60 * 90,
+    },
+    {
+      id: 'prj_data_platform',
+      name: 'data-platform',
+      description: 'Ingestion pipelines, warehouse jobs and the analytics fleet.',
+      environment: 'development',
+      health: 'healthy',
+      provider: 'Local',
+      region: 'kind-rig-dev',
+      createdAt: now - 1000 * 60 * 60 * 24 * 7,
+      lastActiveAt: now - 1000 * 60 * 60 * 26,
+    },
+  ]
+}
