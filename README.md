@@ -3,9 +3,9 @@
 Electron-харнес для работы с инфраструктурой: проекты, чат с агентом и единый
 протокол событий. Заменяет прежний Go/TUI-проект `rig` из этого каталога.
 
-Пока это каркас с **локальным мок-агентом**: реальная модель и инструменты не
-подключены. Транспорт, IPC и поток событий уже настоящие — живой рантайм
-подставляется одним слоем.
+Пока это каркас: UI работает с **локальным мок-агентом**, но рядом уже подняты
+настоящий API с авторизацией и Python-сайдкар. Транспорт, IPC и поток событий
+настоящие — живой рантайм подключается одним слоем, без переделки UI.
 
 ## Что уже работает
 
@@ -15,6 +15,10 @@ Electron-харнес для работы с инфраструктурой: п�
 - Чат со стримингом: `status → tool → text → usage`, отмена посреди ответа.
 - Markdown-ответы с таблицами и кодом, tool-чипы, счётчик токенов.
 - Единый контракт событий в `@rig/shared`, пригодный для Python-сайдкара.
+- API (`apps/api`): Hono + Better Auth + SQLite, email/пароль, демо-аккаунт,
+  сессия, `/api/me`, `/api/config`, `/api/health`.
+- Python-сервис (`apps/agent`): FastAPI + LangGraph, NDJSON `/run` в формате
+  `ChatEvent`, `/health` и защита общим токеном или loopback.
 
 ## Стек
 
@@ -27,13 +31,27 @@ Electron-харнес для работы с инфраструктурой: п�
 | Markdown | `react-markdown` + `remark-gfm` |
 | Шрифты | Inter Variable, JetBrains Mono Variable |
 | Монорепо | pnpm workspaces |
+| API | Hono + Better Auth + SQLite (`better-sqlite3`) |
 | Агент (сейчас) | детерминированный мок в `@rig/shared` |
-| Агент (дальше) | Python FastAPI + LangGraph, как в `demo1` |
+| Агент (дальше) | Python FastAPI + LangGraph в `apps/agent` |
 
 ## Структура
 
 ```
 demo2/
+  apps/api/
+    src/config.ts             порт, секреты, demo-доступ, URL агента
+    src/db.ts                 SQLite для Better Auth
+    src/auth.ts               better-auth, анонимный плагин, demo-аккаунт
+    src/middleware/session.ts sessionMiddleware / requireSession / requireAdmin
+    src/app.ts                /api/health, /api/config, /api/me, /api/auth/*
+    src/index.ts              миграции схемы и запуск сервера
+  apps/agent/
+    pyproject.toml            FastAPI, LangGraph, OpenCode Go
+    rig_agent/config.py       чтение demo2/.env и apps/agent/.env
+    rig_agent/agents.py       системный промпт и блок контекста проекта
+    rig_agent/graph.py        LangGraph-граф (позже — tool node)
+    rig_agent/app.py          POST /run (NDJSON), GET /health, токен
   apps/desktop/
     electron.vite.config.ts   main / preload / renderer
     src/main/index.ts         окно, IPC, запуск мока
@@ -54,8 +72,20 @@ demo2/
 
 ```bash
 pnpm install
+cp .env.example .env   # вписать OPENCODE_API_KEY, если нужен живой агент
 pnpm dev          # electron-vite dev + HMR renderer
 ```
+
+API и агент — отдельные процессы:
+
+```bash
+pnpm dev:api      # Hono + Better Auth на http://localhost:8787
+pnpm dev:agent    # FastAPI + LangGraph на http://127.0.0.1:8788
+```
+
+Первый запуск API создаёт демо-аккаунт (`demo@rig.dev` / `rig-demo-2026`).
+Схему Better Auth можно прогнать вручную: `pnpm auth:migrate`. Агент без
+`OPENCODE_API_KEY` отвечает на `/health`, но `/run` возвращает 503.
 
 На NixOS Electron не находит системные GUI-библиотеки, поэтому запускайте через
 dev shell:
@@ -69,22 +99,24 @@ nix-shell --run 'pnpm dev'
 ```bash
 pnpm build        # сборка main, preload и renderer в apps/desktop/out
 pnpm start        # запуск собранного приложения
-pnpm typecheck    # tsc для shared и desktop
+pnpm typecheck    # tsc для shared, api и desktop
 ```
 
 ## Где мок и где живой рантайм
 
 Мок живёт в `packages/shared/src/mock-agent.ts`. Main-процесс подписывается на
 его async generator и отправляет события в renderer через `webContents.send`.
-Когда появится Python-сервис:
+Python-сервис в `apps/agent` уже отдаёт тот же набор событий:
 
-1. `apps/agent/` получает FastAPI + LangGraph (стек `demo1`).
-2. `src/main/agent-client.ts` читает NDJSON и приводит события к тем же
-   `ChatEvent`.
+1. `apps/agent` принимает `POST /run` и стримит NDJSON: `status`, `tool`,
+   `text`, `done`, `error`.
+2. `src/main/agent-client.ts` (следующий шаг) читает NDJSON и приводит события к
+   тем же `ChatEvent`.
 3. Renderer, preload и UI не меняются.
 
-Авторизация, approvals, реальные инструменты (`terraform`, `kubectl`, AWS) и
-хранение истории в этот каркас намеренно не добавлены.
+API с авторизацией уже поднят, но desktop пока не использует сессию: вход,
+привязка проектов к пользователю и approvals — следующие шаги. Реальные
+инструменты (`terraform`, `kubectl`, AWS) в этот каркас намеренно не добавлены.
 
 ## IPC
 
@@ -102,9 +134,11 @@ pnpm typecheck    # tsc для shared и desktop
 
 ## Дальше
 
-- `apps/agent`: Python-сайдкар из `demo1`, NDJSON over localhost.
-- Хранение проектов и тредов: SQLite в `app.getPath('userData')`.
+- `src/main/agent-client.ts`: спавн `uv run …` и чтение NDJSON, fallback на мок
+  без ключа.
+- Экран входа в desktop: сессия Better Auth из `apps/api`, привязка проектов к
+  пользователю.
+- Хранение проектов и тредов: SQLite в `app.getPath('userData')` или в API.
 - Политика approvals: риск инструмента, allow/deny, журнал запусков.
 - Инструменты: read-only облако, Terraform plan, Kubernetes.
-- Настройки модели и ключа OpenCode Go (только в main, никогда в renderer).
 - Упаковка: `electron-builder`, иконка, подпись, автозапуск сайдкара.

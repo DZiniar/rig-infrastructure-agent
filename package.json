@@ -9,8 +9,11 @@
   },
   "scripts": {
     "dev": "pnpm --filter @rig/desktop dev",
+    "dev:api": "pnpm --filter @rig/api dev",
+    "dev:agent": "uv run --directory apps/agent uvicorn rig_agent.app:app --host 127.0.0.1 --port 8788 --reload",
     "build": "pnpm -r --if-present build",
     "typecheck": "pnpm -r --if-present typecheck",
-    "start": "pnpm --filter @rig/desktop start"
+    "start": "pnpm --filter @rig/desktop start",
+    "auth:migrate": "pnpm --filter @rig/api auth:migrate"
   }
 }

@@ -12,9 +12,11 @@
 ## Состояние
 
 Каркас. Работает Electron-окно, проекты, создание проекта, чат со стримингом,
-tool-события, отмена и usage. Агент — детерминированный мок. Python-сайдкара,
-БД, ключей и реальных инструментов пока нет: по договорённости на этом этапе
-только фронт и моки.
+tool-события, отмена и usage. Агент в UI — детерминированный мок. Рядом
+инициализированы `apps/api` (Hono + Better Auth + SQLite) и `apps/agent`
+(FastAPI + LangGraph, NDJSON `/run`). Desktop ещё не подключён ни к сессии, ни к
+живому рантайму: это следующие шаги. Реальные инструменты и approvals не
+добавлены.
 
 ## Стек
 
@@ -26,8 +28,9 @@ tool-события, отмена и usage. Агент — детерминир�
 | Компоненты | shadcn-подход: cva + Radix + lucide, без готовой библиотеки |
 | Markdown | react-markdown + remark-gfm |
 | Монорепо | pnpm workspaces |
+| API | Hono + Better Auth + `better-sqlite3` |
 | Агент сейчас | мок-генератор в `packages/shared` |
-| Агент дальше | Python FastAPI + LangGraph + OpenCode Go (стек demo1) |
+| Агент дальше | Python FastAPI + LangGraph в `apps/agent` |
 
 ## Ключевые решения
 
@@ -68,6 +71,19 @@ tool-события, отмена и usage. Агент — детерминир�
   на macOS/Windows и обычных дистрибутивах он не нужен.
 - **Имена и копирайт — английские.** Интерфейс продуктовый и рассчитан на
   инфраструктурные команды; документация — русская, как в demo1.
+- **API отдельным процессом, а не в main.** Авторизация и будущие проекты живут
+  в `apps/api` (порт 8787), а не в Electron main: main остаётся тонким, а API
+  можно поднять и протестировать без окна. Better Auth с email/паролем, demo-
+  аккаунтом, анонимным плагином и SQLite повторяет проверенный стек demo1;
+  `sessionMiddleware`, `requireSession` и `requireAdmin` уже готовы для роутов.
+- **Python-сайдкар отдаёт ChatEvent, а не свой формат.** `apps/agent` использует
+  тот же `ChatEvent` (`status` / `tool` / `text` / `done` / `error`), что мок и
+  renderer. `/run` — NDJSON, `/health` — проверка модели. Защита: `x-agent-token`
+  при заданном `AGENT_SERVICE_TOKEN`, иначе только loopback. Без
+  `OPENCODE_API_KEY` `/run` отвечает 503, а UI продолжает работать на моке.
+- **Один `.env` на проект.** Оба сервиса читают `demo2/.env`, локальный
+  `apps/agent/.env` перекрывает его. Ключ модели никогда не попадает в renderer
+  и не коммитится.
 
 ## Поток одного сообщения
 
@@ -88,6 +104,19 @@ Composer → App.sendMessage
 ## Структура
 
 ```
+apps/api/
+  src/app.ts                /api/health, /api/config, /api/me, /api/auth/*
+  src/auth.ts               Better Auth, demo-аккаунт, admin по email
+  src/db.ts                 SQLite
+  src/middleware/session.ts гейты сессии
+  src/index.ts              запуск, ensureDemoAccount
+  src/migrate.ts            миграции Better Auth
+apps/agent/
+  pyproject.toml            FastAPI, LangGraph, OpenCode Go
+  rig_agent/app.py          POST /run (NDJSON), GET /health
+  rig_agent/graph.py        граф на MessagesState
+  rig_agent/agents.py       промпт и контекст проекта
+  rig_agent/config.py       .env и Settings
 apps/desktop/
   electron.vite.config.ts   три сборки: main, preload, renderer
   src/main/index.ts         окно, IPC, projects store, запуск run
@@ -110,11 +139,10 @@ shell.nix                   Electron libs для NixOS
 
 ## Следующие шаги
 
-1. `apps/agent/`: FastAPI + LangGraph, `POST /run` с NDJSON — портировать
-   минимальный набор из `demo1/agent-service`.
-2. `src/main/agent-client.ts`: спавн `uv run …` и чтение NDJSON, fallback на мок
-   без ключа.
-3. SQLite в `app.getPath('userData')`: проекты, треды, сообщения.
+1. `src/main/agent-client.ts`: спавн `uv run` / HTTP к `apps/agent`, чтение
+   NDJSON, fallback на мок без ключа.
+2. Экран входа в desktop и привязка проектов к пользователю через `apps/api`.
+3. SQLite в `app.getPath('userData')` или перенос проектов в API.
 4. Approvals: риск инструмента (`read` / `write` / `destructive`), диалог в UI,
    журнал запусков.
 5. Инструменты: AWS read-only, `terraform plan`, `kubectl get`.

@@ -15,7 +15,11 @@ release/
 .vscode/*
 !.vscode/extensions.json
 
-# Python agent service (reserved for the live runtime)
+# Python agent service
 .venv/
 __pycache__/
 *.pyc
+*.egg-info/
+
+# Local API data (SQLite, uploads)
+data/
