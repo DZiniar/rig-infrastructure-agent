@@ -17,6 +17,9 @@ Electron-харнес для работы с инфраструктурой: п�
 - Единый контракт событий в `@rig/shared`, пригодный для Python-сайдкара.
 - API (`apps/api`): Hono + Better Auth + SQLite, email/пароль, демо-аккаунт,
   сессия, `/api/me`, `/api/config`, `/api/health`.
+- Backoffice (`apps/backoffice`): отдельный веб-интерфейс для админов —
+  пользователи, сессии, провайдеры входа, график регистраций, экспорт CSV и
+  журнал действий. В продакшене API отдаёт собранный UI по `/admin`.
 - Python-сервис (`apps/agent`): FastAPI + LangGraph, NDJSON `/run` в формате
   `ChatEvent`, `/health` и защита общим токеном или loopback.
 
@@ -32,6 +35,7 @@ Electron-харнес для работы с инфраструктурой: п�
 | Шрифты | Inter Variable, JetBrains Mono Variable |
 | Монорепо | pnpm workspaces |
 | API | Hono + Better Auth + SQLite (`better-sqlite3`) |
+| Backoffice | React 19 + Vite, отдельное приложение, отдаётся API по `/admin` |
 | Агент (сейчас) | детерминированный мок в `@rig/shared` |
 | Агент (дальше) | Python FastAPI + LangGraph в `apps/agent` |
 
@@ -45,7 +49,18 @@ demo2/
     src/auth.ts               better-auth, анонимный плагин, demo-аккаунт
     src/middleware/session.ts sessionMiddleware / requireSession / requireAdmin
     src/app.ts                /api/health, /api/config, /api/me, /api/auth/*
-    src/index.ts              миграции схемы и запуск сервера
+    src/admin-store.ts        аналитика, списки, аудит, CSV
+    src/routes/admin.ts       /api/admin/* (только админы)
+    src/schema.ts             миграции Better Auth + admin_audit при старте
+    src/index.ts              схема, demo-аккаунт и запуск сервера
+  apps/backoffice/
+    index.html                точка входа отдельного админ-приложения
+    vite.config.ts            base /admin, dev-proxy /api → 8787
+    src/App.tsx               сессия, вход, разделы
+    src/components/           Login, Shell, StatCard, Pagination
+    src/pages/                Overview, Users, Sessions, Audit
+    src/lib/                  fetch-хук, форматирование
+    src/styles.css            тёмная тема, таблицы, графики
   apps/agent/
     pyproject.toml            FastAPI, LangGraph, OpenCode Go
     rig_agent/config.py       чтение demo2/.env и apps/agent/.env
@@ -79,13 +94,24 @@ pnpm dev          # electron-vite dev + HMR renderer
 API и агент — отдельные процессы:
 
 ```bash
-pnpm dev:api      # Hono + Better Auth на http://localhost:8787
-pnpm dev:agent    # FastAPI + LangGraph на http://127.0.0.1:8788
+pnpm dev:api        # Hono + Better Auth на http://localhost:8787
+pnpm dev:agent      # FastAPI + LangGraph на http://127.0.0.1:8788
+pnpm dev:backoffice # админка на http://localhost:5174
 ```
 
-Первый запуск API создаёт демо-аккаунт (`demo@rig.dev` / `rig-demo-2026`).
-Схему Better Auth можно прогнать вручную: `pnpm auth:migrate`. Агент без
-`OPENCODE_API_KEY` отвечает на `/health`, но `/run` возвращает 503.
+Первый запуск API создаёт демо-аккаунт (`demo@rig.dev` / `rig-demo-2026`) и
+таблицы Better Auth. Схему можно прогнать вручную: `pnpm auth:migrate`. Агент
+без `OPENCODE_API_KEY` отвечает на `/health`, но `/run` возвращает 503.
+
+Backoffice в dev ходит в API через Vite-прокси. Для продакшена соберите UI и
+откройте его с того же origin, что API:
+
+```bash
+pnpm build:backoffice   # apps/backoffice/dist
+pnpm dev:api            # UI на http://localhost:8787/admin
+```
+
+Доступ к `/admin` и `/api/admin/*` есть только у email из `ADMIN_EMAILS`.
 
 На NixOS Electron не находит системные GUI-библиотеки, поэтому запускайте через
 dev shell:
@@ -132,6 +158,22 @@ API с авторизацией уже поднят, но desktop пока не 
 `ChatEvent` — размеченное объединение: `status`, `tool`, `text`, `done`,
 `error`. Один и тот же тип будет отдавать живой сервис.
 
+## Backoffice
+
+Отдельное приложение `apps/backoffice`, доступное только админам. Вход — та же
+сессия Better Auth, что и у API; в dev работает через прокси, в продакшене
+собирается в `apps/backoffice/dist` и отдаётся API по `/admin`.
+
+| Раздел | Что показывает |
+| --- | --- |
+| Overview | пользователи, регистрации за 14 дней, активные сессии, провайдеры входа, состояние агента |
+| Users | поиск по email/имени, флаги admin/anonymous, последняя активность, экспорт CSV |
+| Sessions | активные и истёкшие сессии, клиент, IP, срок действия |
+| Audit log | привилегированные действия, сейчас — экспорт пользователей |
+
+Эндпоинты (`requireAdmin`): `GET /api/admin/overview`, `/users`,
+`/users/export`, `/sessions`, `/audit`. Экспорт пишет запись в `admin_audit`.
+
 ## Дальше
 
 - `src/main/agent-client.ts`: спавн `uv run …` и чтение NDJSON, fallback на мок
@@ -139,6 +181,8 @@ API с авторизацией уже поднят, но desktop пока не 
 - Экран входа в desktop: сессия Better Auth из `apps/api`, привязка проектов к
   пользователю.
 - Хранение проектов и тредов: SQLite в `app.getPath('userData')` или в API.
+- Расширить backoffice: проекты, запуски агента, расход токенов, управление
+  `ADMIN_EMAILS` через БД вместо переменной окружения.
 - Политика approvals: риск инструмента, allow/deny, журнал запусков.
 - Инструменты: read-only облако, Terraform plan, Kubernetes.
 - Упаковка: `electron-builder`, иконка, подпись, автозапуск сайдкара.

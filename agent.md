@@ -13,10 +13,10 @@
 
 Каркас. Работает Electron-окно, проекты, создание проекта, чат со стримингом,
 tool-события, отмена и usage. Агент в UI — детерминированный мок. Рядом
-инициализированы `apps/api` (Hono + Better Auth + SQLite) и `apps/agent`
-(FastAPI + LangGraph, NDJSON `/run`). Desktop ещё не подключён ни к сессии, ни к
-живому рантайму: это следующие шаги. Реальные инструменты и approvals не
-добавлены.
+инициализированы `apps/api` (Hono + Better Auth + SQLite), `apps/backoffice`
+(веб-админка на React/Vite) и `apps/agent` (FastAPI + LangGraph, NDJSON
+`/run`). Desktop ещё не подключён ни к сессии, ни к живому рантайму: это
+следующие шаги. Реальные инструменты и approvals не добавлены.
 
 ## Стек
 
@@ -29,6 +29,7 @@ tool-события, отмена и usage. Агент в UI — детерми�
 | Markdown | react-markdown + remark-gfm |
 | Монорепо | pnpm workspaces |
 | API | Hono + Better Auth + `better-sqlite3` |
+| Backoffice | React 19 + Vite, отдаётся API по `/admin` |
 | Агент сейчас | мок-генератор в `packages/shared` |
 | Агент дальше | Python FastAPI + LangGraph в `apps/agent` |
 
@@ -84,6 +85,14 @@ tool-события, отмена и usage. Агент в UI — детерми�
 - **Один `.env` на проект.** Оба сервиса читают `demo2/.env`, локальный
   `apps/agent/.env` перекрывает его. Ключ модели никогда не попадает в renderer
   и не коммитится.
+- **Backoffice — отдельное приложение, а не страница в API.** `apps/backoffice`
+  — самостоятельная Vite-сборка с тёмной темой Rig: Overview, Users, Sessions,
+  Audit. В dev она ходит в API через Vite-прокси на 5174; в продакшене API
+  отдаёт `dist` по `/admin` с того же origin, поэтому cookie сессии работают без
+  CORS. Доступ закрыт `requireAdmin`; admin определяется по `ADMIN_EMAILS`.
+  Аналитика читает таблицы Better Auth напрямую (`user`, `session`, `account`);
+  привилегированные действия пишутся в собственную `admin_audit`. Экспорт CSV —
+  первый такой аудит-ивент и пример расширения.
 
 ## Поток одного сообщения
 
@@ -105,12 +114,22 @@ Composer → App.sendMessage
 
 ```
 apps/api/
-  src/app.ts                /api/health, /api/config, /api/me, /api/auth/*
+  src/app.ts                /api/health, /api/config, /api/me, /api/auth/*, /admin
   src/auth.ts               Better Auth, demo-аккаунт, admin по email
   src/db.ts                 SQLite
   src/middleware/session.ts гейты сессии
+  src/admin-store.ts        overview, users, sessions, audit, CSV
+  src/routes/admin.ts       /api/admin/*
+  src/schema.ts             миграции Auth + admin_audit при старте
   src/index.ts              запуск, ensureDemoAccount
-  src/migrate.ts            миграции Better Auth
+  src/migrate.ts            ручной запуск миграций
+apps/backoffice/
+  vite.config.ts            base /admin, proxy /api
+  src/App.tsx               сессия, вход, разделы
+  src/components/           Login, Shell, StatCard, Pagination
+  src/pages/                Overview, Users, Sessions, Audit
+  src/lib/                  useAdminData, форматирование
+  src/styles.css            тёмная тема и графики
 apps/agent/
   pyproject.toml            FastAPI, LangGraph, OpenCode Go
   rig_agent/app.py          POST /run (NDJSON), GET /health
@@ -143,7 +162,8 @@ shell.nix                   Electron libs для NixOS
    NDJSON, fallback на мок без ключа.
 2. Экран входа в desktop и привязка проектов к пользователю через `apps/api`.
 3. SQLite в `app.getPath('userData')` или перенос проектов в API.
-4. Approvals: риск инструмента (`read` / `write` / `destructive`), диалог в UI,
+4. Backoffice: проекты, запуски агента, расход токенов, управление админами.
+5. Approvals: риск инструмента (`read` / `write` / `destructive`), диалог в UI,
    журнал запусков.
-5. Инструменты: AWS read-only, `terraform plan`, `kubectl get`.
-6. Упаковка: electron-builder, иконка, подпись, автозапуск сайдкара.
+6. Инструменты: AWS read-only, `terraform plan`, `kubectl get`.
+7. Упаковка: electron-builder, иконка, подпись, автозапуск сайдкара.
