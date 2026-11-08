@@ -17,11 +17,14 @@ Electron-харнес для работы с инфраструктурой: п�
 - Единый контракт событий в `@rig/shared`, пригодный для Python-сайдкара.
 - API (`apps/api`): Hono + Better Auth + SQLite, email/пароль, демо-аккаунт,
   сессия, `/api/me`, `/api/config`, `/api/health`.
+- Web-портал (`apps/web`): отдельное приложение для обычных пользователей —
+  вход и регистрация, приветствие, проекты, данные аккаунта.
 - Backoffice (`apps/backoffice`): отдельный веб-интерфейс для админов —
   пользователи, сессии, провайдеры входа, график регистраций, экспорт CSV и
   журнал действий. В продакшене API отдаёт собранный UI по `/admin`.
 - Python-сервис (`apps/agent`): FastAPI + LangGraph, NDJSON `/run` в формате
   `ChatEvent`, `/health` и защита общим токеном или loopback.
+- Docker Compose: четыре независимых сервиса — `web`, `admin`, `api`, `agent`.
 
 ## Стек
 
@@ -35,7 +38,9 @@ Electron-харнес для работы с инфраструктурой: п�
 | Шрифты | Inter Variable, JetBrains Mono Variable |
 | Монорепо | pnpm workspaces |
 | API | Hono + Better Auth + SQLite (`better-sqlite3`) |
+| Web | React 19 + Vite, отдельное приложение для пользователей |
 | Backoffice | React 19 + Vite, отдельное приложение, отдаётся API по `/admin` |
+| Docker | отдельные образы nginx для web и admin, node для API, uv для агента |
 | Агент (сейчас) | детерминированный мок в `@rig/shared` |
 | Агент (дальше) | Python FastAPI + LangGraph в `apps/agent` |
 
@@ -61,6 +66,14 @@ demo2/
     src/pages/                Overview, Users, Sessions, Audit
     src/lib/                  fetch-хук, форматирование
     src/styles.css            тёмная тема, таблицы, графики
+    Dockerfile, nginx.conf    самостоятельный админ-сервис (порт 80)
+  apps/web/
+    index.html                точка входа пользовательского портала
+    vite.config.ts            base /, dev-proxy /api → 8787
+    src/App.tsx               сессия, вход, welcome
+    src/components/           Login (вход и регистрация), Welcome
+    src/styles.css            тёмная тема портала
+    Dockerfile, nginx.conf    самостоятельный пользовательский сервис
   apps/agent/
     pyproject.toml            FastAPI, LangGraph, OpenCode Go
     rig_agent/config.py       чтение demo2/.env и apps/agent/.env
@@ -81,6 +94,7 @@ demo2/
     src/projects.ts           seed-проекты
     src/mock-agent.ts         генератор событий мок-агента
   shell.nix                   GUI-библиотеки Electron для NixOS
+  docker-compose.yml          web, admin, api и agent отдельными сервисами
 ```
 
 ## Запуск
@@ -96,6 +110,7 @@ API и агент — отдельные процессы:
 ```bash
 pnpm dev:api        # Hono + Better Auth на http://localhost:8787
 pnpm dev:agent      # FastAPI + LangGraph на http://127.0.0.1:8788
+pnpm dev:web        # портал пользователей на http://localhost:5175
 pnpm dev:backoffice # админка на http://localhost:5174
 ```
 
@@ -113,6 +128,29 @@ pnpm dev:api            # UI на http://localhost:8787/admin
 
 Доступ к `/admin` и `/api/admin/*` есть только у email из `ADMIN_EMAILS`.
 
+### Docker
+
+Пользовательский портал и админка — **разные сервисы и разные контейнеры**.
+Каждый nginx-контейнер проксирует `/api` в `api`, поэтому cookie сессии
+same-origin и CORS не участвует.
+
+```bash
+cp .env.example .env    # секрет, demo-доступ, ADMIN_EMAILS, ключ агента
+docker compose up --build
+```
+
+| Сервис | URL | Что это |
+| --- | --- | --- |
+| `web` | http://localhost:8080 | портал обычных пользователей |
+| `admin` | http://localhost:8081 | админ-консоль |
+| `api` | http://localhost:8787 | Hono + Better Auth + SQLite |
+| `agent` | http://localhost:8788 | FastAPI + LangGraph |
+
+SQLite живёт в volume `rig-data`. `ADMIN_URL=http://localhost:8081` сообщает
+порталу ссылку на админку; `APP_ORIGINS` должен содержать оба публичных origin.
+`BETTER_AUTH_SECRET` в compose по умолчанию демонстрационный — замените его вне
+локального стенда.
+
 На NixOS Electron не находит системные GUI-библиотеки, поэтому запускайте через
 dev shell:
 
@@ -125,7 +163,7 @@ nix-shell --run 'pnpm dev'
 ```bash
 pnpm build        # сборка main, preload и renderer в apps/desktop/out
 pnpm start        # запуск собранного приложения
-pnpm typecheck    # tsc для shared, api и desktop
+pnpm typecheck    # tsc для shared, api, web, backoffice и desktop
 ```
 
 ## Где мок и где живой рантайм
@@ -157,6 +195,17 @@ API с авторизацией уже поднят, но desktop пока не 
 
 `ChatEvent` — размеченное объединение: `status`, `tool`, `text`, `done`,
 `error`. Один и тот же тип будет отдавать живой сервис.
+
+## Web-портал
+
+`apps/web` — точка входа обычного пользователя: вход по email/паролю или
+регистрация, приветственный экран, список проектов из `/api/projects`, статус
+агента и данные аккаунта. Админам дополнительно показывается ссылка на
+`ADMIN_URL`, но сам портал не требует прав администратора.
+
+В dev — `pnpm dev:web` (http://localhost:5175), в Docker — отдельный сервис
+`web` (http://localhost:8080). Оба варианта проксируют `/api`, поэтому сессия
+Better Auth работает без CORS.
 
 ## Backoffice
 

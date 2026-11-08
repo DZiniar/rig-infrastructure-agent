@@ -12,8 +12,12 @@
     "dev:api": "pnpm --filter @rig/api dev",
     "dev:agent": "uv run --directory apps/agent uvicorn rig_agent.app:app --host 127.0.0.1 --port 8788 --reload",
     "dev:backoffice": "pnpm --filter @rig/backoffice dev",
+    "dev:web": "pnpm --filter @rig/web dev",
     "build": "pnpm -r --if-present build",
     "build:backoffice": "pnpm --filter @rig/backoffice build",
+    "build:web": "pnpm --filter @rig/web build",
+    "docker:up": "docker compose up --build",
+    "docker:down": "docker compose down",
     "typecheck": "pnpm -r --if-present typecheck",
     "start": "pnpm --filter @rig/desktop start",
     "auth:migrate": "pnpm --filter @rig/api auth:migrate"

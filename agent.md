@@ -13,10 +13,12 @@
 
 Каркас. Работает Electron-окно, проекты, создание проекта, чат со стримингом,
 tool-события, отмена и usage. Агент в UI — детерминированный мок. Рядом
-инициализированы `apps/api` (Hono + Better Auth + SQLite), `apps/backoffice`
-(веб-админка на React/Vite) и `apps/agent` (FastAPI + LangGraph, NDJSON
-`/run`). Desktop ещё не подключён ни к сессии, ни к живому рантайму: это
-следующие шаги. Реальные инструменты и approvals не добавлены.
+инициализированы `apps/api` (Hono + Better Auth + SQLite), `apps/web` (портал
+обычных пользователей: вход, регистрация, приветствие, проекты),
+`apps/backoffice` (веб-админка на React/Vite) и `apps/agent` (FastAPI +
+LangGraph, NDJSON `/run`). Все четыре сервиса разведены по контейнерам в
+`docker-compose.yml`. Desktop ещё не подключён ни к сессии, ни к живому
+рантайму: это следующие шаги. Реальные инструменты и approvals не добавлены.
 
 ## Стек
 
@@ -29,6 +31,7 @@ tool-события, отмена и usage. Агент в UI — детерми�
 | Markdown | react-markdown + remark-gfm |
 | Монорепо | pnpm workspaces |
 | API | Hono + Better Auth + `better-sqlite3` |
+| Web | React 19 + Vite, портал пользователей |
 | Backoffice | React 19 + Vite, отдаётся API по `/admin` |
 | Агент сейчас | мок-генератор в `packages/shared` |
 | Агент дальше | Python FastAPI + LangGraph в `apps/agent` |
@@ -93,6 +96,17 @@ tool-события, отмена и usage. Агент в UI — детерми�
   Аналитика читает таблицы Better Auth напрямую (`user`, `session`, `account`);
   привилегированные действия пишутся в собственную `admin_audit`. Экспорт CSV —
   первый такой аудит-ивент и пример расширения.
+- **Портал пользователей — отдельное приложение.** `apps/web` не требует прав
+  админа: вход/регистрация, приветствие, проекты и аккаунт. Он не встроен в API,
+  а живёт на своём origin; в dev ходит через Vite-прокси, в Docker — через
+  nginx. Ссылка на админку приходит из `/api/config` (`ADMIN_URL`) и видна
+  только админам.
+- **Web и admin — обязательно разные контейнеры.** `docker-compose.yml` поднимает
+  четыре сервиса: `web` (8080), `admin` (8081), `api` (8787), `agent` (8788).
+  Каждый UI-контейнер — nginx со своей сборкой и прокси `/api` → `api`, поэтому
+  cookie сессии same-origin и CORS не нужен. Backoffice собирается с
+  `VITE_BASE=/` для отдельного хоста; тот же код без переменной остаётся на
+  `/admin` для раздачи из API. SQLite — в volume `rig-data`.
 
 ## Поток одного сообщения
 
@@ -130,6 +144,13 @@ apps/backoffice/
   src/pages/                Overview, Users, Sessions, Audit
   src/lib/                  useAdminData, форматирование
   src/styles.css            тёмная тема и графики
+  Dockerfile, nginx.conf    отдельный админ-сервис
+apps/web/
+  vite.config.ts            base /, proxy /api
+  src/App.tsx               сессия, вход, welcome
+  src/components/           Login (вход/регистрация), Welcome
+  src/styles.css            тёмная тема портала
+  Dockerfile, nginx.conf    отдельный пользовательский сервис
 apps/agent/
   pyproject.toml            FastAPI, LangGraph, OpenCode Go
   rig_agent/app.py          POST /run (NDJSON), GET /health
@@ -154,6 +175,7 @@ packages/shared/src/
   projects.ts               seed-проекты
   mock-agent.ts             мок-рантайм
 shell.nix                   Electron libs для NixOS
+docker-compose.yml          web / admin / api / agent
 ```
 
 ## Следующие шаги
