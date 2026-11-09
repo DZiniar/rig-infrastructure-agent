@@ -108,11 +108,31 @@ pnpm dev          # electron-vite dev + HMR renderer
 API и агент — отдельные процессы:
 
 ```bash
+pnpm dev:all        # всё сразу: API, агент, админка, портал и десктоп
 pnpm dev:api        # Hono + Better Auth на http://localhost:8787
 pnpm dev:agent      # FastAPI + LangGraph на http://127.0.0.1:8788
 pnpm dev:web        # портал пользователей на http://localhost:5175
 pnpm dev:backoffice # админка на http://localhost:5174
 ```
+
+`pnpm dev:all` запускает всё в одном терминале с префиксами в логах и
+останавливает все процессы по Ctrl+C. Ненужные приложения можно пропустить:
+`SKIP="desktop" pnpm dev:all` или `SKIP="desktop,agent" pnpm dev:all`.
+
+То же самое через Makefile:
+
+```bash
+make dev                 # всё сразу
+make dev SKIP=desktop    # без Electron
+make nix-dev             # принудительно в nix-shell
+make help                # остальные команды
+```
+
+На NixOS `make dev` сам перезапускается в `nix-shell`, если должен стартовать
+десктоп: Electron нужны библиотеки из `shell.nix`. Отключить автозапуск:
+`NO_NIX=1 make dev`. Если 5174/5175 заняты (например, запущен demo1), скрипт
+возьмёт 5274/5275. В конце работы печатается список приложений и их фактические
+адреса.
 
 Первый запуск API создаёт демо-аккаунт (`demo@rig.dev` / `rig-demo-2026`) и
 таблицы Better Auth. Схему можно прогнать вручную: `pnpm auth:migrate`. Агент
