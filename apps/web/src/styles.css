@@ -1,18 +1,18 @@
 :root {
   color-scheme: dark;
-  --background: #0a0b0d;
-  --sidebar: #0d0f12;
-  --card: #121519;
-  --card-2: #161a1f;
-  --foreground: #f2f4f5;
-  --muted: #8b939c;
-  --muted-2: #626a73;
-  --border: #272c33;
-  --input: #1b2026;
-  --accent: #3ddc97;
-  --accent-dim: rgba(61, 220, 151, 0.12);
-  --warn: #e3b341;
-  --danger: #f16a6a;
+  --background: #0c0e11;
+  --sidebar: #101318;
+  --card: #15191f;
+  --card-2: #1a1f26;
+  --foreground: #f5f7f8;
+  --muted: #98a1ab;
+  --muted-2: #6d7680;
+  --border: #2f353d;
+  --input: #1f252c;
+  --accent: #4bf0a7;
+  --accent-dim: rgba(75, 240, 167, 0.14);
+  --warn: #f2c14e;
+  --danger: #ff7b7b;
   --radius: 8px;
   --font:
     'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI',
@@ -66,8 +66,8 @@ code,
   gap: 24px;
   padding: 32px 16px;
   background:
-    radial-gradient(circle at 20% 0%, rgba(61, 220, 151, 0.08), transparent 45%),
-    radial-gradient(circle at 90% 90%, rgba(61, 220, 151, 0.04), transparent 40%),
+    radial-gradient(circle at 20% 0%, rgba(75, 240, 167, 0.1), transparent 45%),
+    radial-gradient(circle at 90% 90%, rgba(75, 240, 167, 0.06), transparent 40%),
     var(--background);
 }
 
@@ -134,7 +134,7 @@ code,
   height: 34px;
   border-radius: 8px;
   background: var(--accent-dim);
-  border: 1px solid rgba(61, 220, 151, 0.35);
+  border: 1px solid rgba(75, 240, 167, 0.38);
   color: var(--accent);
   font-weight: 700;
   font-family: var(--mono);
@@ -213,7 +213,7 @@ input {
 
 input:focus {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(61, 220, 151, 0.15);
+  box-shadow: 0 0 0 3px rgba(75, 240, 167, 0.18);
 }
 
 .button {
@@ -240,12 +240,12 @@ input:focus {
 
 .button.primary {
   background: var(--accent);
-  color: #04110b;
+  color: #04130c;
   font-weight: 600;
 }
 
 .button.primary:hover:not(:disabled) {
-  background: #63e8ad;
+  background: #6bffb9;
 }
 
 .button.ghost {
@@ -256,7 +256,7 @@ input:focus {
 
 .button.ghost:hover:not(:disabled) {
   background: var(--card-2);
-  border-color: #3a414a;
+  border-color: #454d57;
 }
 
 .button.small {
@@ -270,7 +270,7 @@ input:focus {
   border: 1px solid rgba(241, 106, 106, 0.35);
   border-radius: var(--radius);
   background: rgba(241, 106, 106, 0.08);
-  color: #ffb4b4;
+  color: #ffc2c2;
   font-size: 13px;
 }
 
@@ -292,7 +292,7 @@ input:focus {
   gap: 16px;
   padding: 14px clamp(16px, 4vw, 48px);
   border-bottom: 1px solid var(--border);
-  background: rgba(10, 11, 13, 0.85);
+  background: rgba(12, 14, 17, 0.85);
   backdrop-filter: blur(12px);
 }
 
@@ -471,7 +471,7 @@ input:focus {
   width: 34px;
   height: 34px;
   margin-bottom: 4px;
-  border: 1px solid rgba(61, 220, 151, 0.25);
+  border: 1px solid rgba(75, 240, 167, 0.28);
   border-radius: 50%;
   background: var(--accent-dim);
   color: var(--accent);
