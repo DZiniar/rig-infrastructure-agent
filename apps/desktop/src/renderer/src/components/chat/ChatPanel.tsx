@@ -328,7 +328,7 @@ export function ChatPanel({
   const turns = messages.filter((message) => message.role === 'user').length
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <header className="app-drag flex h-14 shrink-0 items-center gap-3 border-b border-border/60 px-5">
         <div className="flex min-w-0 items-center gap-2">
           <h1 className="truncate text-[13.5px] font-semibold tracking-tight">

@@ -11,7 +11,7 @@
     "dev": "pnpm --filter @rig/desktop dev",
     "dev:all": "bash scripts/dev-all.sh",
     "dev:api": "pnpm --filter @rig/api dev",
-    "dev:agent": "uv run --directory apps/agent uvicorn rig_agent.app:app --host 127.0.0.1 --port 8788 --reload",
+    "dev:agent": "uv run --directory apps/agent uvicorn rig_agent.app:app --host 127.0.0.1 --port ${PORT:-8788} --reload",
     "dev:backoffice": "pnpm --filter @rig/backoffice dev",
     "dev:web": "pnpm --filter @rig/web dev",
     "build": "pnpm -r --if-present build",

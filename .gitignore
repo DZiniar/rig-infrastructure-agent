@@ -23,3 +23,6 @@ __pycache__/
 
 # Local API data (SQLite, uploads)
 data/
+
+# Local development process ids
+.dev/
