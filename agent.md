@@ -11,14 +11,16 @@
 
 ## Состояние
 
-Каркас. Работает Electron-окно, проекты, создание проекта, чат со стримингом,
-tool-события, отмена и usage. Агент в UI — детерминированный мок. Рядом
-инициализированы `apps/api` (Hono + Better Auth + SQLite), `apps/web` (портал
-обычных пользователей: вход, регистрация, приветствие, проекты),
-`apps/backoffice` (веб-админка на React/Vite) и `apps/agent` (FastAPI +
-LangGraph, NDJSON `/run`). Все четыре сервиса разведены по контейнерам в
-`docker-compose.yml`. Desktop ещё не подключён ни к сессии, ни к живому
-рантайму: это следующие шаги. Реальные инструменты и approvals не добавлены.
+Каркас с живым агентом. Работает Electron-окно, проекты, создание проекта, чат
+со стримингом, tool-события, отмена и usage. Desktop ходит в `apps/agent`
+(FastAPI + LangGraph) по HTTP/NDJSON, показывает модель и статус `LIVE`; если
+ключ не задан или сервис выключен, до первого события откатывается на
+детерминированный мок. Рядом инициализированы `apps/api` (Hono + Better Auth +
+SQLite), `apps/web` (портал обычных пользователей: вход, регистрация,
+приветствие, проекты) и `apps/backoffice` (веб-админка на React/Vite). Все
+четыре сервиса разведены по контейнерам в `docker-compose.yml`. Desktop ещё не
+подключён к сессии API: это следующий шаг. Реальные инструменты и approvals не
+добавлены.
 
 ## Стек
 
@@ -33,8 +35,8 @@ LangGraph, NDJSON `/run`). Все четыре сервиса разведены
 | API | Hono + Better Auth + `better-sqlite3` |
 | Web | React 19 + Vite, портал пользователей |
 | Backoffice | React 19 + Vite, отдаётся API по `/admin` |
-| Агент сейчас | мок-генератор в `packages/shared` |
-| Агент дальше | Python FastAPI + LangGraph в `apps/agent` |
+| Агент сейчас | Python FastAPI + LangGraph, HTTP/NDJSON; мок как fallback |
+| Агент дальше | инструменты, approvals и журнал запусков |
 
 ## Ключевые решения
 
@@ -45,13 +47,15 @@ LangGraph, NDJSON `/run`). Все четыре сервиса разведены
   только self и inline-стили.
 - **Протокол событий — общий тип, а не UI-детали.** `ChatEvent` в
   `packages/shared/src/types.ts` описывает `status`, `tool`, `text`, `done`,
-  `error`. Мок и будущий Python-сервис отдают одно и то же, поэтому замена
-  продюсера не трогает renderer. `ChatEvent` намеренно повторяет форму стрима
-  demo1, чтобы sidecar встал без переделки UI.
-- **Мок живёт в main, но код общий.** `mockAgentRun` — async generator в
-  `packages/shared`. Main запускает его, проверяет `AbortSignal` и пересылает
-  события. Это позволяет позже заменить генератор HTTP-клиентом к Python и
-  сохранить main тонким.
+  `error`. Мок и Python-сервис отдают одно и то же, поэтому замена продюсера не
+  трогает renderer. `ChatEvent` намеренно повторяет форму стрима demo1, чтобы
+  sidecar встал без переделки UI.
+- **Живой агент — HTTP-клиент в main, мок — fallback.** `agent-client.ts`
+  читает `demo2/.env`, проверяет `/health`, стримит `/run` и разбирает NDJSON в
+  `ChatEvent`. Если сервис недоступен или ключа нет, main до первого события
+  запускает `mockAgentRun` из `packages/shared`; renderer и UI не меняются.
+  Модель и режим приходят в `app:info`, поэтому сайдбар показывает `LIVE` или
+  `MOCK`.
 - **Проект — единица контекста.** У проекта есть окружение, провайдер, регион,
   здоровье и описание. Чат, история запусков и approvals будут привязаны к
   проекту, а не к глобальному окну. Сейчас проекты лежат в памяти main; API уже
@@ -114,7 +118,9 @@ LangGraph, NDJSON `/run`). Все четыре сервиса разведены
 Composer → App.sendMessage
   → window.rig.sendChat({ runId, projectId, message, history })
     → ipcMain 'chat:send'
-      → mockAgentRun(...)  // позже: POST /run к Python
+      → streamAgentRun(...)          // POST /run к Python
+        → NDJSON: status / tool / text / done
+        ↳ при ошибке до первого события — mockAgentRun(...)
         → status planning
         → tool running → tool done
         → status thinking / executing
@@ -160,6 +166,7 @@ apps/agent/
 apps/desktop/
   electron.vite.config.ts   три сборки: main, preload, renderer
   src/main/index.ts         окно, IPC, projects store, запуск run
+  src/main/agent-client.ts  .env, /health, NDJSON /run, fallback на мок
   src/preload/index.ts      contextBridge → RigApi
   src/preload/index.d.ts    Window.rig для renderer
   src/renderer/src/
@@ -195,8 +202,8 @@ docker-compose.yml          web / admin / api / agent
 
 ## Следующие шаги
 
-1. `src/main/agent-client.ts`: спавн `uv run` / HTTP к `apps/agent`, чтение
-   NDJSON, fallback на мок без ключа.
+1. Автозапуск и переподключение сайдкара: спавн `uv run` из desktop, если агент
+   поднялся позже окна. HTTP-клиент и fallback на мок уже есть.
 2. Экран входа в desktop и привязка проектов к пользователю через `apps/api`.
 3. SQLite в `app.getPath('userData')` или перенос проектов в API.
 4. Backoffice: проекты, запуски агента, расход токенов, управление админами.

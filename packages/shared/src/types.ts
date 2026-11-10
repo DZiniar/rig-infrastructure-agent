@@ -20,7 +20,8 @@ export type AppInfo = {
   name: string
   version: string
   platform: string
-  runtime: 'mock'
+  runtime: 'mock' | 'live'
+  model?: string
 }
 
 export type CreateProjectInput = {

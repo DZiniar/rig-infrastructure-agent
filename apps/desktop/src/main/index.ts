@@ -12,6 +12,7 @@ import {
   type Environment,
   type Project,
 } from '@rig/shared'
+import { probeAgent, streamAgentRun } from './agent-client'
 
 const projects: Project[] = seedProjects()
 const runs = new Map<string, AbortController>()
@@ -33,7 +34,7 @@ function createWindow(): BrowserWindow {
     minHeight: 680,
     show: false,
     autoHideMenuBar: true,
-    backgroundColor: '#0a0b0d',
+    backgroundColor: '#0c0e11',
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -61,12 +62,16 @@ function createWindow(): BrowserWindow {
 }
 
 function registerIpc(): void {
-  ipcMain.handle('app:info', (): AppInfo => ({
-    name: 'Rig',
-    version: app.getVersion(),
-    platform: process.platform,
-    runtime: 'mock',
-  }))
+  ipcMain.handle('app:info', async (): Promise<AppInfo> => {
+    const agent = await probeAgent()
+    return {
+      name: 'Rig',
+      version: app.getVersion(),
+      platform: process.platform,
+      runtime: agent.live ? 'live' : 'mock',
+      model: agent.live ? agent.model : undefined,
+    }
+  })
 
   ipcMain.handle('projects:list', (): Project[] => [...projects])
 
@@ -123,12 +128,32 @@ async function streamReply(
   project: Project,
   controller: AbortController,
 ): Promise<void> {
+  let forwarded = false
   const send = (event: ChatEvent) => {
     if (sender.isDestroyed()) return
+    forwarded = true
     sender.send('chat:event', { runId: request.runId, event })
   }
 
   try {
+    // Prefer the live LangGraph service. It may be down or missing a key;
+    // in that case fall back to the mock before anything reached the UI.
+    try {
+      for await (const event of streamAgentRun(
+        request,
+        project,
+        controller.signal,
+      )) {
+        if (controller.signal.aborted) return
+        send(event)
+      }
+      return
+    } catch (error) {
+      if (controller.signal.aborted) return
+      if (forwarded) throw error
+      console.warn('Live agent unavailable, using the mock runtime:', error)
+    }
+
     for await (const event of mockAgentRun(
       request,
       project,
@@ -141,8 +166,7 @@ async function streamReply(
     if (!controller.signal.aborted) {
       send({
         type: 'error',
-        message:
-          error instanceof Error ? error.message : 'The mock run failed.',
+        message: error instanceof Error ? error.message : 'The run failed.',
       })
     }
   } finally {

@@ -172,6 +172,13 @@ export default function App() {
       assistantId: assistantMessage.id,
     })
 
+    // The agent may have started after the window did; refresh the runtime
+    // badge so a live run does not stay labelled as mock.
+    void window.rig
+      .getAppInfo()
+      .then(setAppInfo)
+      .catch(() => undefined)
+
     try {
       await window.rig.sendChat({
         runId,
@@ -246,6 +253,8 @@ export default function App() {
         <ChatPanel
           project={activeProject}
           messages={activeMessages}
+          runtime={appInfo?.runtime ?? 'mock'}
+          model={appInfo?.model}
           running={run !== null && run.projectId === activeProject?.id}
           busyElsewhere={run !== null && run.projectId !== activeProject?.id}
           onSend={(text) => void sendMessage(text)}

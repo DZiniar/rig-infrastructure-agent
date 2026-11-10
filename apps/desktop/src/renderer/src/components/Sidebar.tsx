@@ -42,6 +42,7 @@ export function Sidebar({
   onCreate,
 }: SidebarProps) {
   const isMac = appInfo?.platform === 'darwin'
+  const live = appInfo?.runtime === 'live'
 
   return (
     <aside className="flex w-[276px] shrink-0 flex-col border-r border-sidebar-border bg-sidebar">
@@ -139,18 +140,24 @@ export function Sidebar({
               <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-400/60" />
               <span className="relative inline-flex size-2 rounded-full bg-emerald-400" />
             </span>
-            <span className="text-[11.5px] font-medium">Local mock runtime</span>
+            <span className="text-[11.5px] font-medium">
+              {live ? 'Live LangGraph runtime' : 'Local mock runtime'}
+            </span>
             <Badge variant="outline" className="ml-auto px-1.5 py-0 text-[9px]">
-              MOCK
+              {live ? 'LIVE' : 'MOCK'}
             </Badge>
           </div>
           <p className="mt-1.5 text-[10.5px] leading-relaxed text-muted-foreground">
-            No model key, no tools. The live LangGraph sidecar comes next.
+            {live
+              ? `${appInfo?.model ?? 'OpenCode Go'} connected. Tools are still read-only.`
+              : 'No model key yet. The live LangGraph sidecar takes over when the agent is up.'}
           </p>
           <div className="mt-2 flex items-center gap-1.5 text-[10px] text-muted-foreground/70">
             <Radio className="size-3 text-ring/70" />
-            <span className="font-mono">127.0.0.1</span>
-            <span className="ml-auto font-mono">offline</span>
+            <span className="font-mono">127.0.0.1:8788</span>
+            <span className="ml-auto font-mono">
+              {live ? 'online' : 'offline'}
+            </span>
           </div>
         </div>
       </div>

@@ -24,7 +24,7 @@ import {
 } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import type { Project, ToolCall } from '@rig/shared'
+import type { AppInfo, Project, ToolCall } from '@rig/shared'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
@@ -39,6 +39,8 @@ import {
 type ChatPanelProps = {
   project: Project | null
   messages: UiMessage[]
+  runtime: AppInfo['runtime']
+  model?: string
   running: boolean
   busyElsewhere: boolean
   onSend: (text: string) => void
@@ -120,7 +122,15 @@ function ToolStrip({ tools }: { tools: ToolCall[] }) {
   )
 }
 
-function AssistantMessage({ message }: { message: UiMessage }) {
+function AssistantMessage({
+  message,
+  runtime,
+  model,
+}: {
+  message: UiMessage
+  runtime: AppInfo['runtime']
+  model?: string
+}) {
   const working = message.streaming && !message.content
 
   return (
@@ -132,7 +142,7 @@ function AssistantMessage({ message }: { message: UiMessage }) {
         <div className="mb-1.5 flex items-center gap-2">
           <span className="text-[12.5px] font-medium">Rig</span>
           <span className="font-mono text-[9.5px] tracking-wide text-muted-foreground/60 uppercase">
-            mock agent
+            {runtime === 'live' ? (model ?? 'live agent') : 'mock agent'}
           </span>
         </div>
 
@@ -202,9 +212,13 @@ function UserMessage({ message }: { message: UiMessage }) {
 function EmptyState({
   project,
   onPick,
+  runtime,
+  model,
 }: {
   project: Project
   onPick: (prompt: string) => void
+  runtime: AppInfo['runtime']
+  model?: string
 }) {
   return (
     <div className="flex h-full flex-col items-center justify-center px-6 pb-10">
@@ -240,7 +254,9 @@ function EmptyState({
 
       <div className="mt-5 flex items-center gap-1.5 text-[10.5px] text-muted-foreground/60">
         <Sparkles className="size-3" />
-        Running on the local mock — nothing will be changed
+        {runtime === 'live'
+          ? `Live ${model ?? 'model'} via OpenCode Go — tools stay read-only`
+          : 'Running on the local mock — nothing will be changed'}
       </div>
     </div>
   )
@@ -249,6 +265,8 @@ function EmptyState({
 export function ChatPanel({
   project,
   messages,
+  runtime,
+  model,
   running,
   busyElsewhere,
   onSend,
@@ -339,7 +357,7 @@ export function ChatPanel({
           </Badge>
           <Badge variant="accent">
             <span className="size-1.5 rounded-full bg-ring" />
-            Mock runtime
+            {runtime === 'live' ? 'Live runtime' : 'Mock runtime'}
           </Badge>
         </div>
       </header>
@@ -349,14 +367,24 @@ export function ChatPanel({
         className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]"
       >
         {messages.length === 0 ? (
-          <EmptyState project={project} onPick={pickStarter} />
+          <EmptyState
+            project={project}
+            onPick={pickStarter}
+            runtime={runtime}
+            model={model}
+          />
         ) : (
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-6 py-7">
             {messages.map((message) =>
               message.role === 'user' ? (
                 <UserMessage key={message.id} message={message} />
               ) : (
-                <AssistantMessage key={message.id} message={message} />
+                <AssistantMessage
+                  key={message.id}
+                  message={message}
+                  runtime={runtime}
+                  model={model}
+                />
               ),
             )}
           </div>
@@ -386,7 +414,9 @@ export function ChatPanel({
                 <span className="hidden sm:inline">
                   {busyElsewhere
                     ? 'Waiting for the active run to finish'
-                    : 'Mock run · tools stay read-only'}
+                    : runtime === 'live'
+                      ? `Live run · ${model ?? 'OpenCode Go'}`
+                      : 'Mock run · tools stay read-only'}
                 </span>
               </div>
 
