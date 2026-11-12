@@ -4,6 +4,7 @@ import type {
   ChatEvent,
   CreateProjectInput,
   Project,
+  ThreadDetail,
 } from '@rig/shared'
 import { ChatPanel } from '@/components/chat/ChatPanel'
 import { NewProjectDialog } from '@/components/NewProjectDialog'
@@ -23,6 +24,7 @@ export default function App() {
   const targets = useRef(
     new Map<string, { projectId: string; assistantId: string }>(),
   )
+  const loadedThreads = useRef(new Set<string>())
 
   useEffect(() => {
     void Promise.all([window.rig.getAppInfo(), window.rig.listProjects()])
@@ -35,6 +37,38 @@ export default function App() {
         console.error('Could not load the Rig workspace', error)
       })
   }, [])
+
+  // Persisted threads arrive from the API; a new project starts empty and is
+  // marked as loaded so this effect does not fetch it again.
+  useEffect(() => {
+    if (!activeId || loadedThreads.current.has(activeId)) return
+    loadedThreads.current.add(activeId)
+
+    void window.rig
+      .getThread(activeId)
+      .then((detail: ThreadDetail) => {
+        setThreads((previous) => {
+          if ((previous[activeId] ?? []).length > 0) return previous
+          return {
+            ...previous,
+            [activeId]: detail.messages.map((message) => ({
+              id: message.id,
+              role: message.role,
+              content: message.content,
+              createdAt: message.createdAt,
+              tools: message.tools,
+              status: message.status,
+              usage: message.usage,
+              streaming: false,
+            })),
+          }
+        })
+      })
+      .catch((error: unknown) => {
+        loadedThreads.current.delete(activeId)
+        console.error('Could not load the thread', error)
+      })
+  }, [activeId])
 
   useEffect(() => {
     const unsubscribe = window.rig.onChatEvent(
@@ -185,6 +219,8 @@ export default function App() {
         projectId: activeProject.id,
         message: text,
         history,
+        userMessageId: userMessage.id,
+        assistantMessageId: assistantMessage.id,
       })
     } catch (error) {
       targets.current.delete(runId)
@@ -235,6 +271,7 @@ export default function App() {
     const project = await window.rig.createProject(input)
     setProjects((previous) => [project, ...previous])
     setThreads((previous) => ({ ...previous, [project.id]: [] }))
+    loadedThreads.current.add(project.id)
     setActiveId(project.id)
     setDialogOpen(false)
   }
@@ -249,7 +286,7 @@ export default function App() {
         onSelect={setActiveId}
         onCreate={() => setDialogOpen(true)}
       />
-      <main className="flex min-w-0 flex-1 flex-col">
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col">
         <ChatPanel
           project={activeProject}
           messages={activeMessages}

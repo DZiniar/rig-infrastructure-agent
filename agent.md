@@ -15,12 +15,13 @@
 со стримингом, tool-события, отмена и usage. Desktop ходит в `apps/agent`
 (FastAPI + LangGraph) по HTTP/NDJSON, показывает модель и статус `LIVE`; если
 ключ не задан или сервис выключен, до первого события откатывается на
-детерминированный мок. Рядом инициализированы `apps/api` (Hono + Better Auth +
-SQLite), `apps/web` (портал обычных пользователей: вход, регистрация,
-приветствие, проекты) и `apps/backoffice` (веб-админка на React/Vite). Все
-четыре сервиса разведены по контейнерам в `docker-compose.yml`. Desktop ещё не
-подключён к сессии API: это следующий шаг. Реальные инструменты и approvals не
-добавлены.
+детерминированный мок. Проекты, треды, сообщения и запуски хранятся в SQLite
+API; desktop входит туда анонимной сессией Better Auth. Рядом инициализированы
+`apps/api` (Hono + Better Auth + SQLite), `apps/web` (портал обычных
+пользователей: вход, регистрация, приветствие, проекты) и `apps/backoffice`
+(веб-админка на React/Vite). Все четыре сервиса разведены по контейнерам в
+`docker-compose.yml`. Экран входа в desktop и привязка анонимного аккаунта к
+реальному — следующий шаг. Реальные инструменты и approvals не добавлены.
 
 ## Стек
 
@@ -57,9 +58,18 @@ SQLite), `apps/web` (портал обычных пользователей: в�
   Модель и режим приходят в `app:info`, поэтому сайдбар показывает `LIVE` или
   `MOCK`.
 - **Проект — единица контекста.** У проекта есть окружение, провайдер, регион,
-  здоровье и описание. Чат, история запусков и approvals будут привязаны к
-  проекту, а не к глобальному окну. Сейчас проекты лежат в памяти main; API уже
-  асинхронный, поэтому SQLite подставляется без изменения renderer.
+  здоровье и описание. Чат, история запусков и approvals привязаны к проекту.
+  Проекты, треды, сообщения, runs и run_event лежат в SQLite API; каждая строка
+  скоупится по `user_id`, поэтому renderer не знает о базе и ходит через IPC.
+- **Desktop входит в API анонимно.** `api-client.ts` вызывает
+  `/api/auth/sign-in/anonymous`, складывает cookie в
+  `app.getPath('userData')/api-session.json` и переиспользует её после
+  перезапуска. Привязка этого аккаунта к реальному — вместе с экраном входа.
+- **Запуск пишется до стриминга, события — при финише.** `POST
+  /api/threads/:id/runs` создаёт user/assistant сообщения и run со статусом
+  `running`; `PATCH /api/runs/:id` финализирует статус, usage, текст и пачку
+  событий в `run_event`. Если API недоступен, main стримит как раньше и держит
+  проекты в памяти, без записи в базу.
 - **Один run за раз.** Пока идёт ответ, композер в другом проекте блокируется с
   пояснением, а не молча игнорирует отправку. Отмена — `AbortController` в main.
   Параллельные run'ы появятся вместе с реальным рантаймом и очередью.
@@ -139,8 +149,10 @@ apps/api/
   src/db.ts                 SQLite
   src/middleware/session.ts гейты сессии
   src/admin-store.ts        overview, users, sessions, audit, CSV
+  src/project-store.ts      projects, threads, messages, runs, run_event
   src/routes/admin.ts       /api/admin/*
-  src/schema.ts             миграции Auth + admin_audit при старте
+  src/routes/projects.ts    /api/projects, /api/threads, /api/runs
+  src/schema.ts             миграции Auth + admin + control plane при старте
   src/index.ts              запуск, ensureDemoAccount
   src/migrate.ts            ручной запуск миграций
 apps/backoffice/
@@ -167,6 +179,7 @@ apps/desktop/
   electron.vite.config.ts   три сборки: main, preload, renderer
   src/main/index.ts         окно, IPC, projects store, запуск run
   src/main/agent-client.ts  .env, /health, NDJSON /run, fallback на мок
+  src/main/api-client.ts    анонимная сессия, projects, threads, runs
   src/preload/index.ts      contextBridge → RigApi
   src/preload/index.d.ts    Window.rig для renderer
   src/renderer/src/

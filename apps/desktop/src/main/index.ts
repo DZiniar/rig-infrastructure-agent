@@ -11,11 +11,25 @@ import {
   type CreateProjectInput,
   type Environment,
   type Project,
+  type ThreadDetail,
+  type ToolCall,
 } from '@rig/shared'
 import { probeAgent, streamAgentRun } from './agent-client'
+import {
+  createProject as createProjectInApi,
+  createRun as createRunInApi,
+  finishRun as finishRunInApi,
+  getProjectThread,
+  listProjects as listProjectsFromApi,
+} from './api-client'
 
-const projects: Project[] = seedProjects()
 const runs = new Map<string, AbortController>()
+
+/** Last known projects. API-backed, seeded with the demo set when unavailable. */
+let projects: Project[] = []
+/** Threads already loaded from the API, keyed by project. */
+const threadCache = new Map<string, ThreadDetail>()
+let apiAvailable: boolean | null = null
 
 const environmentDefaults: Record<
   Environment,
@@ -24,6 +38,84 @@ const environmentDefaults: Record<
   production: { provider: 'AWS', region: 'eu-central-1' },
   staging: { provider: 'GCP', region: 'europe-west4' },
   development: { provider: 'Local', region: 'kind-rig-dev' },
+}
+
+function rememberProjects(list: Project[]): Project[] {
+  projects = list
+  return list
+}
+
+/**
+ * The API gives every anonymous user an empty workspace. Seed the same demo
+ * projects the desktop used before persistence, once, so first launch still
+ * shows something useful.
+ */
+async function seedApiProjects(): Promise<Project[]> {
+  const seeded: Project[] = []
+  for (const project of seedProjects()) {
+    seeded.push(
+      await createProjectInApi({
+        name: project.name,
+        description: project.description,
+        environment: project.environment,
+      }),
+    )
+  }
+  return seeded
+}
+
+async function loadProjects(): Promise<Project[]> {
+  try {
+    let list = await listProjectsFromApi()
+    if (list.length === 0) list = await seedApiProjects()
+    apiAvailable = true
+    return rememberProjects(list)
+  } catch (error) {
+    if (apiAvailable !== false) {
+      console.warn('API unavailable, keeping projects in memory:', error)
+    }
+    apiAvailable = false
+    if (projects.length === 0) rememberProjects(seedProjects())
+    return projects
+  }
+}
+
+async function ensureProject(projectId: string): Promise<Project | undefined> {
+  let project = projects.find((item) => item.id === projectId)
+  if (!project) {
+    await loadProjects()
+    project = projects.find((item) => item.id === projectId)
+  }
+  return project
+}
+
+async function loadThread(projectId: string): Promise<ThreadDetail> {
+  const cached = threadCache.get(projectId)
+  if (cached) return cached
+
+  try {
+    const detail = await getProjectThread(projectId)
+    threadCache.set(projectId, detail)
+    apiAvailable = true
+    return detail
+  } catch (error) {
+    if (apiAvailable !== false) {
+      console.warn('Could not load the thread from the API:', error)
+    }
+    apiAvailable = false
+    const timestamp = Date.now()
+    return {
+      thread: {
+        id: `local_${projectId}`,
+        projectId,
+        title: 'New conversation',
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      },
+      messages: [],
+      runs: [],
+    }
+  }
 }
 
 function createWindow(): BrowserWindow {
@@ -73,11 +165,11 @@ function registerIpc(): void {
     }
   })
 
-  ipcMain.handle('projects:list', (): Project[] => [...projects])
+  ipcMain.handle('projects:list', (): Promise<Project[]> => loadProjects())
 
   ipcMain.handle(
     'projects:create',
-    (_event, input: CreateProjectInput): Project => {
+    async (_event, input: CreateProjectInput): Promise<Project> => {
       const name = input.name.trim()
       if (name.length < 2 || name.length > 48) {
         throw new Error('Project name must be between 2 and 48 characters.')
@@ -86,27 +178,48 @@ function registerIpc(): void {
         throw new Error(`A project named "${name}" already exists.`)
       }
 
-      const defaults = environmentDefaults[input.environment]
-      const project: Project = {
-        id: `prj_${randomUUID()}`,
-        name,
-        description: input.description.trim() || 'No description yet.',
-        environment: input.environment,
-        health: 'healthy',
-        provider: defaults.provider,
-        region: defaults.region,
-        createdAt: Date.now(),
-        lastActiveAt: Date.now(),
+      try {
+        const project = await createProjectInApi({
+          name,
+          description: input.description.trim() || 'No description yet.',
+          environment: input.environment,
+        })
+        apiAvailable = true
+        rememberProjects([project, ...projects])
+        return project
+      } catch (error) {
+        if (apiAvailable !== false) {
+          console.warn('Could not create the project in the API:', error)
+        }
+        apiAvailable = false
+        const defaults = environmentDefaults[input.environment]
+        const project: Project = {
+          id: `prj_${randomUUID()}`,
+          name,
+          description: input.description.trim() || 'No description yet.',
+          environment: input.environment,
+          health: 'healthy',
+          provider: defaults.provider,
+          region: defaults.region,
+          createdAt: Date.now(),
+          lastActiveAt: Date.now(),
+        }
+        rememberProjects([project, ...projects])
+        return project
       }
-      projects.unshift(project)
-      return project
     },
   )
 
   ipcMain.handle(
+    'threads:get',
+    (_event, projectId: string): Promise<ThreadDetail> =>
+      loadThread(projectId),
+  )
+
+  ipcMain.handle(
     'chat:send',
-    (event, request: ChatRequest): void => {
-      const project = projects.find((item) => item.id === request.projectId)
+    async (event, request: ChatRequest): Promise<void> => {
+      const project = await ensureProject(request.projectId)
       if (!project) throw new Error('Project not found.')
       if (runs.has(request.runId)) throw new Error('Run already in progress.')
 
@@ -128,49 +241,120 @@ async function streamReply(
   project: Project,
   controller: AbortController,
 ): Promise<void> {
+  const events: ChatEvent[] = []
   let forwarded = false
+  let content = ''
+  let usage: { inputTokens: number; outputTokens: number } | null = null
+  const tools = new Map<string, ToolCall>()
+
   const send = (event: ChatEvent) => {
+    events.push(event)
+    if (event.type === 'text') content += event.delta
+    if (event.type === 'tool') tools.set(event.tool.id, event.tool)
+    if (event.type === 'done' && event.usage) usage = event.usage
     if (sender.isDestroyed()) return
     forwarded = true
     sender.send('chat:event', { runId: request.runId, event })
   }
 
+  // Persist the run before streaming starts, so the user message is not lost
+  // even if the window closes mid-answer.
+  let threadId: string | null = null
+  try {
+    const detail = await loadThread(project.id)
+    if (!detail.thread.id.startsWith('local_')) {
+      threadId = detail.thread.id
+      const withRun = await createRunInApi({
+        runId: request.runId,
+        projectId: project.id,
+        threadId,
+        message: request.message,
+        userMessageId: request.userMessageId,
+        assistantMessageId: request.assistantMessageId,
+        runtime: process.env.OPENCODE_API_KEY ? 'live' : 'mock',
+        model: process.env.AGENT_MODEL,
+      })
+      threadCache.set(project.id, withRun)
+    }
+  } catch (error) {
+    console.warn('Could not persist the new run:', error)
+    threadId = null
+  }
+
+  let status: 'done' | 'error' | 'cancelled' = 'done'
+  let errorMessage: string | null = null
+
   try {
     // Prefer the live LangGraph service. It may be down or missing a key;
     // in that case fall back to the mock before anything reached the UI.
+    let useMock = false
     try {
       for await (const event of streamAgentRun(
         request,
         project,
         controller.signal,
       )) {
-        if (controller.signal.aborted) return
+        if (controller.signal.aborted) break
         send(event)
       }
-      return
     } catch (error) {
-      if (controller.signal.aborted) return
-      if (forwarded) throw error
-      console.warn('Live agent unavailable, using the mock runtime:', error)
+      if (controller.signal.aborted) {
+        // Cancellation is expected: finalize below as `cancelled`.
+      } else if (forwarded) {
+        throw error
+      } else {
+        console.warn('Live agent unavailable, using the mock runtime:', error)
+        useMock = true
+      }
     }
 
-    for await (const event of mockAgentRun(
-      request,
-      project,
-      controller.signal,
-    )) {
-      if (controller.signal.aborted) break
-      send(event)
+    if (useMock && !controller.signal.aborted) {
+      for await (const event of mockAgentRun(
+        request,
+        project,
+        controller.signal,
+      )) {
+        if (controller.signal.aborted) break
+        send(event)
+      }
     }
   } catch (error) {
     if (!controller.signal.aborted) {
-      send({
-        type: 'error',
-        message: error instanceof Error ? error.message : 'The run failed.',
-      })
+      status = 'error'
+      errorMessage =
+        error instanceof Error ? error.message : 'The run failed.'
+      send({ type: 'error', message: errorMessage })
     }
   } finally {
     runs.delete(request.runId)
+  }
+
+  if (controller.signal.aborted) {
+    status = 'cancelled'
+  }
+
+  if (threadId) {
+    const persisted =
+      status === 'error' && errorMessage
+        ? `${content}\n\n> **Runtime error:** ${errorMessage}`.trim()
+        : content
+    try {
+      const updated = await finishRunInApi({
+        runId: request.runId,
+        status,
+        content: persisted,
+        error: errorMessage,
+        usage,
+        tools: [...tools.values()],
+        events,
+      })
+      if (updated) {
+        const cached = threadCache.get(project.id)
+        if (cached) threadCache.delete(project.id)
+      }
+    } catch (error) {
+      console.warn('Could not persist the finished run:', error)
+    }
   }
 }
 

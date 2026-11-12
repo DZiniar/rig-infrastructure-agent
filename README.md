@@ -12,14 +12,19 @@ Electron-харнес для работы с инфраструктурой: п�
 
 - Electron-окно с изолированным renderer (context isolation, sandbox, preload).
 - Сайдбар проектов: здоровье, окружение, провайдер, регион, последняя активность.
-- Создание проекта через диалог (в памяти процесса main).
+- Создание проекта через диалог. Проекты, треды, сообщения и запуски хранятся в
+  SQLite API и переживают перезапуск приложения.
 - Чат со стримингом: `status → tool → text → usage`, отмена посреди ответа.
+- История тредов: при выборе проекта подгружаются сохранённые сообщения и
+  usage; каждый запуск и его события пишутся в базу.
 - Живой агент: main ходит в `apps/agent` по HTTP/NDJSON, показывает модель и
   статус `LIVE`, а при недоступном сервисе откатывается на мок без перезапуска.
 - Markdown-ответы с таблицами и кодом, tool-чипы, счётчик токенов.
 - Единый контракт событий в `@rig/shared`, пригодный для Python-сайдкара.
 - API (`apps/api`): Hono + Better Auth + SQLite, email/пароль, демо-аккаунт,
   сессия, `/api/me`, `/api/config`, `/api/health`.
+- Control plane в API: проекты, треды, сообщения, запуски агента и события
+  запусков; все данные привязаны к пользователю сессии.
 - Web-портал (`apps/web`): отдельное приложение для обычных пользователей —
   вход и регистрация, приветствие, проекты, данные аккаунта.
 - Backoffice (`apps/backoffice`): отдельный веб-интерфейс для админов —
@@ -53,13 +58,15 @@ Electron-харнес для работы с инфраструктурой: п�
 demo2/
   apps/api/
     src/config.ts             порт, секреты, demo-доступ, URL агента
-    src/db.ts                 SQLite для Better Auth
+    src/db.ts                 SQLite: auth, проекты, треды, запуски
     src/auth.ts               better-auth, анонимный плагин, demo-аккаунт
     src/middleware/session.ts sessionMiddleware / requireSession / requireAdmin
     src/app.ts                /api/health, /api/config, /api/me, /api/auth/*
     src/admin-store.ts        аналитика, списки, аудит, CSV
+    src/project-store.ts      проекты, треды, сообщения, runs, run_event
     src/routes/admin.ts       /api/admin/* (только админы)
-    src/schema.ts             миграции Better Auth + admin_audit при старте
+    src/routes/projects.ts    /api/projects, /api/threads, /api/runs
+    src/schema.ts             миграции Better Auth + admin + control plane
     src/index.ts              схема, demo-аккаунт и запуск сервера
   apps/backoffice/
     index.html                точка входа отдельного админ-приложения
@@ -85,15 +92,16 @@ demo2/
     rig_agent/app.py          POST /run (NDJSON), GET /health, токен
   apps/desktop/
     electron.vite.config.ts   main / preload / renderer
-    src/main/index.ts         окно, IPC, запуск мока
+    src/main/index.ts         окно, IPC, запуск агента и сохранение run
+    src/main/api-client.ts    анонимная сессия, проекты, треды, запуски
     src/preload/index.ts      contextBridge → window.rig
     src/renderer/
       index.html
-      src/App.tsx             состояние проектов, тредов и активного run
+      src/App.tsx             проекты, сохранённые треды и активный run
       src/components/         Sidebar, ChatPanel, NewProjectDialog, ui/*
       src/lib/                типы UI, форматирование, cn()
   packages/shared/
-    src/types.ts              Project, ChatEvent, RigApi, IPC-контракт
+    src/types.ts              Project, Thread, AgentRun, ChatEvent, RigApi
     src/projects.ts           seed-проекты
     src/mock-agent.ts         генератор событий мок-агента
   shell.nix                   GUI-библиотеки Electron для NixOS
@@ -204,17 +212,40 @@ pnpm typecheck    # tsc для shared, api, web, backoffice и desktop
 переключается на мок из `packages/shared/src/mock-agent.ts`. Renderer, preload
 и UI при этом не меняются — отображается `MOCK`.
 
-API с авторизацией уже поднят, но desktop пока не использует сессию: вход,
-привязка проектов к пользователю и approvals — следующие шаги. Реальные
-инструменты (`terraform`, `kubectl`, AWS) в этот каркас намеренно не добавлены.
+API с авторизацией уже поднят. Desktop входит в него анонимно через плагин
+Better Auth, хранит cookie сессии в `app.getPath('userData')` и пишет проекты,
+треды и запуски в общую SQLite. Экран входа и привязка анонимного аккаунта к
+реальному — следующие шаги. Реальные инструменты (`terraform`, `kubectl`, AWS)
+в этот каркас намеренно не добавлены.
+
+## Control plane
+
+| Метод | Путь | Назначение |
+| --- | --- | --- |
+| `GET` | `/api/projects` | проекты пользователя |
+| `POST` | `/api/projects` | создать проект и его первый тред |
+| `GET` | `/api/projects/:id/thread` | тред с сообщениями и запусками |
+| `GET` | `/api/projects/:id/runs` | последние запуски проекта |
+| `POST` | `/api/threads/:id/runs` | создать run и пару сообщений |
+| `PATCH` | `/api/runs/:id` | финализировать run, usage и события |
+
+Все роуты требуют сессию и фильтруют данные по её `user.id`. Запуск создаётся
+до стриминга, поэтому сообщение пользователя не теряется при обрыве. События
+(`status`, `tool`, `text`, `done`, `error`) сохраняются в `run_event` одной
+пачкой при завершении.
+
+Если API недоступен, main работает как раньше: держит проекты и треды в памяти
+и стримит ответ без записи в базу. При следующем запуске с живым API данные
+снова берутся из SQLite.
 
 ## IPC
 
 | Канал | Направление | Назначение |
 | --- | --- | --- |
 | `app:info` | invoke | имя, версия, платформа, режим рантайма |
-| `projects:list` | invoke | список проектов |
-| `projects:create` | invoke | создание проекта в памяти |
+| `projects:list` | invoke | список проектов из API |
+| `projects:create` | invoke | создание проекта в API |
+| `threads:get` | invoke | тред проекта с сохранёнными сообщениями |
 | `chat:send` | invoke | старт run, ответ приходит событиями |
 | `chat:cancel` | invoke | отмена по `runId` |
 | `chat:event` | main → renderer | `{ runId, event: ChatEvent }` |
@@ -253,9 +284,10 @@ Better Auth работает без CORS.
 
 - Автозапуск сайдкара из desktop: спавн `uv run …` и переподключение, если агент
   поднялся позже окна. Сейчас клиент ходит по HTTP и откатывается на мок.
-- Экран входа в desktop: сессия Better Auth из `apps/api`, привязка проектов к
-  пользователю.
-- Хранение проектов и тредов: SQLite в `app.getPath('userData')` или в API.
+- Экран входа в desktop: привязка анонимной сессии Better Auth к реальному
+  аккаунту (сейчас cookie живёт в `app.getPath('userData')`).
+- UI для нескольких тредов в проекте: база и API уже поддерживают список
+  тредов, десктоп пока показывает первый.
 - Расширить backoffice: проекты, запуски агента, расход токенов, управление
   `ADMIN_EMAILS` через БД вместо переменной окружения.
 - Политика approvals: риск инструмента, allow/deny, журнал запусков.

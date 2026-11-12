@@ -6,6 +6,7 @@ import type {
   CreateProjectInput,
   Project,
   RigApi,
+  ThreadDetail,
 } from '@rig/shared'
 
 const api: RigApi = {
@@ -13,6 +14,8 @@ const api: RigApi = {
   listProjects: (): Promise<Project[]> => ipcRenderer.invoke('projects:list'),
   createProject: (input: CreateProjectInput): Promise<Project> =>
     ipcRenderer.invoke('projects:create', input),
+  getThread: (projectId: string): Promise<ThreadDetail> =>
+    ipcRenderer.invoke('threads:get', projectId),
   sendChat: (request: ChatRequest): Promise<void> =>
     ipcRenderer.invoke('chat:send', request),
   cancelChat: (runId: string): Promise<void> =>
