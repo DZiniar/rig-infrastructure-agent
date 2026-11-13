@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import type {
+  Account,
   AppInfo,
   ChatEvent,
   CreateProjectInput,
   Project,
   ThreadDetail,
 } from '@rig/shared'
+import { AccountDialog } from '@/components/AccountDialog'
 import { ChatPanel } from '@/components/chat/ChatPanel'
 import { NewProjectDialog } from '@/components/NewProjectDialog'
 import { Sidebar } from '@/components/Sidebar'
@@ -16,6 +18,8 @@ import {
 
 export default function App() {
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null)
+  const [account, setAccount] = useState<Account | null>(null)
+  const [accountOpen, setAccountOpen] = useState(false)
   const [projects, setProjects] = useState<Project[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
   const [threads, setThreads] = useState<Record<string, UiMessage[]>>({})
@@ -27,10 +31,17 @@ export default function App() {
   const loadedThreads = useRef(new Set<string>())
 
   useEffect(() => {
-    void Promise.all([window.rig.getAppInfo(), window.rig.listProjects()])
-      .then(([info, list]) => {
+    void Promise.all([
+      window.rig.getAppInfo(),
+      window.rig.listProjects(),
+      // A broken or offline API must not hide the projects fallback; the
+      // account panel simply stays in its loading state.
+      window.rig.getAccount().catch(() => null),
+    ])
+      .then(([info, list, session]) => {
         setAppInfo(info)
         setProjects(list)
+        setAccount(session)
         setActiveId((current) => current ?? list[0]?.id ?? null)
       })
       .catch((error: unknown) => {
@@ -276,6 +287,26 @@ export default function App() {
     setDialogOpen(false)
   }
 
+  // Signing in or out changes the owner of every project and thread. Main
+  // aborts in-flight runs and clears its caches; the renderer starts with a
+  // clean workspace and reloads the list for the new identity.
+  const applyAccount = async (next: Account) => {
+    setAccount(next)
+    targets.current.clear()
+    setThreads({})
+    loadedThreads.current.clear()
+    setRun(null)
+    setProjects([])
+    setActiveId(null)
+    try {
+      const list = await window.rig.listProjects()
+      setProjects(list)
+      setActiveId(list[0]?.id ?? null)
+    } catch (error) {
+      console.error('Could not reload projects after the account change', error)
+    }
+  }
+
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-background text-foreground">
       <Sidebar
@@ -283,8 +314,10 @@ export default function App() {
         activeId={activeId}
         runningProjectId={run?.projectId ?? null}
         appInfo={appInfo}
+        account={account}
         onSelect={setActiveId}
         onCreate={() => setDialogOpen(true)}
+        onManageAccount={() => setAccountOpen(true)}
       />
       <main className="flex min-h-0 min-w-0 flex-1 flex-col">
         <ChatPanel
@@ -303,6 +336,13 @@ export default function App() {
         open={dialogOpen}
         onOpenChange={setDialogOpen}
         onCreate={createProject}
+      />
+
+      <AccountDialog
+        account={account}
+        open={accountOpen}
+        onOpenChange={setAccountOpen}
+        onAccountChange={applyAccount}
       />
     </div>
   )

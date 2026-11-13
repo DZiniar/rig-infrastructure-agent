@@ -98,7 +98,7 @@ demo2/
     src/renderer/
       index.html
       src/App.tsx             проекты, сохранённые треды и активный run
-      src/components/         Sidebar, ChatPanel, NewProjectDialog, ui/*
+      src/components/         Sidebar, ChatPanel, NewProjectDialog, AccountDialog, ui/*
       src/lib/                типы UI, форматирование, cn()
   packages/shared/
     src/types.ts              Project, Thread, AgentRun, ChatEvent, RigApi
@@ -213,10 +213,15 @@ pnpm typecheck    # tsc для shared, api, web, backoffice и desktop
 и UI при этом не меняются — отображается `MOCK`.
 
 API с авторизацией уже поднят. Desktop входит в него анонимно через плагин
-Better Auth, хранит cookie сессии в `app.getPath('userData')` и пишет проекты,
-треды и запуски в общую SQLite. Экран входа и привязка анонимного аккаунта к
-реальному — следующие шаги. Реальные инструменты (`terraform`, `kubectl`, AWS)
-в этот каркас намеренно не добавлены.
+Better Auth и пишет проекты, треды и запуски в общую SQLite. Refresh-cookie
+шифруется Electron `safeStorage` (OS keychain) в `app.getPath('userData')`;
+данные запросы идут с JWT-токеном на 15 минут, который desktop обновляет через
+`/api/auth/token`. Панель аккаунта в сайдбаре показывает текущую личность и
+даёт войти по email/паролю, создать аккаунт, выйти в гостевой режим или
+переключиться на другой аккаунт. При входе Better Auth привязывает гостя к
+реальному пользователю, а `moveUserData` переносит его проекты, треды,
+сообщения и запуски. Реальные инструменты (`terraform`, `kubectl`, AWS) в этот
+каркас намеренно не добавлены.
 
 ## Control plane
 
@@ -284,8 +289,8 @@ Better Auth работает без CORS.
 
 - Автозапуск сайдкара из desktop: спавн `uv run …` и переподключение, если агент
   поднялся позже окна. Сейчас клиент ходит по HTTP и откатывается на мок.
-- Экран входа в desktop: привязка анонимной сессии Better Auth к реальному
-  аккаунту (сейчас cookie живёт в `app.getPath('userData')`).
+- Социальный вход в desktop (Google/GitHub) поверх уже готового email/пароля и
+  панели аккаунта.
 - UI для нескольких тредов в проекте: база и API уже поддерживают список
   тредов, десктоп пока показывает первый.
 - Расширить backoffice: проекты, запуски агента, расход токенов, управление

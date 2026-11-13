@@ -5,12 +5,15 @@ import type { WebContents } from 'electron'
 import {
   mockAgentRun,
   seedProjects,
+  type Account,
   type AppInfo,
   type ChatEvent,
   type ChatRequest,
   type CreateProjectInput,
   type Environment,
   type Project,
+  type SignInInput,
+  type SignUpInput,
   type ThreadDetail,
   type ToolCall,
 } from '@rig/shared'
@@ -19,8 +22,12 @@ import {
   createProject as createProjectInApi,
   createRun as createRunInApi,
   finishRun as finishRunInApi,
+  getAccount as getAccountFromApi,
   getProjectThread,
   listProjects as listProjectsFromApi,
+  signIn as signInToApi,
+  signOut as signOutOfApi,
+  signUp as signUpToApi,
 } from './api-client'
 
 const runs = new Map<string, AbortController>()
@@ -43,6 +50,18 @@ const environmentDefaults: Record<
 function rememberProjects(list: Project[]): Project[] {
   projects = list
   return list
+}
+
+/**
+ * A different account sees different rows. Abort in-flight runs, then drop the
+ * caches so the renderer reloads projects and threads for the new identity.
+ */
+function resetWorkspaceState(): void {
+  for (const controller of runs.values()) controller.abort()
+  runs.clear()
+  projects = []
+  threadCache.clear()
+  apiAvailable = null
 }
 
 /**
@@ -163,6 +182,55 @@ function registerIpc(): void {
       runtime: agent.live ? 'live' : 'mock',
       model: agent.live ? agent.model : undefined,
     }
+  })
+
+  ipcMain.handle('account:get', (): Promise<Account> => getAccountFromApi())
+
+  ipcMain.handle(
+    'account:sign-in',
+    async (_event, input: SignInInput): Promise<Account> => {
+      const email =
+        typeof input?.email === 'string' ? input.email.trim() : ''
+      const password =
+        typeof input?.password === 'string' ? input.password : ''
+      if (!email || !password) {
+        throw new Error('Email and password are required.')
+      }
+
+      const account = await signInToApi({ email, password })
+      resetWorkspaceState()
+      return account
+    },
+  )
+
+  ipcMain.handle(
+    'account:sign-up',
+    async (_event, input: SignUpInput): Promise<Account> => {
+      const name = typeof input?.name === 'string' ? input.name.trim() : ''
+      const email =
+        typeof input?.email === 'string' ? input.email.trim() : ''
+      const password =
+        typeof input?.password === 'string' ? input.password : ''
+      if (name.length < 2) {
+        throw new Error('Name must be at least 2 characters.')
+      }
+      if (!email || !password) {
+        throw new Error('Email and password are required.')
+      }
+      if (password.length < 8) {
+        throw new Error('Password must be at least 8 characters.')
+      }
+
+      const account = await signUpToApi({ name, email, password })
+      resetWorkspaceState()
+      return account
+    },
+  )
+
+  ipcMain.handle('account:sign-out', async (): Promise<Account> => {
+    const account = await signOutOfApi()
+    resetWorkspaceState()
+    return account
   })
 
   ipcMain.handle('projects:list', (): Promise<Project[]> => loadProjects())

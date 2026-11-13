@@ -1,16 +1,25 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type {
+  Account,
   AppInfo,
   ChatEventEnvelope,
   ChatRequest,
   CreateProjectInput,
   Project,
   RigApi,
+  SignInInput,
+  SignUpInput,
   ThreadDetail,
 } from '@rig/shared'
 
 const api: RigApi = {
   getAppInfo: (): Promise<AppInfo> => ipcRenderer.invoke('app:info'),
+  getAccount: (): Promise<Account> => ipcRenderer.invoke('account:get'),
+  signIn: (input: SignInInput): Promise<Account> =>
+    ipcRenderer.invoke('account:sign-in', input),
+  signUp: (input: SignUpInput): Promise<Account> =>
+    ipcRenderer.invoke('account:sign-up', input),
+  signOut: (): Promise<Account> => ipcRenderer.invoke('account:sign-out'),
   listProjects: (): Promise<Project[]> => ipcRenderer.invoke('projects:list'),
   createProject: (input: CreateProjectInput): Promise<Project> =>
     ipcRenderer.invoke('projects:create', input),

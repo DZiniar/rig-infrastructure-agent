@@ -30,6 +30,32 @@ export type CreateProjectInput = {
   environment: Environment
 }
 
+/** The signed-in identity, as exposed by `/api/me`. */
+export type Account = {
+  user: {
+    id: string
+    name: string
+    email: string
+    image?: string | null
+    /** Better Auth's anonymous plugin marks install-created guest users. */
+    isAnonymous?: boolean
+    createdAt?: string
+  }
+  session: { id: string; expiresAt: string }
+  isAdmin: boolean
+  /** Public demo credentials, so the desktop sign-in form can fill them in. */
+  demo: { email: string; password: string } | null
+}
+
+export type SignInInput = {
+  email: string
+  password: string
+}
+
+export type SignUpInput = SignInInput & {
+  name: string
+}
+
 export type ChatStatus = 'planning' | 'thinking' | 'executing' | 'done'
 
 export type ToolCall = {
@@ -120,6 +146,10 @@ export type ThreadDetail = {
 
 export type RigApi = {
   getAppInfo: () => Promise<AppInfo>
+  getAccount: () => Promise<Account>
+  signIn: (input: SignInInput) => Promise<Account>
+  signUp: (input: SignUpInput) => Promise<Account>
+  signOut: () => Promise<Account>
   listProjects: () => Promise<Project[]>
   createProject: (input: CreateProjectInput) => Promise<Project>
   getThread: (projectId: string) => Promise<ThreadDetail>
