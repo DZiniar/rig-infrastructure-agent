@@ -4,6 +4,7 @@ import { app, safeStorage } from 'electron'
 import type {
   Account,
   AgentRun,
+  AuthConfig,
   ChatEvent,
   CreateProjectInput,
   Project,
@@ -18,12 +19,11 @@ import type {
 /**
  * Client for the Rig API (`apps/api`).
  *
- * The desktop has no login screen yet, so it signs in anonymously through the
- * Better Auth anonymous plugin. That long-lived session cookie is the refresh
- * credential and is encrypted with the OS keychain via Electron safeStorage.
- * Every API call uses a 15-minute JWT access token obtained from the cookie;
- * the cookie itself never goes on the wire after the initial exchange.
- * Linking the anonymous account to a real one is a later step.
+ * There are no guest accounts: every API call belongs to a real session. The
+ * long-lived session cookie is the refresh credential and is encrypted with
+ * the OS keychain via Electron safeStorage. Every data call uses a 15-minute
+ * JWT access token obtained from the cookie; the cookie itself never goes on
+ * the wire after the initial exchange.
  */
 
 type SessionCookie = { name: string; value: string }
@@ -40,7 +40,6 @@ const baseUrl = () => {
 const TOKEN_SKEW_MS = 30_000
 
 let cookies: Map<string, string> | null = null
-let signingIn: Promise<void> | null = null
 let accessToken: { token: string; expiresAt: number } | null = null
 
 function cookieFile(): string {
@@ -68,7 +67,7 @@ function loadCookies(): Map<string, string> {
     }
   } catch {
     // No session yet, an unreadable keychain entry, or a file from an older
-    // version. A fresh anonymous session will replace it.
+    // version. The login screen replaces it with a real session.
   }
   // Rewrite a plaintext file from the pre-safeStorage version in place.
   if (needsMigration && cookies.size > 0) saveCookies()
@@ -186,19 +185,6 @@ async function errorMessage(response: Response): Promise<string> {
   }
 }
 
-async function signInAnonymously(): Promise<void> {
-  accessToken = null
-  const response = await rawRequest('/api/auth/sign-in/anonymous', {
-    method: 'POST',
-    body: JSON.stringify({}),
-  })
-  if (!response.ok) {
-    throw new Error(
-      `Could not start an anonymous API session: ${await errorMessage(response)}`,
-    )
-  }
-}
-
 /** Reads `exp` from the JWT so a cached token is never reused past its life. */
 function jwtExpiresAt(token: string): number {
   try {
@@ -236,43 +222,13 @@ async function ensureAccessToken(force = false): Promise<string> {
   }
 
   accessToken = null
-  try {
-    return await fetchAccessToken()
-  } catch {
-    // The refresh cookie may be stale. `/api/me` renews a live session or
-    // starts a fresh anonymous one; then the token exchange runs again.
-    await ensureSession()
-    return fetchAccessToken()
-  }
-}
-
-/** Resolves the anonymous session, creating it once per userData directory. */
-async function ensureSession(): Promise<void> {
-  if (signingIn) return signingIn
-
-  signingIn = (async () => {
-    const check = await rawRequest('/api/me')
-    if (check.ok) return
-    if (check.status !== 401) {
-      throw new Error(`API health check failed: ${await errorMessage(check)}`)
-    }
-    await signInAnonymously()
-  })()
-
-  try {
-    await signingIn
-  } finally {
-    signingIn = null
-  }
+  return fetchAccessToken()
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  await ensureSession()
-
   let response = await rawRequest(path, init, await ensureAccessToken())
   if (response.status === 401) {
-    // Expired, revoked or issued for a previous identity: exchange the refresh
-    // cookie again and retry once.
+    // Expired or revoked token: exchange the refresh cookie once more.
     response = await rawRequest(path, init, await ensureAccessToken(true))
   }
 
@@ -280,29 +236,37 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (await response.json()) as T
 }
 
-type MeResponse = {
-  user: Account['user']
-  session: Account['session']
-  isAdmin: boolean
-}
-
 type ConfigResponse = {
-  demo: Account['demo']
+  demo: AuthConfig['demo']
+  socialProviders: string[]
 }
 
-/** Reads the current identity plus the public options the account panel needs. */
-export async function getAccount(): Promise<Account> {
-  const [me, runtime] = await Promise.all([
-    request<MeResponse>('/api/me'),
-    request<ConfigResponse>('/api/config'),
-  ])
-  return { ...me, demo: runtime.demo }
+/** Public sign-in options, available without a session. */
+export async function getAuthConfig(): Promise<AuthConfig> {
+  const response = await rawRequest('/api/config')
+  if (!response.ok) {
+    throw new Error(await errorMessage(response))
+  }
+  const body = (await response.json()) as ConfigResponse
+  return {
+    demo: body.demo,
+    socialProviders: body.socialProviders ?? [],
+  }
+}
+
+/** Returns `null` when the stored cookie has no valid session. */
+export async function getAccount(): Promise<Account | null> {
+  const response = await rawRequest('/api/me')
+  if (response.status === 401) return null
+  if (!response.ok) {
+    throw new Error(await errorMessage(response))
+  }
+  return (await response.json()) as Account
 }
 
 /**
- * Sign-in and sign-up deliberately go through the cookie jar, not a bearer
- * token: Better Auth links the anonymous session to the new account and
- * replaces the session cookie in the response.
+ * Sign-in and sign-up go through the cookie jar, not a bearer token: Better
+ * Auth replaces the session cookie in the response.
  */
 async function authenticate(
   path: '/api/auth/sign-in/email' | '/api/auth/sign-up/email',
@@ -315,10 +279,12 @@ async function authenticate(
   })
   if (!response.ok) throw new Error(await errorMessage(response))
 
-  // The old access token belonged to the anonymous user. Drop it before the
-  // next call exchanges the new cookie for a token.
   accessToken = null
-  return getAccount()
+  const account = await getAccount()
+  if (!account) {
+    throw new Error('The API did not return a session after sign-in.')
+  }
+  return account
 }
 
 export function signIn(input: SignInInput): Promise<Account> {
@@ -330,11 +296,10 @@ export function signUp(input: SignUpInput): Promise<Account> {
 }
 
 /**
- * Ends the current session locally even when the API call fails. The next
- * account lookup starts a fresh anonymous session, so the workspace stays
- * usable in guest mode.
+ * Ends the current session locally even when the API call fails. The app then
+ * returns to the sign-in screen; no replacement session is created.
  */
-export async function signOut(): Promise<Account> {
+export async function signOut(): Promise<void> {
   try {
     await rawRequest('/api/auth/sign-out', {
       method: 'POST',
@@ -347,7 +312,6 @@ export async function signOut(): Promise<Account> {
     saveCookies()
     accessToken = null
   }
-  return getAccount()
 }
 
 export async function listProjects(): Promise<Project[]> {

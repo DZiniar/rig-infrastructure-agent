@@ -39,11 +39,6 @@ export function OverviewPage({ refreshKey }: Props) {
           value={data.sessions.active}
           hint={`${data.sessions.total} total sessions`}
         />
-        <Stat
-          label="Anonymous"
-          value={data.users.anonymous}
-          hint="Desktop installs without an account"
-        />
       </div>
 
       <section className="card">

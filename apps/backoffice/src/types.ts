@@ -16,7 +16,6 @@ export type AdminUser = {
   name: string
   email: string
   emailVerified: boolean
-  isAnonymous: boolean
   isAdmin: boolean
   createdAt: string
   lastActiveAt: string | null
@@ -30,7 +29,6 @@ export type Overview = {
     last24h: number
     last7d: number
     last30d: number
-    anonymous: number
   }
   sessions: { active: number; total: number }
   providers: { provider: string; count: number }[]

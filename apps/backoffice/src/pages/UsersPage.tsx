@@ -86,9 +86,6 @@ export function UsersPage({ refreshKey }: Props) {
                       <td>
                         <div className="badges">
                           {user.isAdmin ? <span className="badge ok">admin</span> : null}
-                          {user.isAnonymous ? (
-                            <span className="badge muted">anonymous</span>
-                          ) : null}
                           {user.emailVerified ? (
                             <span className="badge">verified</span>
                           ) : null}

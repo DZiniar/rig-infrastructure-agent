@@ -16,15 +16,15 @@
 (FastAPI + LangGraph) по HTTP/NDJSON, показывает модель и статус `LIVE`; если
 ключ не задан или сервис выключен, до первого события откатывается на
 детерминированный мок. Проекты, треды, сообщения и запуски хранятся в SQLite
-API; desktop входит туда анонимной сессией Better Auth. Рядом инициализированы
+API; desktop входит в него настоящей сессией Better Auth. Рядом инициализированы
 `apps/api` (Hono + Better Auth + SQLite), `apps/web` (портал обычных
 пользователей: вход, регистрация, приветствие, проекты) и `apps/backoffice`
 (веб-админка на React/Vite). Все четыре сервиса разведены по контейнерам в
-`docker-compose.yml`. В сайдбаре desktop есть панель аккаунта: текущая
-личность, вход и регистрация по email/паролю с демо-креденшелами, выход в
-гостевой режим и переключение на другой аккаунт. При входе гостевая сессия
-привязывается к реальному пользователю, а проекты, треды, сообщения и запуски
-переносятся в его аккаунт. Реальные инструменты и approvals не добавлены.
+`docker-compose.yml`. Guest-аккаунтов нет: без сессии desktop сразу показывает
+экран входа с регистрацией и демо-креденшелами. В сайдбаре — панель аккаунта с
+личностью, ролью и выходом, который возвращает на экран входа. Старые
+anonymous-сессии из прежних сборок API отклоняет. Реальные инструменты и
+approvals не добавлены.
 
 ## Стек
 
@@ -64,19 +64,19 @@ API; desktop входит туда анонимной сессией Better Auth
   здоровье и описание. Чат, история запусков и approvals привязаны к проекту.
   Проекты, треды, сообщения, runs и run_event лежат в SQLite API; каждая строка
   скоупится по `user_id`, поэтому renderer не знает о базе и ходит через IPC.
-- **Desktop входит в API анонимно и ходит коротким токеном.** `api-client.ts`
-  вызывает `/api/auth/sign-in/anonymous`; refresh-cookie шифруется через
-  Electron `safeStorage` (OS keychain) в
-  `app.getPath('userData')/api-session.json`. На каждый вызов данные идут с
-  JWT-access-токеном на 15 минут из `/api/auth/token`; cookie остаётся только
-  для обмена на новый токен. Вход и регистрация идут с cookie: Better Auth
-  привязывает гостя к реальному аккаунту, `moveUserData` переносит его строки,
-  а одноимённый проект получает суффикс `(guest)`. Выход очищает cookie и
-  создаёт нового гостя, поэтому приложение остаётся рабочим.
-- **Панель аккаунта — диалог, а не отдельный экран.** Карточка в сайдбаре
-  открывает `AccountDialog`: личность, роль, вход/регистрация с демо-кредами,
-  выход и смена аккаунта. Main сбрасывает кэши проектов и тредов и отменяет
-  запуски при смене личности, renderer перезагружает список.
+- **Guest-аккаунтов нет, desktop сразу требует вход.** `api-client.ts` не
+  создаёт сессию сам: `getAccount()` возвращает `null`, если cookie не даёт
+  валидной сессии, и renderer показывает `LoginScreen`. Refresh-cookie
+  шифруется через Electron `safeStorage` (OS keychain) в
+  `app.getPath('userData')/api-session.json`; данные идут с JWT-access-токеном
+  на 15 минут из `/api/auth/token`, cookie остаётся только для обмена на новый
+  токен. Старые anonymous-пользователи и сессии из прежних SQLite API
+  отклоняются в `sessionMiddleware`, а плагин `anonymous` удалён.
+- **Вход — отдельный экран, панель аккаунта — диалог.** `LoginScreen` делает
+  вход/регистрацию по email/паролю и подставляет демо-креды из `/api/config`.
+  Карточка в сайдбаре открывает `AccountDialog` с личностью, ролью и выходом;
+  после выхода main очищает кэши, отменяет запуски, а renderer возвращается на
+  логин. Смена аккаунта — это тот же выход и новый вход.
 - **Запуск пишется до стриминга, события — при финише.** `POST
   /api/threads/:id/runs` создаёт user/assistant сообщения и run со статусом
   `running`; `PATCH /api/runs/:id` финализирует статус, usage, текст и пачку
@@ -104,7 +104,7 @@ API; desktop входит туда анонимной сессией Better Auth
 - **API отдельным процессом, а не в main.** Авторизация и будущие проекты живут
   в `apps/api` (порт 8787), а не в Electron main: main остаётся тонким, а API
   можно поднять и протестировать без окна. Better Auth с email/паролем, demo-
-  аккаунтом, анонимным плагином и SQLite повторяет проверенный стек demo1;
+  аккаунтом, JWT и SQLite повторяет проверенный стек demo1;
   `sessionMiddleware`, `requireSession` и `requireAdmin` уже готовы для роутов.
 - **Python-сайдкар отдаёт ChatEvent, а не свой формат.** `apps/agent` использует
   тот же `ChatEvent` (`status` / `tool` / `text` / `done` / `error`), что мок и
@@ -161,7 +161,7 @@ apps/api/
   src/db.ts                 SQLite
   src/middleware/session.ts гейты сессии
   src/admin-store.ts        overview, users, sessions, audit, CSV
-  src/project-store.ts      projects, threads, messages, runs, moveUserData
+  src/project-store.ts      projects, threads, messages, runs, run_event
   src/routes/admin.ts       /api/admin/*
   src/routes/projects.ts    /api/projects, /api/threads, /api/runs
   src/schema.ts             миграции Auth + admin + control plane при старте
@@ -197,6 +197,7 @@ apps/desktop/
   src/renderer/src/
     App.tsx                 проекты, треды, активный run, подписка на события
     components/Sidebar.tsx
+    components/LoginScreen.tsx
     components/NewProjectDialog.tsx
     components/AccountDialog.tsx
     components/chat/ChatPanel.tsx
@@ -204,7 +205,7 @@ apps/desktop/
     lib/types.ts            UiMessage, ActiveRun, форматирование
     lib/utils.ts            cn()
 packages/shared/src/
-  types.ts                  Project, Account, ChatEvent, RigApi, IPC-контракт
+  types.ts                  Project, Account, AuthConfig, ChatEvent, RigApi
   projects.ts               seed-проекты
   mock-agent.ts             мок-рантайм
 shell.nix                   Electron libs для NixOS

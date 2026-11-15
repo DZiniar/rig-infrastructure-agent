@@ -7,6 +7,7 @@ import {
   seedProjects,
   type Account,
   type AppInfo,
+  type AuthConfig,
   type ChatEvent,
   type ChatRequest,
   type CreateProjectInput,
@@ -23,6 +24,7 @@ import {
   createRun as createRunInApi,
   finishRun as finishRunInApi,
   getAccount as getAccountFromApi,
+  getAuthConfig as getAuthConfigFromApi,
   getProjectThread,
   listProjects as listProjectsFromApi,
   signIn as signInToApi,
@@ -65,9 +67,9 @@ function resetWorkspaceState(): void {
 }
 
 /**
- * The API gives every anonymous user an empty workspace. Seed the same demo
- * projects the desktop used before persistence, once, so first launch still
- * shows something useful.
+ * A newly created account has an empty workspace. Seed the same demo projects
+ * the desktop used before persistence, once, so first launch still shows
+ * something useful.
  */
 async function seedApiProjects(): Promise<Project[]> {
   const seeded: Project[] = []
@@ -184,7 +186,15 @@ function registerIpc(): void {
     }
   })
 
-  ipcMain.handle('account:get', (): Promise<Account> => getAccountFromApi())
+  ipcMain.handle(
+    'account:get',
+    (): Promise<Account | null> => getAccountFromApi(),
+  )
+
+  ipcMain.handle(
+    'account:config',
+    (): Promise<AuthConfig> => getAuthConfigFromApi(),
+  )
 
   ipcMain.handle(
     'account:sign-in',
@@ -227,10 +237,9 @@ function registerIpc(): void {
     },
   )
 
-  ipcMain.handle('account:sign-out', async (): Promise<Account> => {
-    const account = await signOutOfApi()
+  ipcMain.handle('account:sign-out', async (): Promise<void> => {
+    await signOutOfApi()
     resetWorkspaceState()
-    return account
   })
 
   ipcMain.handle('projects:list', (): Promise<Project[]> => loadProjects())

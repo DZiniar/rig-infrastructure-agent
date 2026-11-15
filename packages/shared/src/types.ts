@@ -37,14 +37,17 @@ export type Account = {
     name: string
     email: string
     image?: string | null
-    /** Better Auth's anonymous plugin marks install-created guest users. */
-    isAnonymous?: boolean
     createdAt?: string
   }
   session: { id: string; expiresAt: string }
   isAdmin: boolean
-  /** Public demo credentials, so the desktop sign-in form can fill them in. */
+}
+
+/** Public auth options available before sign-in. */
+export type AuthConfig = {
+  /** Demo credentials, so the desktop sign-in form can fill them in. */
   demo: { email: string; password: string } | null
+  socialProviders: string[]
 }
 
 export type SignInInput = {
@@ -146,10 +149,11 @@ export type ThreadDetail = {
 
 export type RigApi = {
   getAppInfo: () => Promise<AppInfo>
-  getAccount: () => Promise<Account>
+  getAccount: () => Promise<Account | null>
+  getAuthConfig: () => Promise<AuthConfig>
   signIn: (input: SignInInput) => Promise<Account>
   signUp: (input: SignUpInput) => Promise<Account>
-  signOut: () => Promise<Account>
+  signOut: () => Promise<void>
   listProjects: () => Promise<Project[]>
   createProject: (input: CreateProjectInput) => Promise<Project>
   getThread: (projectId: string) => Promise<ThreadDetail>

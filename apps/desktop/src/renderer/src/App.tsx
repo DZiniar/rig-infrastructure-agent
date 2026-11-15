@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type {
   Account,
   AppInfo,
+  AuthConfig,
   ChatEvent,
   CreateProjectInput,
   Project,
@@ -9,6 +10,7 @@ import type {
 } from '@rig/shared'
 import { AccountDialog } from '@/components/AccountDialog'
 import { ChatPanel } from '@/components/chat/ChatPanel'
+import { LoginScreen } from '@/components/LoginScreen'
 import { NewProjectDialog } from '@/components/NewProjectDialog'
 import { Sidebar } from '@/components/Sidebar'
 import {
@@ -18,7 +20,9 @@ import {
 
 export default function App() {
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null)
-  const [account, setAccount] = useState<Account | null>(null)
+  // `undefined` means "checking the stored session"; `null` means signed out.
+  const [account, setAccount] = useState<Account | null | undefined>(undefined)
+  const [authConfig, setAuthConfig] = useState<AuthConfig | null>(null)
   const [accountOpen, setAccountOpen] = useState(false)
   const [projects, setProjects] = useState<Project[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
@@ -33,19 +37,22 @@ export default function App() {
   useEffect(() => {
     void Promise.all([
       window.rig.getAppInfo(),
-      window.rig.listProjects(),
-      // A broken or offline API must not hide the projects fallback; the
-      // account panel simply stays in its loading state.
       window.rig.getAccount().catch(() => null),
+      window.rig.getAuthConfig().catch(() => null),
     ])
-      .then(([info, list, session]) => {
+      .then(async ([info, session, config]) => {
         setAppInfo(info)
-        setProjects(list)
+        setAuthConfig(config)
         setAccount(session)
-        setActiveId((current) => current ?? list[0]?.id ?? null)
+        if (!session) return
+
+        const list = await window.rig.listProjects()
+        setProjects(list)
+        setActiveId(list[0]?.id ?? null)
       })
       .catch((error: unknown) => {
         console.error('Could not load the Rig workspace', error)
+        setAccount((current) => current ?? null)
       })
   }, [])
 
@@ -157,6 +164,7 @@ export default function App() {
   }, [])
 
   useEffect(() => {
+    if (!account) return
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'n') {
         event.preventDefault()
@@ -165,7 +173,7 @@ export default function App() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [])
+  }, [account])
 
   const activeProject =
     projects.find((project) => project.id === activeId) ?? null
@@ -287,24 +295,51 @@ export default function App() {
     setDialogOpen(false)
   }
 
-  // Signing in or out changes the owner of every project and thread. Main
-  // aborts in-flight runs and clears its caches; the renderer starts with a
-  // clean workspace and reloads the list for the new identity.
-  const applyAccount = async (next: Account) => {
-    setAccount(next)
+  // A different account owns different rows. Main clears its caches on
+  // sign-in/out; the renderer drops local state before loading the new list.
+  const clearWorkspace = () => {
     targets.current.clear()
     setThreads({})
     loadedThreads.current.clear()
     setRun(null)
     setProjects([])
     setActiveId(null)
+    setDialogOpen(false)
+  }
+
+  const completeSignIn = async (next: Account) => {
+    setAccount(next)
+    clearWorkspace()
     try {
       const list = await window.rig.listProjects()
       setProjects(list)
       setActiveId(list[0]?.id ?? null)
     } catch (error) {
-      console.error('Could not reload projects after the account change', error)
+      console.error('Could not load projects after sign-in', error)
     }
+  }
+
+  const handleSignOut = async () => {
+    await window.rig.signOut()
+    clearWorkspace()
+    setAccount(null)
+    setAccountOpen(false)
+  }
+
+  if (account === undefined) {
+    return (
+      <div className="flex h-screen w-screen items-center justify-center bg-background text-foreground">
+        <p className="text-[13px] text-muted-foreground">
+          Checking the session…
+        </p>
+      </div>
+    )
+  }
+
+  if (account === null) {
+    return (
+      <LoginScreen config={authConfig} onSignedIn={completeSignIn} />
+    )
   }
 
   return (
@@ -342,7 +377,7 @@ export default function App() {
         account={account}
         open={accountOpen}
         onOpenChange={setAccountOpen}
-        onAccountChange={applyAccount}
+        onSignOut={handleSignOut}
       />
     </div>
   )

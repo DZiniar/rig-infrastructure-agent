@@ -59,7 +59,7 @@ demo2/
   apps/api/
     src/config.ts             порт, секреты, demo-доступ, URL агента
     src/db.ts                 SQLite: auth, проекты, треды, запуски
-    src/auth.ts               better-auth, анонимный плагин, demo-аккаунт
+    src/auth.ts               better-auth, JWT, demo-аккаунт, admin по email
     src/middleware/session.ts sessionMiddleware / requireSession / requireAdmin
     src/app.ts                /api/health, /api/config, /api/me, /api/auth/*
     src/admin-store.ts        аналитика, списки, аудит, CSV
@@ -93,12 +93,12 @@ demo2/
   apps/desktop/
     electron.vite.config.ts   main / preload / renderer
     src/main/index.ts         окно, IPC, запуск агента и сохранение run
-    src/main/api-client.ts    анонимная сессия, проекты, треды, запуски
+    src/main/api-client.ts    сессия, JWT-токен, проекты, треды, запуски
     src/preload/index.ts      contextBridge → window.rig
     src/renderer/
       index.html
       src/App.tsx             проекты, сохранённые треды и активный run
-      src/components/         Sidebar, ChatPanel, NewProjectDialog, AccountDialog, ui/*
+      src/components/         Sidebar, ChatPanel, NewProjectDialog, AccountDialog, LoginScreen, ui/*
       src/lib/                типы UI, форматирование, cn()
   packages/shared/
     src/types.ts              Project, Thread, AgentRun, ChatEvent, RigApi
@@ -212,15 +212,14 @@ pnpm typecheck    # tsc для shared, api, web, backoffice и desktop
 переключается на мок из `packages/shared/src/mock-agent.ts`. Renderer, preload
 и UI при этом не меняются — отображается `MOCK`.
 
-API с авторизацией уже поднят. Desktop входит в него анонимно через плагин
-Better Auth и пишет проекты, треды и запуски в общую SQLite. Refresh-cookie
-шифруется Electron `safeStorage` (OS keychain) в `app.getPath('userData')`;
-данные запросы идут с JWT-токеном на 15 минут, который desktop обновляет через
-`/api/auth/token`. Панель аккаунта в сайдбаре показывает текущую личность и
-даёт войти по email/паролю, создать аккаунт, выйти в гостевой режим или
-переключиться на другой аккаунт. При входе Better Auth привязывает гостя к
-реальному пользователю, а `moveUserData` переносит его проекты, треды,
-сообщения и запуски. Реальные инструменты (`terraform`, `kubectl`, AWS) в этот
+API с авторизацией уже поднят. Guest-аккаунтов нет: desktop при запуске проверяет
+сессию и, если её нет, сразу показывает экран входа. Вход и регистрация идут по
+email/паролю, есть кнопка demo-креденшелов. Refresh-cookie шифруется Electron
+`safeStorage` (OS keychain) в `app.getPath('userData')`; данные запросы идут с
+JWT-токеном на 15 минут, который desktop обновляет через `/api/auth/token`.
+Панель аккаунта в сайдбаре показывает личность и роль, а Sign out очищает
+сессию и возвращает на экран входа. Старые anonymous-сессии из прежних сборок
+API отклоняет. Реальные инструменты (`terraform`, `kubectl`, AWS) в этот
 каркас намеренно не добавлены.
 
 ## Control plane
@@ -278,7 +277,7 @@ Better Auth работает без CORS.
 | Раздел | Что показывает |
 | --- | --- |
 | Overview | пользователи, регистрации за 14 дней, активные сессии, провайдеры входа, состояние агента |
-| Users | поиск по email/имени, флаги admin/anonymous, последняя активность, экспорт CSV |
+| Users | поиск по email/имени, флаги admin/verified, последняя активность, экспорт CSV |
 | Sessions | активные и истёкшие сессии, клиент, IP, срок действия |
 | Audit log | привилегированные действия, сейчас — экспорт пользователей |
 
