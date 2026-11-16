@@ -1,21 +1,20 @@
 :root {
   color-scheme: dark;
-  --background: #0c0e11;
-  --sidebar: #101318;
-  --card: #15191f;
-  --card-2: #1a1f26;
-  --foreground: #f5f7f8;
-  --muted: #98a1ab;
-  --muted-2: #6d7680;
-  --border: #2f353d;
-  --input: #1f252c;
-  --accent: #4bf0a7;
-  --accent-dim: rgba(75, 240, 167, 0.14);
-  --accent-2: #5bb8ff;
-  --accent-2-dim: rgba(91, 184, 255, 0.16);
-  --accent-3: #c9a7ff;
-  --warn: #f2c14e;
-  --danger: #ff7b7b;
+  --background: oklch(0.15 0.006 260);
+  --sidebar: oklch(0.185 0.007 260);
+  --card: oklch(0.205 0.008 260);
+  --card-2: oklch(0.25 0.01 260);
+  --foreground: oklch(0.97 0.003 260);
+  --muted: oklch(0.73 0.012 260);
+  --muted-2: oklch(0.58 0.012 260);
+  --border: oklch(0.29 0.01 260);
+  --input: oklch(0.24 0.009 260);
+  --accent: oklch(0.83 0.16 158);
+  --accent-dim: oklch(0.83 0.16 158 / 0.12);
+  --accent-2: oklch(0.94 0.07 160);
+  --accent-2-dim: oklch(0.83 0.16 158 / 0.07);
+  --warn: oklch(0.84 0.15 80);
+  --danger: oklch(0.72 0.17 25);
   --radius: 8px;
   --font:
     'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI',
@@ -69,8 +68,8 @@ code,
   gap: 24px;
   padding: 32px 16px;
   background:
-    radial-gradient(circle at 20% 0%, rgba(75, 240, 167, 0.1), transparent 45%),
-    radial-gradient(circle at 90% 90%, rgba(75, 240, 167, 0.06), transparent 40%),
+    radial-gradient(circle at 20% 0%, oklch(0.83 0.16 158 / 0.1), transparent 45%),
+    radial-gradient(circle at 90% 90%, oklch(0.83 0.16 158 / 0.06), transparent 40%),
     var(--background);
 }
 
@@ -142,7 +141,7 @@ code,
   height: 34px;
   border-radius: 8px;
   background: var(--accent-dim);
-  border: 1px solid rgba(75, 240, 167, 0.38);
+  border: 1px solid oklch(0.83 0.16 158 / 0.38);
   color: var(--accent);
   font-weight: 700;
   font-family: var(--mono);
@@ -221,7 +220,7 @@ input {
 
 input:focus {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(75, 240, 167, 0.18);
+  box-shadow: 0 0 0 3px oklch(0.83 0.16 158 / 0.18);
 }
 
 .button {
@@ -279,12 +278,12 @@ input:focus {
 
 .button.primary {
   background: var(--accent);
-  color: #04130c;
+  color: oklch(0.2 0.05 160);
   font-weight: 600;
 }
 
 .button.primary:hover:not(:disabled) {
-  background: #6bffb9;
+  background: oklch(0.9 0.1 160);
 }
 
 .button.ghost {
@@ -295,7 +294,7 @@ input:focus {
 
 .button.ghost:hover:not(:disabled) {
   background: var(--card-2);
-  border-color: #454d57;
+  border-color: oklch(0.4 0.012 260);
 }
 
 .button.small {
@@ -306,10 +305,10 @@ input:focus {
 .alert {
   margin: 0;
   padding: 10px 12px;
-  border: 1px solid rgba(241, 106, 106, 0.35);
+  border: 1px solid oklch(0.72 0.17 25 / 0.4);
   border-radius: var(--radius);
-  background: rgba(241, 106, 106, 0.08);
-  color: #ffc2c2;
+  background: oklch(0.72 0.17 25 / 0.1);
+  color: oklch(0.9 0.05 25);
   font-size: 13px;
 }
 
@@ -331,7 +330,7 @@ input:focus {
   gap: 16px;
   padding: 14px clamp(16px, 4vw, 48px);
   border-bottom: 1px solid var(--border);
-  background: rgba(12, 14, 17, 0.85);
+  background: oklch(0.15 0.006 260 / 0.85);
   backdrop-filter: blur(12px);
 }
 
@@ -510,7 +509,7 @@ input:focus {
   width: 34px;
   height: 34px;
   margin-bottom: 4px;
-  border: 1px solid rgba(75, 240, 167, 0.28);
+  border: 1px solid oklch(0.83 0.16 158 / 0.28);
   border-radius: 50%;
   background: var(--accent-dim);
   color: var(--accent);
@@ -730,7 +729,7 @@ html {
   padding: 8px 12px;
   border-radius: var(--radius);
   background: var(--accent);
-  color: #04130c;
+  color: oklch(0.2 0.05 160);
   font-weight: 600;
   text-decoration: none;
   translate: 0 -200%;
@@ -767,7 +766,7 @@ html {
   gap: 24px;
   padding: 12px clamp(16px, 4vw, 40px);
   border-bottom: 1px solid var(--border);
-  background: rgba(12, 14, 17, 0.82);
+  background: oklch(0.15 0.006 260 / 0.82);
   backdrop-filter: blur(12px);
 }
 
@@ -818,12 +817,12 @@ html {
     linear-gradient(90deg, var(--border) 1px, transparent 1px) 0 0 / 72px 100%,
     radial-gradient(
       60% 70% at 18% 0%,
-      rgba(75, 240, 167, 0.2),
+      oklch(0.83 0.16 158 / 0.15),
       transparent 70%
     ),
     radial-gradient(
       50% 60% at 92% 10%,
-      rgba(91, 184, 255, 0.2),
+      oklch(0.83 0.16 158 / 0.05),
       transparent 70%
     );
   mask-image: linear-gradient(#000 0%, #000 55%, transparent 100%);
@@ -843,7 +842,7 @@ html {
   align-items: center;
   gap: 8px;
   padding: 5px 11px 5px 9px;
-  border: 1px solid rgba(75, 240, 167, 0.35);
+  border: 1px solid oklch(0.83 0.16 158 / 0.35);
   border-radius: 999px;
   background: var(--accent-dim);
   color: var(--accent);
@@ -857,7 +856,7 @@ html {
   height: 7px;
   border-radius: 50%;
   background: currentColor;
-  box-shadow: 0 0 0 3px rgba(75, 240, 167, 0.2);
+  box-shadow: 0 0 0 3px oklch(0.83 0.16 158 / 0.2);
 }
 
 .hero-land-copy h1 {
@@ -943,15 +942,15 @@ html {
 }
 
 .demo-shell::before {
-  background: linear-gradient(135deg, var(--accent), transparent 65%);
+  background: linear-gradient(135deg, oklch(0.83 0.16 158 / 0.55), transparent 65%);
   rotate: -5deg;
-  opacity: 0.5;
+  opacity: 0.4;
 }
 
 .demo-shell::after {
-  background: linear-gradient(315deg, var(--accent-2), transparent 65%);
+  background: linear-gradient(315deg, oklch(0.83 0.16 158 / 0.45), transparent 65%);
   rotate: 5deg;
-  opacity: 0.5;
+  opacity: 0.3;
 }
 
 .demo {
@@ -994,7 +993,7 @@ html {
 }
 
 .demo-dots i:last-child {
-  background: rgba(75, 240, 167, 0.7);
+  background: oklch(0.83 0.16 158 / 0.7);
 }
 
 .demo-title {
@@ -1096,9 +1095,9 @@ html {
   align-self: flex-end;
   max-width: 85%;
   padding: 9px 12px;
-  border: 1px solid rgba(91, 184, 255, 0.35);
+  border: 1px solid var(--border);
   border-radius: 12px 12px 4px 12px;
-  background: var(--accent-2-dim);
+  background: var(--card-2);
   font-size: 13px;
 }
 
@@ -1153,7 +1152,7 @@ html {
 }
 
 .demo-plan .ok {
-  border-color: rgba(75, 240, 167, 0.35);
+  border-color: oklch(0.83 0.16 158 / 0.35);
   color: var(--accent);
 }
 
@@ -1173,7 +1172,7 @@ html {
   gap: 12px;
   margin-top: auto;
   padding: 11px 12px;
-  border: 1px solid rgba(75, 240, 167, 0.35);
+  border: 1px solid oklch(0.83 0.16 158 / 0.35);
   border-radius: 10px;
   background: var(--card);
 }
@@ -1207,7 +1206,7 @@ html {
 .demo-btn.primary {
   border-color: transparent;
   background: var(--accent);
-  color: #04130c;
+  color: oklch(0.2 0.05 160);
   font-weight: 600;
 }
 
@@ -1218,7 +1217,7 @@ html {
   padding: 5px 10px;
   border: 1px solid var(--border);
   border-radius: 999px;
-  background: rgba(12, 14, 17, 0.9);
+  background: oklch(0.15 0.006 260 / 0.9);
   color: var(--muted);
   cursor: pointer;
   font-size: 11px;
@@ -1281,7 +1280,7 @@ html {
 }
 
 .step:hover {
-  border-color: rgba(75, 240, 167, 0.45);
+  border-color: oklch(0.83 0.16 158 / 0.45);
 }
 
 .step-num {
@@ -1359,7 +1358,7 @@ html {
 }
 
 .feature:hover {
-  border-color: rgba(91, 184, 255, 0.45);
+  border-color: oklch(0.83 0.16 158 / 0.45);
   background: var(--card-2);
 }
 
@@ -1369,22 +1368,10 @@ html {
   width: 44px;
   height: 44px;
   margin-bottom: 20px;
-  border: 1px solid rgba(75, 240, 167, 0.3);
+  border: 1px solid oklch(0.83 0.16 158 / 0.3);
   border-radius: 13px;
   background: var(--accent-dim);
   color: var(--accent);
-}
-
-.feature:nth-child(3n + 2) .feature-icon {
-  border-color: rgba(91, 184, 255, 0.35);
-  background: var(--accent-2-dim);
-  color: var(--accent-2);
-}
-
-.feature:nth-child(3n) .feature-icon {
-  border-color: rgba(201, 167, 255, 0.3);
-  background: rgba(201, 167, 255, 0.14);
-  color: var(--accent-3);
 }
 
 .feature h3 {
@@ -1495,15 +1482,15 @@ html {
 }
 
 .plan:hover {
-  border-color: #454d57;
+  border-color: oklch(0.4 0.012 260);
 }
 
 .plan.featured {
-  border-color: rgba(75, 240, 167, 0.55);
+  border-color: oklch(0.83 0.16 158 / 0.55);
   background:
-    radial-gradient(120% 60% at 50% 0%, rgba(75, 240, 167, 0.12), transparent 70%),
+    radial-gradient(120% 60% at 50% 0%, oklch(0.83 0.16 158 / 0.12), transparent 70%),
     var(--card);
-  box-shadow: 0 0 0 1px rgba(75, 240, 167, 0.2), 0 24px 60px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 0 0 1px oklch(0.83 0.16 158 / 0.2), 0 24px 60px rgba(0, 0, 0, 0.4);
 }
 
 .plan.featured:hover {
@@ -1517,7 +1504,7 @@ html {
   padding: 3px 10px;
   border-radius: 999px;
   background: var(--accent);
-  color: #04130c;
+  color: oklch(0.2 0.05 160);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -1717,11 +1704,11 @@ html {
   position: relative;
   overflow: hidden;
   padding: clamp(40px, 6vw, 72px) clamp(24px, 5vw, 64px);
-  border: 1px solid rgba(75, 240, 167, 0.35);
+  border: 1px solid oklch(0.83 0.16 158 / 0.35);
   border-radius: 24px;
   background:
-    radial-gradient(70% 90% at 100% 0%, rgba(91, 184, 255, 0.18), transparent 60%),
-    radial-gradient(70% 90% at 0% 100%, rgba(75, 240, 167, 0.2), transparent 60%),
+    radial-gradient(70% 90% at 100% 0%, oklch(0.83 0.16 158 / 0.05), transparent 60%),
+    radial-gradient(70% 90% at 0% 100%, oklch(0.83 0.16 158 / 0.2), transparent 60%),
     var(--card);
 }
 
