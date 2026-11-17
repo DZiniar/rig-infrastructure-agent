@@ -9,10 +9,10 @@
   --muted-2: oklch(0.58 0.012 260);
   --border: oklch(0.29 0.01 260);
   --input: oklch(0.24 0.009 260);
-  --accent: oklch(0.83 0.16 158);
-  --accent-dim: oklch(0.83 0.16 158 / 0.12);
-  --accent-2: oklch(0.94 0.07 160);
-  --accent-2-dim: oklch(0.83 0.16 158 / 0.07);
+  --accent: oklch(0.78 0.14 232);
+  --accent-dim: oklch(0.78 0.14 232 / 0.12);
+  --accent-2: oklch(0.93 0.06 232);
+  --accent-2-dim: oklch(0.78 0.14 232 / 0.07);
   --warn: oklch(0.84 0.15 80);
   --danger: oklch(0.72 0.17 25);
   --radius: 8px;
@@ -68,8 +68,8 @@ code,
   gap: 24px;
   padding: 32px 16px;
   background:
-    radial-gradient(circle at 20% 0%, oklch(0.83 0.16 158 / 0.1), transparent 45%),
-    radial-gradient(circle at 90% 90%, oklch(0.83 0.16 158 / 0.06), transparent 40%),
+    radial-gradient(circle at 20% 0%, oklch(0.78 0.14 232 / 0.1), transparent 45%),
+    radial-gradient(circle at 90% 90%, oklch(0.78 0.14 232 / 0.06), transparent 40%),
     var(--background);
 }
 
@@ -141,7 +141,7 @@ code,
   height: 34px;
   border-radius: 8px;
   background: var(--accent-dim);
-  border: 1px solid oklch(0.83 0.16 158 / 0.38);
+  border: 1px solid oklch(0.78 0.14 232 / 0.38);
   color: var(--accent);
   font-weight: 700;
   font-family: var(--mono);
@@ -220,7 +220,7 @@ input {
 
 input:focus {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px oklch(0.83 0.16 158 / 0.18);
+  box-shadow: 0 0 0 3px oklch(0.78 0.14 232 / 0.18);
 }
 
 .button {
@@ -278,12 +278,12 @@ input:focus {
 
 .button.primary {
   background: var(--accent);
-  color: oklch(0.2 0.05 160);
+  color: oklch(0.18 0.04 240);
   font-weight: 600;
 }
 
 .button.primary:hover:not(:disabled) {
-  background: oklch(0.9 0.1 160);
+  background: oklch(0.88 0.11 230);
 }
 
 .button.ghost {
@@ -509,7 +509,7 @@ input:focus {
   width: 34px;
   height: 34px;
   margin-bottom: 4px;
-  border: 1px solid oklch(0.83 0.16 158 / 0.28);
+  border: 1px solid oklch(0.78 0.14 232 / 0.28);
   border-radius: 50%;
   background: var(--accent-dim);
   color: var(--accent);
@@ -729,7 +729,7 @@ html {
   padding: 8px 12px;
   border-radius: var(--radius);
   background: var(--accent);
-  color: oklch(0.2 0.05 160);
+  color: oklch(0.18 0.04 240);
   font-weight: 600;
   text-decoration: none;
   translate: 0 -200%;
@@ -817,12 +817,12 @@ html {
     linear-gradient(90deg, var(--border) 1px, transparent 1px) 0 0 / 72px 100%,
     radial-gradient(
       60% 70% at 18% 0%,
-      oklch(0.83 0.16 158 / 0.15),
+      oklch(0.78 0.14 232 / 0.15),
       transparent 70%
     ),
     radial-gradient(
       50% 60% at 92% 10%,
-      oklch(0.83 0.16 158 / 0.05),
+      oklch(0.78 0.14 232 / 0.05),
       transparent 70%
     );
   mask-image: linear-gradient(#000 0%, #000 55%, transparent 100%);
@@ -842,7 +842,7 @@ html {
   align-items: center;
   gap: 8px;
   padding: 5px 11px 5px 9px;
-  border: 1px solid oklch(0.83 0.16 158 / 0.35);
+  border: 1px solid oklch(0.78 0.14 232 / 0.35);
   border-radius: 999px;
   background: var(--accent-dim);
   color: var(--accent);
@@ -856,7 +856,7 @@ html {
   height: 7px;
   border-radius: 50%;
   background: currentColor;
-  box-shadow: 0 0 0 3px oklch(0.83 0.16 158 / 0.2);
+  box-shadow: 0 0 0 3px oklch(0.78 0.14 232 / 0.2);
 }
 
 .hero-land-copy h1 {
@@ -942,13 +942,13 @@ html {
 }
 
 .demo-shell::before {
-  background: linear-gradient(135deg, oklch(0.83 0.16 158 / 0.55), transparent 65%);
+  background: linear-gradient(135deg, oklch(0.78 0.14 232 / 0.55), transparent 65%);
   rotate: -5deg;
   opacity: 0.4;
 }
 
 .demo-shell::after {
-  background: linear-gradient(315deg, oklch(0.83 0.16 158 / 0.45), transparent 65%);
+  background: linear-gradient(315deg, oklch(0.78 0.14 232 / 0.45), transparent 65%);
   rotate: 5deg;
   opacity: 0.3;
 }
@@ -993,7 +993,7 @@ html {
 }
 
 .demo-dots i:last-child {
-  background: oklch(0.83 0.16 158 / 0.7);
+  background: oklch(0.78 0.14 232 / 0.7);
 }
 
 .demo-title {
@@ -1152,7 +1152,7 @@ html {
 }
 
 .demo-plan .ok {
-  border-color: oklch(0.83 0.16 158 / 0.35);
+  border-color: oklch(0.78 0.14 232 / 0.35);
   color: var(--accent);
 }
 
@@ -1172,7 +1172,7 @@ html {
   gap: 12px;
   margin-top: auto;
   padding: 11px 12px;
-  border: 1px solid oklch(0.83 0.16 158 / 0.35);
+  border: 1px solid oklch(0.78 0.14 232 / 0.35);
   border-radius: 10px;
   background: var(--card);
 }
@@ -1206,7 +1206,7 @@ html {
 .demo-btn.primary {
   border-color: transparent;
   background: var(--accent);
-  color: oklch(0.2 0.05 160);
+  color: oklch(0.18 0.04 240);
   font-weight: 600;
 }
 
@@ -1280,7 +1280,7 @@ html {
 }
 
 .step:hover {
-  border-color: oklch(0.83 0.16 158 / 0.45);
+  border-color: oklch(0.78 0.14 232 / 0.45);
 }
 
 .step-num {
@@ -1358,7 +1358,7 @@ html {
 }
 
 .feature:hover {
-  border-color: oklch(0.83 0.16 158 / 0.45);
+  border-color: oklch(0.78 0.14 232 / 0.45);
   background: var(--card-2);
 }
 
@@ -1368,7 +1368,7 @@ html {
   width: 44px;
   height: 44px;
   margin-bottom: 20px;
-  border: 1px solid oklch(0.83 0.16 158 / 0.3);
+  border: 1px solid oklch(0.78 0.14 232 / 0.3);
   border-radius: 13px;
   background: var(--accent-dim);
   color: var(--accent);
@@ -1486,11 +1486,11 @@ html {
 }
 
 .plan.featured {
-  border-color: oklch(0.83 0.16 158 / 0.55);
+  border-color: oklch(0.78 0.14 232 / 0.55);
   background:
-    radial-gradient(120% 60% at 50% 0%, oklch(0.83 0.16 158 / 0.12), transparent 70%),
+    radial-gradient(120% 60% at 50% 0%, oklch(0.78 0.14 232 / 0.12), transparent 70%),
     var(--card);
-  box-shadow: 0 0 0 1px oklch(0.83 0.16 158 / 0.2), 0 24px 60px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 0 0 1px oklch(0.78 0.14 232 / 0.2), 0 24px 60px rgba(0, 0, 0, 0.4);
 }
 
 .plan.featured:hover {
@@ -1504,7 +1504,7 @@ html {
   padding: 3px 10px;
   border-radius: 999px;
   background: var(--accent);
-  color: oklch(0.2 0.05 160);
+  color: oklch(0.18 0.04 240);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -1704,11 +1704,11 @@ html {
   position: relative;
   overflow: hidden;
   padding: clamp(40px, 6vw, 72px) clamp(24px, 5vw, 64px);
-  border: 1px solid oklch(0.83 0.16 158 / 0.35);
+  border: 1px solid oklch(0.78 0.14 232 / 0.35);
   border-radius: 24px;
   background:
-    radial-gradient(70% 90% at 100% 0%, oklch(0.83 0.16 158 / 0.05), transparent 60%),
-    radial-gradient(70% 90% at 0% 100%, oklch(0.83 0.16 158 / 0.2), transparent 60%),
+    radial-gradient(70% 90% at 100% 0%, oklch(0.78 0.14 232 / 0.05), transparent 60%),
+    radial-gradient(70% 90% at 0% 100%, oklch(0.78 0.14 232 / 0.2), transparent 60%),
     var(--card);
 }
 
