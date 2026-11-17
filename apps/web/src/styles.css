@@ -1,20 +1,23 @@
 :root {
   color-scheme: dark;
-  --background: oklch(0.15 0.006 260);
-  --sidebar: oklch(0.185 0.007 260);
-  --card: oklch(0.205 0.008 260);
-  --card-2: oklch(0.25 0.01 260);
-  --foreground: oklch(0.97 0.003 260);
-  --muted: oklch(0.73 0.012 260);
-  --muted-2: oklch(0.58 0.012 260);
-  --border: oklch(0.29 0.01 260);
-  --input: oklch(0.24 0.009 260);
-  --accent: oklch(0.78 0.14 232);
-  --accent-dim: oklch(0.78 0.14 232 / 0.12);
-  --accent-2: oklch(0.93 0.06 232);
-  --accent-2-dim: oklch(0.78 0.14 232 / 0.07);
-  --warn: oklch(0.84 0.15 80);
-  --danger: oklch(0.72 0.17 25);
+  /* Palette borrowed from sites with the same dark + sky-blue mood:
+     neutrals — linear.app (#08090A, #E4E5E9, #9C9DA1, #2E2E32, #62666D),
+     accent — clerk.com (#5DE3FF, #DCFFFF), danger — raycast.com (#FF6363). */
+  --background: #08090a;
+  --sidebar: #0d0e10;
+  --card: #131417;
+  --card-2: #1b1c1f;
+  --foreground: #e4e5e9;
+  --muted: #9c9da1;
+  --muted-2: #62666d;
+  --border: #2e2e32;
+  --input: #1a1b1e;
+  --accent: #5de3ff;
+  --accent-dim: rgba(93, 227, 255, 0.12);
+  --accent-2: #dcffff;
+  --accent-2-dim: rgba(93, 227, 255, 0.07);
+  --warn: #f2c14e;
+  --danger: #ff6363;
   --radius: 8px;
   --font:
     'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI',
@@ -68,8 +71,8 @@ code,
   gap: 24px;
   padding: 32px 16px;
   background:
-    radial-gradient(circle at 20% 0%, oklch(0.78 0.14 232 / 0.1), transparent 45%),
-    radial-gradient(circle at 90% 90%, oklch(0.78 0.14 232 / 0.06), transparent 40%),
+    radial-gradient(circle at 20% 0%, rgba(93, 227, 255, 0.1), transparent 45%),
+    radial-gradient(circle at 90% 90%, rgba(93, 227, 255, 0.06), transparent 40%),
     var(--background);
 }
 
@@ -141,7 +144,7 @@ code,
   height: 34px;
   border-radius: 8px;
   background: var(--accent-dim);
-  border: 1px solid oklch(0.78 0.14 232 / 0.38);
+  border: 1px solid rgba(93, 227, 255, 0.38);
   color: var(--accent);
   font-weight: 700;
   font-family: var(--mono);
@@ -220,7 +223,7 @@ input {
 
 input:focus {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px oklch(0.78 0.14 232 / 0.18);
+  box-shadow: 0 0 0 3px rgba(93, 227, 255, 0.18);
 }
 
 .button {
@@ -278,12 +281,12 @@ input:focus {
 
 .button.primary {
   background: var(--accent);
-  color: oklch(0.18 0.04 240);
+  color: #05222b;
   font-weight: 600;
 }
 
 .button.primary:hover:not(:disabled) {
-  background: oklch(0.88 0.11 230);
+  background: #8aecff;
 }
 
 .button.ghost {
@@ -294,7 +297,7 @@ input:focus {
 
 .button.ghost:hover:not(:disabled) {
   background: var(--card-2);
-  border-color: oklch(0.4 0.012 260);
+  border-color: #3e3e44;
 }
 
 .button.small {
@@ -305,10 +308,10 @@ input:focus {
 .alert {
   margin: 0;
   padding: 10px 12px;
-  border: 1px solid oklch(0.72 0.17 25 / 0.4);
+  border: 1px solid rgba(255, 99, 99, 0.4);
   border-radius: var(--radius);
-  background: oklch(0.72 0.17 25 / 0.1);
-  color: oklch(0.9 0.05 25);
+  background: rgba(255, 99, 99, 0.1);
+  color: #ffc9c9;
   font-size: 13px;
 }
 
@@ -330,7 +333,7 @@ input:focus {
   gap: 16px;
   padding: 14px clamp(16px, 4vw, 48px);
   border-bottom: 1px solid var(--border);
-  background: oklch(0.15 0.006 260 / 0.85);
+  background: rgba(8, 9, 10, 0.85);
   backdrop-filter: blur(12px);
 }
 
@@ -509,7 +512,7 @@ input:focus {
   width: 34px;
   height: 34px;
   margin-bottom: 4px;
-  border: 1px solid oklch(0.78 0.14 232 / 0.28);
+  border: 1px solid rgba(93, 227, 255, 0.28);
   border-radius: 50%;
   background: var(--accent-dim);
   color: var(--accent);
@@ -729,7 +732,7 @@ html {
   padding: 8px 12px;
   border-radius: var(--radius);
   background: var(--accent);
-  color: oklch(0.18 0.04 240);
+  color: #05222b;
   font-weight: 600;
   text-decoration: none;
   translate: 0 -200%;
@@ -766,7 +769,7 @@ html {
   gap: 24px;
   padding: 12px clamp(16px, 4vw, 40px);
   border-bottom: 1px solid var(--border);
-  background: oklch(0.15 0.006 260 / 0.82);
+  background: rgba(8, 9, 10, 0.82);
   backdrop-filter: blur(12px);
 }
 
@@ -817,12 +820,12 @@ html {
     linear-gradient(90deg, var(--border) 1px, transparent 1px) 0 0 / 72px 100%,
     radial-gradient(
       60% 70% at 18% 0%,
-      oklch(0.78 0.14 232 / 0.15),
+      rgba(93, 227, 255, 0.15),
       transparent 70%
     ),
     radial-gradient(
       50% 60% at 92% 10%,
-      oklch(0.78 0.14 232 / 0.05),
+      rgba(93, 227, 255, 0.05),
       transparent 70%
     );
   mask-image: linear-gradient(#000 0%, #000 55%, transparent 100%);
@@ -842,7 +845,7 @@ html {
   align-items: center;
   gap: 8px;
   padding: 5px 11px 5px 9px;
-  border: 1px solid oklch(0.78 0.14 232 / 0.35);
+  border: 1px solid rgba(93, 227, 255, 0.35);
   border-radius: 999px;
   background: var(--accent-dim);
   color: var(--accent);
@@ -856,7 +859,7 @@ html {
   height: 7px;
   border-radius: 50%;
   background: currentColor;
-  box-shadow: 0 0 0 3px oklch(0.78 0.14 232 / 0.2);
+  box-shadow: 0 0 0 3px rgba(93, 227, 255, 0.2);
 }
 
 .hero-land-copy h1 {
@@ -870,10 +873,7 @@ html {
 
 .hero-land-copy h1 em {
   font-style: normal;
-  background: linear-gradient(92deg, var(--accent), var(--accent-2) 70%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: var(--accent);
 }
 
 .hero-land-copy > p {
@@ -942,15 +942,15 @@ html {
 }
 
 .demo-shell::before {
-  background: linear-gradient(135deg, oklch(0.78 0.14 232 / 0.55), transparent 65%);
+  background: linear-gradient(135deg, rgba(93, 227, 255, 0.4), transparent 62%);
   rotate: -5deg;
-  opacity: 0.4;
+  opacity: 0.22;
 }
 
 .demo-shell::after {
-  background: linear-gradient(315deg, oklch(0.78 0.14 232 / 0.45), transparent 65%);
+  background: linear-gradient(315deg, rgba(93, 227, 255, 0.4), transparent 62%);
   rotate: 5deg;
-  opacity: 0.3;
+  opacity: 0.16;
 }
 
 .demo {
@@ -993,7 +993,7 @@ html {
 }
 
 .demo-dots i:last-child {
-  background: oklch(0.78 0.14 232 / 0.7);
+  background: rgba(93, 227, 255, 0.7);
 }
 
 .demo-title {
@@ -1152,7 +1152,7 @@ html {
 }
 
 .demo-plan .ok {
-  border-color: oklch(0.78 0.14 232 / 0.35);
+  border-color: rgba(93, 227, 255, 0.35);
   color: var(--accent);
 }
 
@@ -1172,7 +1172,7 @@ html {
   gap: 12px;
   margin-top: auto;
   padding: 11px 12px;
-  border: 1px solid oklch(0.78 0.14 232 / 0.35);
+  border: 1px solid rgba(93, 227, 255, 0.35);
   border-radius: 10px;
   background: var(--card);
 }
@@ -1206,7 +1206,7 @@ html {
 .demo-btn.primary {
   border-color: transparent;
   background: var(--accent);
-  color: oklch(0.18 0.04 240);
+  color: #05222b;
   font-weight: 600;
 }
 
@@ -1217,7 +1217,7 @@ html {
   padding: 5px 10px;
   border: 1px solid var(--border);
   border-radius: 999px;
-  background: oklch(0.15 0.006 260 / 0.9);
+  background: rgba(8, 9, 10, 0.9);
   color: var(--muted);
   cursor: pointer;
   font-size: 11px;
@@ -1280,16 +1280,13 @@ html {
 }
 
 .step:hover {
-  border-color: oklch(0.78 0.14 232 / 0.45);
+  border-color: rgba(93, 227, 255, 0.45);
 }
 
 .step-num {
   display: block;
   margin-bottom: 26px;
-  background: linear-gradient(120deg, var(--accent), var(--accent-2));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: var(--accent);
   font-family: var(--mono);
   font-size: 44px;
   font-weight: 600;
@@ -1358,7 +1355,7 @@ html {
 }
 
 .feature:hover {
-  border-color: oklch(0.78 0.14 232 / 0.45);
+  border-color: rgba(93, 227, 255, 0.45);
   background: var(--card-2);
 }
 
@@ -1368,7 +1365,7 @@ html {
   width: 44px;
   height: 44px;
   margin-bottom: 20px;
-  border: 1px solid oklch(0.78 0.14 232 / 0.3);
+  border: 1px solid rgba(93, 227, 255, 0.3);
   border-radius: 13px;
   background: var(--accent-dim);
   color: var(--accent);
@@ -1482,15 +1479,15 @@ html {
 }
 
 .plan:hover {
-  border-color: oklch(0.4 0.012 260);
+  border-color: #3e3e44;
 }
 
 .plan.featured {
-  border-color: oklch(0.78 0.14 232 / 0.55);
+  border-color: rgba(93, 227, 255, 0.55);
   background:
-    radial-gradient(120% 60% at 50% 0%, oklch(0.78 0.14 232 / 0.12), transparent 70%),
+    radial-gradient(120% 60% at 50% 0%, rgba(93, 227, 255, 0.12), transparent 70%),
     var(--card);
-  box-shadow: 0 0 0 1px oklch(0.78 0.14 232 / 0.2), 0 24px 60px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 0 0 1px rgba(93, 227, 255, 0.2), 0 24px 60px rgba(0, 0, 0, 0.4);
 }
 
 .plan.featured:hover {
@@ -1504,7 +1501,7 @@ html {
   padding: 3px 10px;
   border-radius: 999px;
   background: var(--accent);
-  color: oklch(0.18 0.04 240);
+  color: #05222b;
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -1704,11 +1701,11 @@ html {
   position: relative;
   overflow: hidden;
   padding: clamp(40px, 6vw, 72px) clamp(24px, 5vw, 64px);
-  border: 1px solid oklch(0.78 0.14 232 / 0.35);
+  border: 1px solid rgba(93, 227, 255, 0.35);
   border-radius: 24px;
   background:
-    radial-gradient(70% 90% at 100% 0%, oklch(0.78 0.14 232 / 0.05), transparent 60%),
-    radial-gradient(70% 90% at 0% 100%, oklch(0.78 0.14 232 / 0.2), transparent 60%),
+    radial-gradient(70% 90% at 100% 0%, rgba(93, 227, 255, 0.05), transparent 60%),
+    radial-gradient(70% 90% at 0% 100%, rgba(93, 227, 255, 0.2), transparent 60%),
     var(--card);
 }
 
