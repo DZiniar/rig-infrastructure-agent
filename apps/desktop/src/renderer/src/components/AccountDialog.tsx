@@ -119,7 +119,7 @@ export function AccountDialog({
         </dl>
 
         {error ? (
-          <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[12px] text-rose-300">
+          <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-[12px] text-[#ffc9c9]">
             {error}
           </p>
         ) : null}

@@ -1,5 +1,4 @@
 import { useState, type FormEvent } from 'react'
-import { Activity } from 'lucide-react'
 import type { Account, AuthConfig } from '@rig/shared'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -64,24 +63,24 @@ export function LoginScreen({ config, onSignedIn }: LoginScreenProps) {
       <div className="app-drag absolute inset-x-0 top-0 h-10" />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -top-1/3 left-1/2 size-[640px] -translate-x-1/2 rounded-full bg-emerald-400/[0.07] blur-3xl"
+        className="pointer-events-none absolute -top-1/3 left-1/2 size-[640px] -translate-x-1/2 rounded-full bg-ring/[0.08] blur-3xl"
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -right-24 -bottom-32 size-[420px] rounded-full bg-emerald-400/[0.04] blur-3xl"
+        className="pointer-events-none absolute -right-24 -bottom-32 size-[420px] rounded-full bg-ring/[0.05] blur-3xl"
       />
 
       <div className="app-no-drag relative flex w-full max-w-[400px] flex-col gap-5 rounded-xl border border-border/80 bg-card p-7 shadow-2xl shadow-black/50">
         <div className="flex items-center gap-2.5">
-          <div className="grid size-8 place-items-center rounded-md bg-gradient-to-br from-emerald-300 to-emerald-600 text-emerald-950 shadow-[0_0_18px_rgba(52,211,153,0.25)]">
-            <Activity className="size-4" strokeWidth={2.6} />
+          <div className="grid size-8 place-items-center rounded-lg border border-ring/40 bg-ring/10 font-mono text-[13px] font-bold text-ring">
+            R
           </div>
           <div className="flex items-baseline gap-2">
             <span className="text-[16px] font-semibold tracking-tight">
               Rig
             </span>
             <span className="font-mono text-[10px] tracking-[0.12em] text-muted-foreground/70 uppercase">
-              Workspace
+              Infrastructure agent
             </span>
           </div>
         </div>
@@ -188,7 +187,7 @@ export function LoginScreen({ config, onSignedIn }: LoginScreenProps) {
           </div>
 
           {error ? (
-            <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[12px] text-rose-300">
+            <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-[12px] text-[#ffc9c9]">
               {error}
             </p>
           ) : null}

@@ -328,7 +328,7 @@ export default function App() {
 
   if (account === undefined) {
     return (
-      <div className="flex h-screen w-screen items-center justify-center bg-background text-foreground">
+      <div className="app-drag flex h-screen w-screen items-center justify-center bg-background text-foreground">
         <p className="text-[13px] text-muted-foreground">
           Checking the session…
         </p>
@@ -364,6 +364,7 @@ export default function App() {
           busyElsewhere={run !== null && run.projectId !== activeProject?.id}
           onSend={(text) => void sendMessage(text)}
           onCancel={cancelRun}
+          onCreateProject={() => setDialogOpen(true)}
         />
       </main>
 

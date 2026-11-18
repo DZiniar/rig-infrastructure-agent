@@ -8,32 +8,39 @@
 :root {
   color-scheme: dark;
 
-  --background: oklch(0.158 0.008 260);
-  --foreground: oklch(0.965 0.004 260);
-  --card: oklch(0.2 0.008 260);
-  --card-foreground: oklch(0.965 0.004 260);
-  --popover: oklch(0.208 0.009 260);
-  --popover-foreground: oklch(0.965 0.004 260);
-  --primary: oklch(0.965 0.004 260);
-  --primary-foreground: oklch(0.2 0.008 260);
-  --secondary: oklch(0.268 0.009 260);
-  --secondary-foreground: oklch(0.95 0.004 260);
-  --muted: oklch(0.248 0.008 260);
-  --muted-foreground: oklch(0.735 0.014 260);
-  --accent: oklch(0.28 0.011 260);
-  --accent-foreground: oklch(0.97 0.004 260);
-  --destructive: oklch(0.665 0.215 25);
-  --destructive-foreground: oklch(0.985 0.003 260);
-  --border: oklch(0.305 0.01 260);
-  --input: oklch(0.338 0.011 260);
-  --ring: oklch(0.825 0.17 158);
-  --sidebar: oklch(0.138 0.007 260);
-  --sidebar-foreground: oklch(0.94 0.004 260);
-  --sidebar-accent: oklch(0.242 0.01 260);
-  --sidebar-accent-foreground: oklch(0.97 0.004 260);
-  --sidebar-border: oklch(0.272 0.009 260);
+  /* Same palette as the public landing page (apps/web/src/styles.css):
+     Linear neutrals, a single sky-blue accent, amber warn, coral danger. */
+  --background: #08090a;
+  --foreground: #e4e5e9;
+  --card: #131417;
+  --card-foreground: #e4e5e9;
+  --popover: #131417;
+  --popover-foreground: #e4e5e9;
+  --primary: #5de3ff;
+  --primary-hover: #8aecff;
+  --primary-foreground: #05222b;
+  --secondary: #1b1c1f;
+  --secondary-foreground: #e4e5e9;
+  --muted: #1a1b1e;
+  --muted-foreground: #9c9da1;
+  --muted-2: #62666d;
+  --accent: #1b1c1f;
+  --accent-foreground: #e4e5e9;
+  --destructive: #ff6363;
+  --destructive-foreground: #08090a;
+  --border: #2e2e32;
+  --input: #2e2e32;
+  --field: #1a1b1e;
+  --ring: #5de3ff;
+  --accent-2: #dcffff;
+  --warn: #f2c14e;
+  --sidebar: #0d0e10;
+  --sidebar-foreground: #e4e5e9;
+  --sidebar-accent: #1b1c1f;
+  --sidebar-accent-foreground: #e4e5e9;
+  --sidebar-border: #2e2e32;
 
-  --radius: 0.375rem;
+  --radius: 0.5rem;
 }
 
 @theme inline {
@@ -49,8 +56,13 @@
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
+  --color-muted-2: var(--muted-2);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
+  --color-accent-2: var(--accent-2);
+  --color-warn: var(--warn);
+  --color-field: var(--field);
+  --color-primary-hover: var(--primary-hover);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-border: var(--border);
@@ -92,7 +104,7 @@
   }
 
   ::selection {
-    background: oklch(0.825 0.17 158 / 0.3);
+    background: rgba(93, 227, 255, 0.3);
   }
 
   ::-webkit-scrollbar {
@@ -105,14 +117,14 @@
   }
 
   ::-webkit-scrollbar-thumb {
-    background: oklch(0.39 0.009 260 / 0.7);
+    background: #3a3b40;
     border: 3px solid transparent;
     border-radius: 999px;
     background-clip: content-box;
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background: oklch(0.49 0.011 260 / 0.8);
+    background: #4c4d53;
     background-clip: content-box;
   }
 }
@@ -128,20 +140,20 @@
 /* Chat markdown: keep it compact and match the surrounding type. */
 .chat-markdown {
   @apply prose prose-sm prose-invert max-w-none;
-  --tw-prose-body: oklch(0.895 0.005 260);
-  --tw-prose-headings: oklch(0.975 0.004 260);
-  --tw-prose-links: oklch(0.86 0.15 158);
-  --tw-prose-bold: oklch(0.97 0.004 260);
-  --tw-prose-bullets: oklch(0.6 0.012 260);
-  --tw-prose-counters: oklch(0.67 0.012 260);
-  --tw-prose-hr: oklch(0.33 0.009 260);
-  --tw-prose-quotes: oklch(0.82 0.012 260);
-  --tw-prose-quote-borders: oklch(0.37 0.011 260);
-  --tw-prose-code: oklch(0.935 0.025 158);
-  --tw-prose-pre-code: oklch(0.915 0.006 260);
-  --tw-prose-pre-bg: oklch(0.165 0.007 260);
-  --tw-prose-th-borders: oklch(0.35 0.009 260);
-  --tw-prose-td-borders: oklch(0.3 0.009 260);
+  --tw-prose-body: #d3d4d8;
+  --tw-prose-headings: #f0f1f3;
+  --tw-prose-links: #5de3ff;
+  --tw-prose-bold: #f0f1f3;
+  --tw-prose-bullets: #62666d;
+  --tw-prose-counters: #9c9da1;
+  --tw-prose-hr: #2e2e32;
+  --tw-prose-quotes: #b9bbc0;
+  --tw-prose-quote-borders: #2e2e32;
+  --tw-prose-code: #cbf3ff;
+  --tw-prose-pre-code: #e4e5e9;
+  --tw-prose-pre-bg: #0d0e10;
+  --tw-prose-th-borders: #2e2e32;
+  --tw-prose-td-borders: #2e2e32;
 }
 
 .chat-markdown > :first-child {
@@ -152,17 +164,22 @@
   margin-bottom: 0;
 }
 
-.chat-markdown :where(code):not(:where([class~='not-prose'] *)) {
-  @apply rounded-sm border border-border/70 bg-secondary/80 px-1.5 py-0.5 font-mono text-[0.8em] font-normal;
+/* Inline code only: a code block already has its own frame. */
+.chat-markdown :where(code):not(:where([class~='not-prose'] *)):not(:where(pre *)) {
+  @apply rounded-sm border border-border/70 bg-secondary/80 px-1.5 py-0.5 font-mono text-[0.85em] font-normal;
 }
 
-.chat-markdown :where(code):not(:where([class~='not-prose'] *))::before,
-.chat-markdown :where(code):not(:where([class~='not-prose'] *))::after {
+.chat-markdown :where(code):not(:where([class~='not-prose'] *)):not(:where(pre *))::before,
+.chat-markdown :where(code):not(:where([class~='not-prose'] *)):not(:where(pre *))::after {
   content: '';
 }
 
 .chat-markdown :where(pre) {
-  @apply rounded-lg border border-border/70;
+  @apply rounded-lg border border-border/70 py-3 leading-relaxed;
+}
+
+.chat-markdown :where(pre code) {
+  @apply text-[13px];
 }
 
 .chat-markdown :where(table) {
@@ -179,6 +196,46 @@
 
 .chat-markdown :where(blockquote) {
   @apply rounded-r-md border-l-2 bg-secondary/30 py-1 pr-3 not-italic;
+}
+
+@keyframes rig-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes rig-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes rig-dialog-in {
+  from {
+    opacity: 0;
+    scale: 0.97;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+
+@keyframes rig-dialog-out {
+  from {
+    opacity: 1;
+    scale: 1;
+  }
+  to {
+    opacity: 0;
+    scale: 0.97;
+  }
 }
 
 @keyframes rig-cursor {
@@ -198,7 +255,7 @@
   margin-left: 2px;
   translate: 0 2px;
   border-radius: 2px;
-  background: oklch(0.825 0.17 158);
+  background: #5de3ff;
   animation: rig-cursor 1s ease-in-out infinite;
 }
 

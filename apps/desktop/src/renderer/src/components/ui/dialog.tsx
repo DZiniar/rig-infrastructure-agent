@@ -14,7 +14,7 @@ function DialogOverlay({
   return (
     <DialogPrimitive.Overlay
       className={cn(
-        'fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] data-[state=closed]:opacity-0',
+        'fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] data-[state=open]:animate-[rig-fade-in_0.15s_ease-out] data-[state=closed]:animate-[rig-fade-out_0.1s_ease-in]',
         className,
       )}
       {...props}
@@ -32,13 +32,13 @@ function DialogContent({
       <DialogOverlay />
       <DialogPrimitive.Content
         className={cn(
-          'fixed top-1/2 left-1/2 z-50 grid w-full max-w-md -translate-x-1/2 -translate-y-1/2 gap-4 rounded-lg border border-border/80 bg-popover p-5 shadow-2xl shadow-black/50 outline-none',
+          'fixed top-1/2 left-1/2 z-50 grid max-h-[calc(100vh-3rem)] w-[calc(100vw-3rem)] max-w-md -translate-x-1/2 -translate-y-1/2 gap-5 overflow-y-auto rounded-xl border border-border bg-popover p-6 shadow-2xl shadow-black/50 outline-none data-[state=open]:animate-[rig-dialog-in_0.18s_ease-out] data-[state=closed]:animate-[rig-dialog-out_0.12s_ease-in]',
           className,
         )}
         {...props}
       >
         {children}
-        <DialogPrimitive.Close className="absolute top-3.5 right-3.5 rounded-md p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">
+        <DialogPrimitive.Close className="absolute top-4 right-4 rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">
           <X className="size-4" />
           <span className="sr-only">Close</span>
         </DialogPrimitive.Close>
@@ -66,7 +66,7 @@ function DialogFooter({
   return (
     <div
       className={cn(
-        'mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end',
+        'flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end',
         className,
       )}
       {...props}
@@ -80,7 +80,7 @@ function DialogTitle({
 }: React.ComponentProps<typeof DialogPrimitive.Title>) {
   return (
     <DialogPrimitive.Title
-      className={cn('text-base font-semibold', className)}
+      className={cn('text-lg leading-7 font-semibold tracking-tight', className)}
       {...props}
     />
   )
@@ -92,7 +92,7 @@ function DialogDescription({
 }: React.ComponentProps<typeof DialogPrimitive.Description>) {
   return (
     <DialogPrimitive.Description
-      className={cn('text-[13px] leading-relaxed text-muted-foreground', className)}
+      className={cn('text-sm leading-relaxed text-muted-foreground', className)}
       {...props}
     />
   )

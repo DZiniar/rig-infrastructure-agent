@@ -4,6 +4,7 @@ import {
   useState,
   type FormEvent,
   type KeyboardEvent,
+  type UIEvent,
 } from 'react'
 import {
   AlertTriangle,
@@ -12,6 +13,7 @@ import {
   Coins,
   CornerDownLeft,
   Cpu,
+  FolderPlus,
   Loader2,
   MessageSquare,
   Network,
@@ -45,6 +47,7 @@ type ChatPanelProps = {
   busyElsewhere: boolean
   onSend: (text: string) => void
   onCancel: () => void
+  onCreateProject?: () => void
 }
 
 const starters = [
@@ -75,10 +78,13 @@ const starters = [
 ]
 
 const environmentBadge: Record<Project['environment'], string> = {
-  production: 'bg-rose-400/10 text-rose-300 border-rose-400/20',
-  staging: 'bg-sky-400/10 text-sky-300 border-sky-400/20',
-  development: 'bg-emerald-400/10 text-emerald-300 border-emerald-400/20',
+  production: 'border-destructive/25 bg-destructive/10 text-destructive',
+  staging: 'border-warn/25 bg-warn/10 text-warn',
+  development: 'border-ring/25 bg-ring/10 text-ring',
 }
+
+/** Distance from the bottom, in pixels, that still counts as "following". */
+const STICK_DISTANCE = 80
 
 function toolIcon(name: string) {
   if (name.startsWith('terraform')) return Wrench
@@ -89,31 +95,31 @@ function toolIcon(name: string) {
 
 function ToolStrip({ tools }: { tools: ToolCall[] }) {
   return (
-    <div className="mb-3 flex flex-wrap gap-1.5">
+    <div className="mb-4 flex flex-wrap gap-1.5">
       {tools.map((tool) => {
         const Icon = toolIcon(tool.name)
         return (
           <div
             key={tool.id}
-            className="flex max-w-full items-center gap-2 rounded-md border border-border/70 bg-card/60 py-1.5 pr-2.5 pl-2"
+            className="flex max-w-full items-center gap-2 rounded-md border border-border/70 bg-card/60 py-1 pr-2.5 pl-1.5"
           >
             <span className="grid size-5 shrink-0 place-items-center rounded border border-border/60 bg-background/50">
               <Icon className="size-3 text-muted-foreground" />
             </span>
-            <span className="font-mono text-[10.5px] text-foreground/90">
+            <span className="font-mono text-[12px] text-foreground/90">
               {tool.name}
             </span>
             {tool.detail && (
-              <span className="truncate font-mono text-[10px] text-muted-foreground/70">
+              <span className="truncate font-mono text-[11px] text-muted-foreground">
                 {tool.detail}
               </span>
             )}
             {tool.state === 'running' ? (
-              <Loader2 className="size-3 animate-spin text-ring" />
+              <Loader2 className="size-3 shrink-0 animate-spin text-ring" />
             ) : tool.state === 'error' ? (
-              <AlertTriangle className="size-3 text-rose-400" />
+              <AlertTriangle className="size-3 shrink-0 text-destructive" />
             ) : (
-              <Check className="size-3 text-emerald-400" />
+              <Check className="size-3 shrink-0 text-ring" />
             )}
           </div>
         )
@@ -135,13 +141,13 @@ function AssistantMessage({
 
   return (
     <div className="flex gap-3">
-      <div className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-md border border-ring/25 bg-ring/10 text-ring">
+      <div className="grid size-7 shrink-0 place-items-center rounded-md border border-ring/25 bg-ring/10 text-ring">
         <Terminal className="size-3.5" strokeWidth={2.2} />
       </div>
-      <div className="min-w-0 flex-1 pt-0.5">
-        <div className="mb-1.5 flex items-center gap-2">
-          <span className="text-[12.5px] font-medium">Rig</span>
-          <span className="font-mono text-[9.5px] tracking-wide text-muted-foreground/60 uppercase">
+      <div className="min-w-0 flex-1">
+        <div className="mb-2 flex items-center gap-2">
+          <span className="text-[13px] leading-5 font-medium">Rig</span>
+          <span className="font-mono text-[11px] tracking-wide text-muted-foreground uppercase">
             {runtime === 'live' ? (model ?? 'live agent') : 'mock agent'}
           </span>
         </div>
@@ -169,10 +175,10 @@ function AssistantMessage({
         )}
 
         {!message.streaming && message.usage && (
-          <div className="mt-2.5 flex items-center gap-3 font-mono text-[9.5px] text-muted-foreground/55">
+          <div className="mt-3 flex items-center gap-2 font-mono text-[11px] text-muted-foreground">
             <span>{compactNumber(message.usage.inputTokens)} in</span>
             <span>{compactNumber(message.usage.outputTokens)} out</span>
-            <span className="text-muted-foreground/40">·</span>
+            <span aria-hidden="true">·</span>
             <span>{relativeTime(message.createdAt)}</span>
           </div>
         )}
@@ -184,7 +190,7 @@ function AssistantMessage({
 function StatusLine({ status }: { status?: UiMessage['status'] }) {
   const label = status ? STATUS_LABEL[status] : 'Thinking'
   return (
-    <div className="flex h-7 items-center gap-2.5 text-[12.5px] text-muted-foreground">
+    <div className="flex h-5 items-center gap-2.5 text-[13px] text-muted-foreground">
       <span className="flex items-end gap-1">
         {[0, 1, 2].map((index) => (
           <span
@@ -202,7 +208,7 @@ function StatusLine({ status }: { status?: UiMessage['status'] }) {
 function UserMessage({ message }: { message: UiMessage }) {
   return (
     <div className="flex justify-end pl-10">
-      <div className="max-w-[85%] rounded-lg rounded-br-sm border border-border/60 bg-secondary/70 px-3.5 py-2.5 text-[13.5px] leading-relaxed whitespace-pre-wrap">
+      <div className="max-w-[85%] rounded-xl rounded-br-md border border-border/60 bg-secondary/70 px-4 py-2.5 text-[14px] leading-relaxed whitespace-pre-wrap">
         {message.content}
       </div>
     </div>
@@ -221,30 +227,31 @@ function EmptyState({
   model?: string
 }) {
   return (
-    <div className="flex h-full flex-col items-center justify-center px-6 pb-10">
-      <div className="grid size-11 place-items-center rounded-lg border border-ring/25 bg-gradient-to-b from-ring/15 to-transparent text-ring">
+    <div className="flex h-full flex-col items-center justify-center px-6 pb-6">
+      <div className="grid size-12 place-items-center rounded-xl border border-ring/25 bg-gradient-to-b from-ring/15 to-transparent text-ring">
         <Network className="size-5" />
       </div>
-      <h2 className="mt-4 text-[17px] font-semibold tracking-tight">
+      <h2 className="mt-5 text-[20px] leading-7 font-semibold tracking-tight">
         Talk to {project.name}
       </h2>
-      <p className="mt-1.5 max-w-md text-center text-[12.5px] leading-relaxed text-muted-foreground">
+      <p className="mt-2 max-w-md text-center text-[14px] leading-6 text-muted-foreground">
         {project.description}
       </p>
 
-      <div className="mt-6 grid w-full max-w-lg grid-cols-2 gap-2">
+      <div className="mt-8 grid w-full max-w-lg grid-cols-2 gap-3">
         {starters.map((starter) => (
           <button
             key={starter.title}
+            type="button"
             onClick={() => onPick(starter.prompt)}
-            className="group flex items-start gap-2.5 rounded-md border border-border/60 bg-card/30 px-3 py-2.5 text-left transition-colors hover:border-border hover:bg-card/70"
+            className="group flex items-start gap-3 rounded-lg border border-border/60 bg-card/30 px-3.5 py-3 text-left transition-colors outline-none hover:border-border hover:bg-card/70 focus-visible:border-ring/50 focus-visible:ring-2 focus-visible:ring-ring/40"
           >
-            <starter.icon className="mt-0.5 size-3.5 shrink-0 text-muted-foreground transition-colors group-hover:text-ring" />
+            <starter.icon className="mt-0.5 size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-ring" />
             <span className="min-w-0">
-              <span className="block text-[12px] font-medium">
+              <span className="block text-[13px] leading-5 font-medium">
                 {starter.title}
               </span>
-              <span className="mt-0.5 block text-[10.5px] text-muted-foreground/70">
+              <span className="mt-0.5 block text-[12px] leading-[1.4] text-muted-foreground">
                 {starter.hint}
               </span>
             </span>
@@ -252,12 +259,35 @@ function EmptyState({
         ))}
       </div>
 
-      <div className="mt-5 flex items-center gap-1.5 text-[10.5px] text-muted-foreground/60">
-        <Sparkles className="size-3" />
+      <div className="mt-6 flex items-center gap-1.5 text-[12px] text-muted-foreground">
+        <Sparkles className="size-3.5" />
         {runtime === 'live'
           ? `Live ${model ?? 'model'} via OpenCode Go — tools stay read-only`
           : 'Running on the local mock — nothing will be changed'}
       </div>
+    </div>
+  )
+}
+
+function NoProject({ onCreate }: { onCreate?: () => void }) {
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
+      <div className="grid size-12 place-items-center rounded-xl border border-border/60 bg-card/40 text-muted-foreground">
+        <Network className="size-5" />
+      </div>
+      <h2 className="mt-5 text-[16px] leading-6 font-semibold tracking-tight">
+        No project selected
+      </h2>
+      <p className="mt-2 max-w-sm text-[13px] leading-5 text-muted-foreground">
+        A project groups infrastructure context, chats and run history for one
+        environment.
+      </p>
+      {onCreate ? (
+        <Button type="button" onClick={onCreate} className="mt-5">
+          <FolderPlus className="size-4" />
+          New project
+        </Button>
+      ) : null}
     </div>
   )
 }
@@ -271,20 +301,50 @@ export function ChatPanel({
   busyElsewhere,
   onSend,
   onCancel,
+  onCreateProject,
 }: ChatPanelProps) {
   const [draft, setDraft] = useState('')
   const scrollRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  // Follow the stream only while the user is at the bottom; scrolling up
+  // to read must not be undone by the next token.
+  const stickToBottom = useRef(true)
+  // True while our own smooth scroll is in flight: its intermediate positions
+  // are not the user scrolling away.
+  const gliding = useRef(false)
 
   useEffect(() => {
     setDraft('')
+    stickToBottom.current = true
   }, [project?.id])
 
-  useEffect(() => {
+  const scrollToBottom = (behavior: ScrollBehavior) => {
     const node = scrollRef.current
     if (!node) return
-    node.scrollTo({ top: node.scrollHeight, behavior: 'smooth' })
+    node.scrollTo({ top: node.scrollHeight, behavior })
+    if (behavior === 'smooth') {
+      gliding.current = true
+      window.setTimeout(() => {
+        gliding.current = false
+      }, 500)
+    }
+  }
+
+  useEffect(() => {
+    if (!stickToBottom.current) return
+    // A new user message glides in; streamed tokens snap so the text never
+    // drifts away from the cursor.
+    const last = messages[messages.length - 1]
+    scrollToBottom(last?.role === 'user' ? 'smooth' : 'instant')
   }, [messages, running])
+
+  const handleScroll = (event: UIEvent<HTMLDivElement>) => {
+    if (gliding.current) return
+    const node = event.currentTarget
+    stickToBottom.current =
+      node.scrollHeight - node.scrollTop - node.clientHeight <
+      STICK_DISTANCE
+  }
 
   useEffect(() => {
     const node = textareaRef.current
@@ -295,8 +355,8 @@ export function ChatPanel({
 
   if (!project) {
     return (
-      <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-        Select or create a project to start.
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <NoProject onCreate={onCreateProject} />
       </div>
     )
   }
@@ -304,6 +364,7 @@ export function ChatPanel({
   const submit = () => {
     const text = draft.trim()
     if (!text || running || busyElsewhere) return
+    stickToBottom.current = true
     onSend(text)
     setDraft('')
   }
@@ -314,7 +375,9 @@ export function ChatPanel({
   }
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === 'Enter' && !event.shiftKey) {
+    // An Enter that confirms an IME candidate ends the composition, not the
+    // message.
+    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault()
       submit()
     }
@@ -322,6 +385,7 @@ export function ChatPanel({
 
   const pickStarter = (prompt: string) => {
     if (running || busyElsewhere) return
+    stickToBottom.current = true
     onSend(prompt)
   }
 
@@ -330,27 +394,28 @@ export function ChatPanel({
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <header className="app-drag flex h-14 shrink-0 items-center gap-3 border-b border-border/60 px-5">
-        <div className="flex min-w-0 items-center gap-2">
-          <h1 className="truncate text-[13.5px] font-semibold tracking-tight">
+        <div className="app-no-drag flex min-w-0 items-center gap-2">
+          <h1 className="truncate text-[14px] leading-5 font-semibold tracking-tight">
             {project.name}
           </h1>
-          <span
+          <Badge
+            variant="outline"
             className={cn(
-              'rounded-sm border px-1.5 py-0 font-mono text-[9.5px] tracking-wide uppercase',
+              'shrink-0 px-1.5 py-0.5 font-mono text-[11px] tracking-wide uppercase',
               environmentBadge[project.environment],
             )}
           >
             {project.environment}
-          </span>
+          </Badge>
         </div>
-        <span className="hidden items-center gap-1.5 text-[11px] text-muted-foreground/70 md:flex">
+        <span className="hidden items-center gap-1.5 text-[12px] text-muted-foreground md:flex">
           <span className="text-border">/</span>
           {project.provider}
           <span className="text-border">·</span>
           <span className="font-mono">{project.region}</span>
         </span>
 
-        <div className="app-no-drag ml-auto flex items-center gap-2">
+        <div className="app-no-drag ml-auto flex shrink-0 items-center gap-2">
           <Badge variant="outline" className="hidden lg:inline-flex">
             <MessageSquare className="size-3" />
             {turns} {turns === 1 ? 'turn' : 'turns'}
@@ -364,6 +429,7 @@ export function ChatPanel({
 
       <div
         ref={scrollRef}
+        onScroll={handleScroll}
         className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]"
       >
         {messages.length === 0 ? (
@@ -374,7 +440,7 @@ export function ChatPanel({
             model={model}
           />
         ) : (
-          <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-6 py-7">
+          <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-6 py-6">
             {messages.map((message) =>
               message.role === 'user' ? (
                 <UserMessage key={message.id} message={message} />
@@ -391,9 +457,13 @@ export function ChatPanel({
         )}
       </div>
 
-      <div className="shrink-0 bg-gradient-to-t from-background via-background to-background/0 px-6 pt-2 pb-4">
-        <form onSubmit={handleSubmit} className="mx-auto w-full max-w-3xl">
-          <div className="rounded-lg border border-border/80 bg-card/70 shadow-lg shadow-black/20 transition-colors focus-within:border-ring/40">
+      <div className="relative shrink-0 px-6 pb-5">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 -top-10 h-10 bg-gradient-to-t from-background to-transparent"
+        />
+        <form onSubmit={handleSubmit} className="relative mx-auto w-full max-w-3xl">
+          <div className="rounded-xl border border-border bg-card shadow-lg shadow-black/20 transition-colors focus-within:border-ring/40 focus-within:shadow-black/30">
             <textarea
               ref={textareaRef}
               value={draft}
@@ -401,15 +471,16 @@ export function ChatPanel({
               onKeyDown={handleKeyDown}
               rows={1}
               disabled={busyElsewhere}
+              aria-label="Message"
               placeholder={
                 busyElsewhere
                   ? 'A run is active in another project…'
                   : `Ask about ${project.name}…`
               }
-              className="max-h-40 min-h-[52px] w-full resize-none bg-transparent px-4 pt-3.5 pb-1 text-[13.5px] leading-relaxed outline-none placeholder:text-muted-foreground/60 disabled:cursor-not-allowed disabled:opacity-60"
+              className="max-h-40 min-h-[56px] w-full resize-none bg-transparent px-4 pt-3.5 pb-1.5 text-[14px] leading-6 outline-none placeholder:text-muted-foreground/70 disabled:cursor-not-allowed disabled:opacity-60"
             />
-            <div className="flex items-center gap-2 px-2.5 pt-1 pb-2.5">
-              <div className="flex items-center gap-1.5 pl-1.5 text-[10.5px] text-muted-foreground/60">
+            <div className="flex items-center gap-2 px-3 pt-1 pb-2">
+              <div className="flex items-center gap-1.5 pl-1 text-[11px] text-muted-foreground">
                 <Sparkles className="size-3" />
                 <span className="hidden sm:inline">
                   {busyElsewhere
@@ -421,8 +492,8 @@ export function ChatPanel({
               </div>
 
               <div className="ml-auto flex items-center gap-2">
-                <span className="hidden items-center gap-1 font-mono text-[9.5px] text-muted-foreground/50 md:flex">
-                  <CornerDownLeft className="size-2.5" />
+                <span className="hidden items-center gap-1.5 font-mono text-[11px] text-muted-foreground md:flex">
+                  <CornerDownLeft className="size-3" />
                   send
                 </span>
                 {busyElsewhere ? (
@@ -451,6 +522,7 @@ export function ChatPanel({
                     size="icon-sm"
                     disabled={!draft.trim()}
                     aria-label="Send message"
+                    className="disabled:bg-secondary disabled:text-muted-foreground disabled:opacity-100"
                   >
                     <ArrowUp className="size-4" />
                   </Button>
@@ -458,7 +530,7 @@ export function ChatPanel({
               </div>
             </div>
           </div>
-          <p className="mt-2 text-center text-[10px] text-muted-foreground/40">
+          <p className="mt-2.5 text-center text-[11px] leading-4 text-muted-foreground">
             Rig is a demo. The live agent will ask for approval before changing
             infrastructure.
           </p>
