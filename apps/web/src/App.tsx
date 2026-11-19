@@ -36,17 +36,20 @@ export function App() {
 
   if (me === undefined) {
     return (
-      <div className="auth">
-        <div className="auth-card">
-          <div className="brand">
-            <span className="brand-mark">R</span>
-            <span>
-              <strong>Rig</strong>
-              <small>Workspace</small>
-            </span>
+      <div className="landing auth-page">
+        <main className="auth-main">
+          <div className="hero-glow" aria-hidden="true" />
+          <div className="auth-card auth-card-solo">
+            <div className="brand">
+              <span className="brand-mark">R</span>
+              <span>
+                <strong>Rig</strong>
+                <small>Infrastructure agent</small>
+              </span>
+            </div>
+            <p className="muted-copy">Checking the session…</p>
           </div>
-          <p className="muted-copy">Checking the session…</p>
-        </div>
+        </main>
       </div>
     )
   }
