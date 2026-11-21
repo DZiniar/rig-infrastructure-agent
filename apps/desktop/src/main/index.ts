@@ -159,6 +159,12 @@ function createWindow(): BrowserWindow {
 
   window.on('ready-to-show', () => window.show())
 
+  // A preload that fails to execute leaves the renderer without `window.rig`
+  // and the app would only show a blank window. Keep the reason in the dev log.
+  window.webContents.on('preload-error', (_event, preloadPath, error) => {
+    console.error(`Preload failed: ${preloadPath}`, error)
+  })
+
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('https://')) void shell.openExternal(url)
     return { action: 'deny' }
