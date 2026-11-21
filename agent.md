@@ -1,250 +1,252 @@
 # demo2 — Rig
 
-Второй проект рабочей папки: desktop-харнес для инфраструктуры. Пользователь
-открывает проект (окружение, провайдер, регион) и общается с агентом, который
-видит контекст проекта, вызывает инструменты и просит подтверждение перед
-изменениями. Ориентир — t3code, но фокус на инфраструктуре, а не на
-редактировании кода.
+Second project in the working folder: a desktop harness for infrastructure. The
+user opens a project (environment, provider, region) and talks to an agent that
+sees the project context, calls tools and asks for confirmation before changes.
+The reference point is t3code, but the focus is infrastructure, not code
+editing.
 
-Прежний `rig` был Go/TUI; этот каталог заменён на Electron-приложение. Имя и
-идея сохранены, стек новый.
+The former `rig` was Go/TUI; this directory was replaced with an Electron app.
+The name and the idea are kept, the stack is new.
 
-## Состояние
+## State
 
-Каркас с живым агентом. Работает Electron-окно, проекты, создание проекта, чат
-со стримингом, tool-события, отмена и usage. Desktop ходит в `apps/agent`
-(FastAPI + LangGraph) по HTTP/NDJSON, показывает модель и статус `LIVE`; если
-ключ не задан или сервис выключен, до первого события откатывается на
-детерминированный мок. Проекты, треды, сообщения и запуски хранятся в SQLite
-API; desktop входит в него настоящей сессией Better Auth. Рядом инициализированы
-`apps/api` (Hono + Better Auth + SQLite), `apps/web` (портал обычных
-пользователей: вход, регистрация, приветствие, проекты) и `apps/backoffice`
-(веб-админка на React/Vite). Гость в `apps/web` видит публичный лендинг с
-мок-тарифами (`src/pricing.ts`, без биллинга), любая кнопка действия открывает
-вход или регистрацию. Все четыре сервиса разведены по контейнерам в
-`docker-compose.yml`. Guest-аккаунтов нет: без сессии desktop сразу показывает
-экран входа с регистрацией и демо-креденшелами. В сайдбаре — панель аккаунта с
-личностью, ролью и выходом, который возвращает на экран входа. Старые
-anonymous-сессии из прежних сборок API отклоняет. Реальные инструменты и
-approvals не добавлены.
+Skeleton with a live agent. The Electron window works, along with projects,
+project creation, streaming chat, tool events, cancellation and usage. Desktop
+talks to `apps/agent` (FastAPI + LangGraph) over HTTP/NDJSON, shows the model and
+the `LIVE` status; if no key is set or the service is off, it falls back to a
+deterministic mock before the first event. Projects, threads, messages and runs
+are stored in the API's SQLite; desktop signs in to it with a real Better Auth
+session. Alongside are initialized `apps/api` (Hono + Better Auth + SQLite),
+`apps/web` (regular user portal: sign-in, sign-up, welcome, projects) and
+`apps/backoffice` (React/Vite web admin). A guest in `apps/web` sees a public
+landing page with mock pricing (`src/pricing.ts`, no billing); any action button
+opens sign-in or sign-up. All four services are split into containers in
+`docker-compose.yml`. There are no guest accounts: without a session desktop
+immediately shows the sign-in screen with sign-up and demo credentials. The
+sidebar has an account panel with identity, role and sign-out that returns to the
+sign-in screen. Old anonymous sessions from previous API builds are rejected.
+Real tools and approvals are not added.
 
-## Стек
+## Stack
 
-| Задача | Решение |
+| Task | Solution |
 | --- | --- |
 | Desktop shell | Electron + electron-vite |
 | UI | React 19 + TypeScript + Vite |
-| Стили | Tailwind CSS 4 |
-| Компоненты | shadcn-подход: cva + Radix + lucide, без готовой библиотеки |
+| Styles | Tailwind CSS 4 |
+| Components | shadcn approach: cva + Radix + lucide, no ready-made library |
 | Markdown | react-markdown + remark-gfm |
-| Монорепо | pnpm workspaces |
+| Monorepo | pnpm workspaces |
 | API | Hono + Better Auth + `better-sqlite3` |
-| Web | React 19 + Vite, портал пользователей |
-| Backoffice | React 19 + Vite, отдаётся API по `/admin` |
-| Агент сейчас | Python FastAPI + LangGraph, HTTP/NDJSON; мок как fallback |
-| Агент дальше | инструменты, approvals и журнал запусков |
+| Web | React 19 + Vite, user portal |
+| Backoffice | React 19 + Vite, served by the API at `/admin` |
+| Agent now | Python FastAPI + LangGraph, HTTP/NDJSON; mock as fallback |
+| Agent next | tools, approvals and a run log |
 
-## Ключевые решения
+## Key decisions
 
-- **Три процесса, чёткие границы.** Renderer не имеет Node и не видит ключей.
-  Всё, что трогает систему, живёт в main. Preload отдаёт только типизированный
-  `window.rig`: invoke-команды и подписку на `chat:event`. `contextIsolation:
-  true`, `sandbox: true`, `nodeIntegration: false`. CSP в `index.html` разрешает
-  только self и inline-стили.
-- **Протокол событий — общий тип, а не UI-детали.** `ChatEvent` в
-  `packages/shared/src/types.ts` описывает `status`, `tool`, `text`, `done`,
-  `error`. Мок и Python-сервис отдают одно и то же, поэтому замена продюсера не
-  трогает renderer. `ChatEvent` намеренно повторяет форму стрима demo1, чтобы
-  sidecar встал без переделки UI.
-- **Живой агент — HTTP-клиент в main, мок — fallback.** `agent-client.ts`
-  читает `demo2/.env`, проверяет `/health`, стримит `/run` и разбирает NDJSON в
-  `ChatEvent`. Если сервис недоступен или ключа нет, main до первого события
-  запускает `mockAgentRun` из `packages/shared`; renderer и UI не меняются.
-  Модель и режим приходят в `app:info`, поэтому сайдбар показывает `LIVE` или
-  `MOCK`.
-- **Проект — единица контекста.** У проекта есть окружение, провайдер, регион,
-  здоровье и описание. Чат, история запусков и approvals привязаны к проекту.
-  Проекты, треды, сообщения, runs и run_event лежат в SQLite API; каждая строка
-  скоупится по `user_id`, поэтому renderer не знает о базе и ходит через IPC.
-- **Guest-аккаунтов нет, desktop сразу требует вход.** `api-client.ts` не
-  создаёт сессию сам: `getAccount()` возвращает `null`, если cookie не даёт
-  валидной сессии, и renderer показывает `LoginScreen`. Refresh-cookie
-  шифруется через Electron `safeStorage` (OS keychain) в
-  `app.getPath('userData')/api-session.json`; данные идут с JWT-access-токеном
-  на 15 минут из `/api/auth/token`, cookie остаётся только для обмена на новый
-  токен. Старые anonymous-пользователи и сессии из прежних SQLite API
-  отклоняются в `sessionMiddleware`, а плагин `anonymous` удалён.
-- **Вход — отдельный экран, панель аккаунта — диалог.** `LoginScreen` делает
-  вход/регистрацию по email/паролю и подставляет демо-креды из `/api/config`.
-  Карточка в сайдбаре открывает `AccountDialog` с личностью, ролью и выходом;
-  после выхода main очищает кэши, отменяет запуски, а renderer возвращается на
-  логин. Смена аккаунта — это тот же выход и новый вход.
-- **Запуск пишется до стриминга, события — при финише.** `POST
-  /api/threads/:id/runs` создаёт user/assistant сообщения и run со статусом
-  `running`; `PATCH /api/runs/:id` финализирует статус, usage, текст и пачку
-  событий в `run_event`. Если API недоступен, main стримит как раньше и держит
-  проекты в памяти, без записи в базу.
-- **Один run за раз.** Пока идёт ответ, композер в другом проекте блокируется с
-  пояснением, а не молча игнорирует отправку. Отмена — `AbortController` в main.
-  Параллельные run'ы появятся вместе с реальным рантаймом и очередью.
-- **Tailwind 4 + shadcn-подход без готовой библиотеки.** Токены темы — CSS
-  переменные в `index.css`, компоненты (`Button`, `Badge`, `Input`, `Dialog`)
-  лежат в репозитории и правятся под продукт. Тёмная тема — единственная:
-  инфраструктурный инструмент, который живёт открытым весь день.
-- **Desktop повторяет визуальный язык лендинга.** Палитра берётся из
-  `apps/web/src/styles.css`: нейтрали Linear, один голубой акцент `#5de3ff`,
-  янтарный warn и коралловый danger. Primary-кнопки — голубые с тёмным текстом,
-  бренд — монограмма `R` в рамке, иконка приложения совпадает с фавиконом web.
-- **Графика и markdown — часть ответа агента.** Ответы рендерятся через
-  react-markdown с GFM-таблицами; tool-вызовы показываются отдельной строкой над
-  текстом, а usage — под ответом. Это будущая база для approvals и логов
-  инструментов.
-- **pnpm workspaces без Turborepo.** Два пакета (`apps/desktop`,
-  `packages/shared`) не требуют оркестратора. Скрипты root вызывают `pnpm -r`.
-  `onlyBuiltDependencies` разрешает postinstall только Electron и esbuild.
-- **NixOS — отдельный dev shell.** Системный Electron требует GUI-библиотек,
-  которых нет в loader path NixOS. `shell.nix` выставляет `LD_LIBRARY_PATH`;
-  на macOS/Windows и обычных дистрибутивах он не нужен.
-- **Имена и копирайт — английские.** Интерфейс продуктовый и рассчитан на
-  инфраструктурные команды; документация — русская, как в demo1.
-- **API отдельным процессом, а не в main.** Авторизация и будущие проекты живут
-  в `apps/api` (порт 8787), а не в Electron main: main остаётся тонким, а API
-  можно поднять и протестировать без окна. Better Auth с email/паролем, demo-
-  аккаунтом, JWT и SQLite повторяет проверенный стек demo1;
-  `sessionMiddleware`, `requireSession` и `requireAdmin` уже готовы для роутов.
-- **Python-сайдкар отдаёт ChatEvent, а не свой формат.** `apps/agent` использует
-  тот же `ChatEvent` (`status` / `tool` / `text` / `done` / `error`), что мок и
-  renderer. `/run` — NDJSON, `/health` — проверка модели. Защита: `x-agent-token`
-  при заданном `AGENT_SERVICE_TOKEN`, иначе только loopback. Без
-  `OPENCODE_API_KEY` `/run` отвечает 503, а UI продолжает работать на моке.
-- **Один `.env` на проект.** Оба сервиса читают `demo2/.env`, локальный
-  `apps/agent/.env` перекрывает его. Ключ модели никогда не попадает в renderer
-  и не коммитится.
-- **Backoffice — отдельное приложение, а не страница в API.** `apps/backoffice`
-  — самостоятельная Vite-сборка с тёмной темой Rig: Overview, Users, Sessions,
-  Audit. В dev она ходит в API через Vite-прокси на 5174; в продакшене API
-  отдаёт `dist` по `/admin` с того же origin, поэтому cookie сессии работают без
-  CORS. Доступ закрыт `requireAdmin`; admin определяется по `ADMIN_EMAILS`.
-  Аналитика читает таблицы Better Auth напрямую (`user`, `session`, `account`);
-  привилегированные действия пишутся в собственную `admin_audit`. Экспорт CSV —
-  первый такой аудит-ивент и пример расширения.
-- **Портал пользователей — отдельное приложение.** `apps/web` не требует прав
-  админа: без сессии показывается публичный лендинг (демо чата, возможности,
-  мок-тарифы, FAQ), его кнопки ведут на вход/регистрацию, а после входа —
-  приветствие, проекты и аккаунт. Тарифы — заглушка для показа клиенту,
-  биллинга нет. Он не встроен в API,
-  а живёт на своём origin; в dev ходит через Vite-прокси, в Docker — через
-  nginx. Ссылка на админку приходит из `/api/config` (`ADMIN_URL`) и видна
-  только админам.
-- **Web и admin — обязательно разные контейнеры.** `docker-compose.yml` поднимает
-  четыре сервиса: `web` (8080), `admin` (8081), `api` (8787), `agent` (8788).
-  Каждый UI-контейнер — nginx со своей сборкой и прокси `/api` → `api`, поэтому
-  cookie сессии same-origin и CORS не нужен. Backoffice собирается с
-  `VITE_BASE=/` для отдельного хоста; тот же код без переменной остаётся на
-  `/admin` для раздачи из API. SQLite — в volume `rig-data`.
+- **Three processes, clear boundaries.** The renderer has no Node and sees no
+  keys. Everything that touches the system lives in main. Preload exposes only a
+  typed `window.rig`: invoke commands and a subscription to `chat:event`.
+  `contextIsolation: true`, `sandbox: true`, `nodeIntegration: false`. The CSP in
+  `index.html` allows only self and inline styles.
+- **The event protocol is a shared type, not UI details.** `ChatEvent` in
+  `packages/shared/src/types.ts` describes `status`, `tool`, `text`, `done`,
+  `error`. The mock and the Python service return the same thing, so replacing the
+  producer does not touch the renderer. `ChatEvent` deliberately repeats demo1's
+  stream shape so the sidecar fits without reworking the UI.
+- **The live agent is an HTTP client in main, the mock is the fallback.**
+  `agent-client.ts` reads `demo2/.env`, checks `/health`, streams `/run` and parses
+  NDJSON into `ChatEvent`. If the service is unavailable or there is no key, main
+  starts `mockAgentRun` from `packages/shared` before the first event; the
+  renderer and UI do not change. The model and mode come in `app:info`, so the
+  sidebar shows `LIVE` or `MOCK`.
+- **The project is the unit of context.** A project has environment, provider,
+  region, health and description. Chat, run history and approvals are tied to the
+  project. Projects, threads, messages, runs and run_event live in the API's
+  SQLite; every row is scoped by `user_id`, so the renderer knows nothing about
+  the database and goes through IPC.
+- **No guest accounts, desktop requires sign-in immediately.** `api-client.ts`
+  does not create a session itself: `getAccount()` returns `null` if the cookie
+  does not give a valid session, and the renderer shows `LoginScreen`. The refresh
+  cookie is encrypted through Electron `safeStorage` (OS keychain) in
+  `app.getPath('userData')/api-session.json`; data goes with a 15-minute JWT access
+  token from `/api/auth/token`, and the cookie remains only for exchanging it for a
+  new token. Old anonymous users and sessions from previous SQLite API builds are
+  rejected in `sessionMiddleware`, and the `anonymous` plugin is removed.
+- **Sign-in is a separate screen, the account panel is a dialog.** `LoginScreen`
+  signs in/signs up with email/password and fills in demo credentials from
+  `/api/config`. The card in the sidebar opens `AccountDialog` with identity, role
+  and sign-out; after sign-out main clears caches, cancels runs, and the renderer
+  returns to login. Switching accounts is the same sign-out and a new sign-in.
+- **A run is written before streaming, events at the finish.** `POST
+  /api/threads/:id/runs` creates user/assistant messages and a run with the
+  `running` status; `PATCH /api/runs/:id` finalizes the status, usage, text and a
+  batch of events in `run_event`. If the API is unavailable, main streams as before
+  and keeps projects in memory without writing to the database.
+- **One run at a time.** While a reply is in progress, the composer in another
+  project is blocked with an explanation rather than silently ignoring the send.
+  Cancellation is an `AbortController` in main. Parallel runs will come with a
+  real runtime and queue.
+- **Tailwind 4 + shadcn approach without a ready-made library.** Theme tokens are
+  CSS variables in `index.css`, components (`Button`, `Badge`, `Input`, `Dialog`)
+  live in the repository and are edited for the product. The dark theme is the
+  only one: an infrastructure tool that stays open all day.
+- **Desktop repeats the landing page's visual language.** The palette comes from
+  `apps/web/src/styles.css`: Linear neutrals, one cyan accent `#5de3ff`, amber
+  warning and coral danger. Primary buttons are cyan with dark text, the brand is
+  an `R` monogram in a frame, the app icon matches the web favicon.
+- **Graphics and markdown are part of the agent reply.** Replies are rendered
+  through react-markdown with GFM tables; tool calls are shown on a separate line
+  above the text, and usage below the reply. This is the future base for approvals
+  and tool logs.
+- **pnpm workspaces without Turborepo.** Two packages (`apps/desktop`,
+  `packages/shared`) do not need an orchestrator. Root scripts call `pnpm -r`.
+  `onlyBuiltDependencies` allows postinstall only for Electron and esbuild.
+- **NixOS — a separate dev shell.** The system Electron needs GUI libraries that
+  are not in the NixOS loader path. `shell.nix` sets `LD_LIBRARY_PATH`; on
+  macOS/Windows and regular distributions it is not needed.
+- **Names and copy are English.** The interface is product-facing and aimed at
+  infrastructure teams; documentation is English, as in demo1.
+- **The API is a separate process, not part of main.** Auth and future projects
+  live in `apps/api` (port 8787), not in Electron main: main stays thin, and the
+  API can be started and tested without a window. Better Auth with email/password,
+  a demo account, JWT and SQLite repeats demo1's proven stack;
+  `sessionMiddleware`, `requireSession` and `requireAdmin` are already ready for
+  routes.
+- **The Python sidecar returns ChatEvent, not its own format.** `apps/agent` uses
+  the same `ChatEvent` (`status` / `tool` / `text` / `done` / `error`) as the mock
+  and the renderer. `/run` is NDJSON, `/health` checks the model. Protection:
+  `x-agent-token` when `AGENT_SERVICE_TOKEN` is set, otherwise loopback only.
+  Without `OPENCODE_API_KEY` `/run` returns 503, and the UI keeps working on the
+  mock.
+- **One `.env` per project.** Both services read `demo2/.env`; a local
+  `apps/agent/.env` overrides it. The model key never reaches the renderer and is
+  never committed.
+- **The backoffice is a separate app, not a page in the API.**
+  `apps/backoffice` is a standalone Vite build with Rig's dark theme: Overview,
+  Users, Sessions, Audit. In dev it talks to the API through the Vite proxy on
+  5174; in production the API serves `dist` at `/admin` from the same origin, so
+  the session cookie works without CORS. Access is closed by `requireAdmin`; admin
+  is determined by `ADMIN_EMAILS`. Analytics reads Better Auth tables directly
+  (`user`, `session`, `account`); privileged actions are written to its own
+  `admin_audit`. CSV export is the first such audit event and an extension example.
+- **The user portal is a separate app.** `apps/web` does not require admin rights:
+  without a session it shows a public landing page (chat demo, features, mock
+  pricing, FAQ), its buttons lead to sign-in/sign-up, and after sign-in —
+  welcome, projects and account. Pricing is a placeholder to show the client;
+  there is no billing. It is not embedded in the API but lives on its own origin;
+  in dev it goes through the Vite proxy, in Docker — through nginx. The admin link
+  comes from `/api/config` (`ADMIN_URL`) and is visible only to admins.
+- **Web and admin must be different containers.** `docker-compose.yml` starts four
+  services: `web` (8080), `admin` (8081), `api` (8787), `agent` (8788). Each UI
+  container is nginx with its own build and a `/api` → `api` proxy, so the session
+  cookie is same-origin and CORS is not needed. The backoffice is built with
+  `VITE_BASE=/` for a separate host; the same code without the variable stays at
+  `/admin` for serving from the API. SQLite is in the `rig-data` volume.
 
-## Поток одного сообщения
+## Flow of one message
 
 ```
 Composer → App.sendMessage
   → window.rig.sendChat({ runId, projectId, message, history })
     → ipcMain 'chat:send'
-      → streamAgentRun(...)          // POST /run к Python
+      → streamAgentRun(...)          // POST /run to Python
         → NDJSON: status / tool / text / done
-        ↳ при ошибке до первого события — mockAgentRun(...)
+        ↳ on an error before the first event — mockAgentRun(...)
         → status planning
         → tool running → tool done
         → status thinking / executing
         → text delta...
         → done + usage
     ← webContents.send('chat:event', { runId, event })
-  ← preload listener → App обновляет UiMessage
+  ← preload listener → App updates UiMessage
 ```
 
-## Структура
+## Structure
 
 ```
 apps/api/
   src/app.ts                /api/health, /api/config, /api/me, /api/auth/*, /admin
-  src/auth.ts               Better Auth, demo-аккаунт, admin по email
+  src/auth.ts               Better Auth, demo account, admin by email
   src/db.ts                 SQLite
-  src/middleware/session.ts гейты сессии
+  src/middleware/session.ts session gates
   src/admin-store.ts        overview, users, sessions, audit, CSV
   src/project-store.ts      projects, threads, messages, runs, run_event
   src/routes/admin.ts       /api/admin/*
   src/routes/projects.ts    /api/projects, /api/threads, /api/runs
-  src/schema.ts             миграции Auth + admin + control plane при старте
-  src/index.ts              запуск, ensureDemoAccount
-  src/migrate.ts            ручной запуск миграций
+  src/schema.ts             Auth + admin + control plane migrations on start
+  src/index.ts              start, ensureDemoAccount
+  src/migrate.ts            manual migration run
 apps/backoffice/
   vite.config.ts            base /admin, proxy /api
-  src/App.tsx               сессия, вход, разделы
+  src/App.tsx               session, sign-in, sections
   src/components/           Login, Shell, StatCard, Pagination
   src/pages/                Overview, Users, Sessions, Audit
-  src/lib/                  useAdminData, форматирование
-  src/styles.css            тёмная тема и графики
-  Dockerfile, nginx.conf    отдельный админ-сервис
+  src/lib/                  useAdminData, formatting
+  src/styles.css            dark theme and charts
+  Dockerfile, nginx.conf    separate admin service
 apps/web/
   vite.config.ts            base /, proxy /api
-  src/App.tsx               лендинг для гостей, сессия, вход, welcome
-  src/pricing.ts            мок-тарифы для лендинга
-  src/components/           Landing, Login (вход/регистрация), Welcome
-  src/styles.css            тёмная тема портала
-  Dockerfile, nginx.conf    отдельный пользовательский сервис
+  src/App.tsx               guest landing, session, sign-in, welcome
+  src/pricing.ts            mock pricing for the landing page
+  src/components/           Landing, Login (sign-in/sign-up), Welcome
+  src/styles.css            portal dark theme
+  Dockerfile, nginx.conf    separate user service
 apps/agent/
   pyproject.toml            FastAPI, LangGraph, OpenCode Go
   rig_agent/app.py          POST /run (NDJSON), GET /health
-  rig_agent/graph.py        граф на MessagesState
-  rig_agent/agents.py       промпт и контекст проекта
-  rig_agent/config.py       .env и Settings
+  rig_agent/graph.py        graph on MessagesState
+  rig_agent/agents.py       prompt and project context
+  rig_agent/config.py       .env and Settings
 apps/desktop/
-  electron.vite.config.ts   три сборки: main, preload, renderer
-  src/main/index.ts         окно, IPC, projects store, запуск run
-  src/main/agent-client.ts  .env, /health, NDJSON /run, fallback на мок
-  src/main/api-client.ts    аккаунт, JWT-токен, projects, threads, runs
+  electron.vite.config.ts   three builds: main, preload, renderer
+  src/main/index.ts         window, IPC, projects store, run start
+  src/main/agent-client.ts  .env, /health, NDJSON /run, fallback to mock
+  src/main/api-client.ts    account, JWT token, projects, threads, runs
   src/preload/index.ts      contextBridge → RigApi
-  src/preload/index.d.ts    Window.rig для renderer
+  src/preload/index.d.ts    Window.rig for the renderer
   src/renderer/src/
-    App.tsx                 проекты, треды, активный run, подписка на события
+    App.tsx                 projects, threads, active run, event subscription
     components/Sidebar.tsx
     components/LoginScreen.tsx
     components/NewProjectDialog.tsx
     components/AccountDialog.tsx
     components/chat/ChatPanel.tsx
     components/ui/          button, badge, input, textarea, dialog
-    lib/types.ts            UiMessage, ActiveRun, форматирование
+    lib/types.ts            UiMessage, ActiveRun, formatting
     lib/utils.ts            cn()
 packages/shared/src/
   types.ts                  Project, Account, AuthConfig, ChatEvent, RigApi
-  projects.ts               seed-проекты
-  mock-agent.ts             мок-рантайм
-shell.nix                   Electron libs для NixOS
+  projects.ts               seed projects
+  mock-agent.ts             mock runtime
+shell.nix                   Electron libs for NixOS
 docker-compose.yml          web / admin / api / agent
 ```
 
-## Правила работы с репозиторием
+## Repository rules
 
-- **Коммитить каждое изменение.** Любое изменение файлов (код, конфиги,
-  документация) завершается коммитом в git. После выполненной задачи не должно
-  оставаться незакоммиченных изменений.
-- У `demo2` собственный git-репозиторий с корнем в `demo2/`; он не зависит от
-  `demo1` и рабочей папки `workfinding`.
-- Сообщения коммитов — в стиле Conventional Commits: `feat:`, `fix:`, `docs:`,
-  `chore:`, `refactor:`, `style:`, кратко и по делу.
-- Один коммит — одна осмысленная порция работы; не смешивать несвязанные
-  изменения.
-- Не коммитить секреты (`.env`, ключи), `node_modules` и артефакты сборки
+- **Commit every change.** Any file change (code, configs, documentation) ends
+  with a commit in git. No uncommitted changes should remain after a task.
+- `demo2` has its own git repository rooted at `demo2/`; it is independent of
+  `demo1` and the `workfinding` working folder.
+- Commit messages follow Conventional Commits: `feat:`, `fix:`, `docs:`,
+  `chore:`, `refactor:`, `style:`, short and to the point.
+- One commit is one meaningful unit of work; do not mix unrelated changes.
+- Do not commit secrets (`.env`, keys), `node_modules` or build artifacts
   (`dist`, `out`).
-- Перед коммитом проверять, что проект собирается и проходит линтер.
+- Before committing, check that the project builds and passes the linter.
 
-## Следующие шаги
+## Next steps
 
-1. Автозапуск и переподключение сайдкара: спавн `uv run` из desktop, если агент
-   поднялся позже окна. HTTP-клиент и fallback на мок уже есть.
-2. Соцвход в desktop (Google/GitHub) поверх email/пароля и панели аккаунта.
-3. Несколько тредов в проекте: база и API готовы, десктоп показывает первый.
-4. Backoffice: проекты, запуски агента, расход токенов, управление админами.
-5. Approvals: риск инструмента (`read` / `write` / `destructive`), диалог в UI,
-   журнал запусков.
-6. Инструменты: AWS read-only, `terraform plan`, `kubectl get`.
-7. Упаковка: electron-builder, иконка, подпись, автозапуск сайдкара.
+1. Sidecar auto-start and reconnect: spawn `uv run` from the desktop if the agent
+   came up after the window. The HTTP client and mock fallback already exist.
+2. Social sign-in in the desktop (Google/GitHub) on top of email/password and the
+   account panel.
+3. Multiple threads per project: the database and API are ready, the desktop
+   shows the first one.
+4. Backoffice: projects, agent runs, token spend, admin management.
+5. Approvals: tool risk (`read` / `write` / `destructive`), a UI dialog, a run log.
+6. Tools: AWS read-only, `terraform plan`, `kubectl get`.
+7. Packaging: electron-builder, icon, signing, sidecar auto-start.

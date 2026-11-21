@@ -1,7 +1,7 @@
-# Rig — единая точка входа для разработки.
-# Запуск: make dev
-# Пропустить приложение: make dev SKIP=desktop
-# Список целей: make help
+# Rig — a single entry point for development.
+# Run: make dev
+# Skip an app: make dev SKIP=desktop
+# List targets: make help
 
 SHELL := /bin/sh
 PNPM ?= pnpm
@@ -11,52 +11,52 @@ SKIP ?=
 
 .PHONY: help install env dev nix-dev dev-api dev-agent dev-web dev-backoffice dev-desktop build typecheck docker-up docker-down
 
-help: ## показать список команд
+help: ## show the command list
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
-install: ## установить зависимости JS и Python
+install: ## install JS and Python dependencies
 	$(PNPM) install
 	uv sync --directory apps/agent
 
-env: ## создать .env из .env.example, если .env ещё нет
-	@test -f .env || (cp .env.example .env && echo "created .env — заполните секреты")
+env: ## create .env from .env.example if .env does not exist yet
+	@test -f .env || (cp .env.example .env && echo "created .env — fill in the secrets")
 
-dev: ## запустить все приложения: api, agent, backoffice, web, desktop
+dev: ## run all apps: api, agent, backoffice, web, desktop
 	@if [ -e /etc/NIXOS ] && [ -z "$$IN_NIX_SHELL" ] && [ -z "$$NO_NIX" ]; then \
 		case ",$(SKIP)," in \
 			*",desktop,"*) : ;; \
-			*) echo "NixOS: перезапуск в nix-shell (библиотеки Electron), NO_NIX=1 отключает"; \
+			*) echo "NixOS: restarting in nix-shell (Electron libraries), NO_NIX=1 disables"; \
 			   exec nix-shell --run 'make dev SKIP="$(SKIP)"' ;; \
 		esac; \
 	fi
 	SKIP="$(SKIP)" $(PNPM) dev:all
 
-nix-dev: ## запустить всё в nix-shell, если не сработал автозапуск
+nix-dev: ## run everything in nix-shell if the auto-start did not work
 	nix-shell --run 'make dev SKIP="$(SKIP)"'
 
-dev-api: ## только API (http://localhost:8787)
+dev-api: ## API only (http://localhost:8787)
 	$(PNPM) dev:api
 
-dev-agent: ## только агент (http://127.0.0.1:8788)
+dev-agent: ## agent only (http://127.0.0.1:8788)
 	$(PNPM) dev:agent
 
-dev-web: ## только портал пользователей (http://localhost:5175)
+dev-web: ## user portal only (http://localhost:5175)
 	$(PNPM) dev:web
 
-dev-backoffice: ## только админка (http://localhost:5174/admin/)
+dev-backoffice: ## admin only (http://localhost:5174/admin/)
 	$(PNPM) dev:backoffice
 
-dev-desktop: ## только десктоп-приложение (Electron)
+dev-desktop: ## desktop app only (Electron)
 	$(PNPM) dev
 
-build: ## собрать все пакеты
+build: ## build all packages
 	$(PNPM) build
 
-typecheck: ## проверить типы
+typecheck: ## type-check
 	$(PNPM) typecheck
 
-docker-up: ## поднять всё в Docker
+docker-up: ## start everything in Docker
 	docker compose up --build
 
-docker-down: ## остановить Docker-стек
+docker-down: ## stop the Docker stack
 	docker compose down

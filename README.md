@@ -1,305 +1,309 @@
 # Rig (demo2)
 
-Electron-харнес для работы с инфраструктурой: проекты, чат с агентом и единый
-протокол событий. Заменяет прежний Go/TUI-проект `rig` из этого каталога.
+An Electron harness for working with infrastructure: projects, chat with an agent
+and a single event protocol. Replaces the former Go/TUI `rig` project in this
+directory.
 
-Десктоп уже подключается к **живому Python-агенту** по NDJSON, а без ключа или
-при выключенном сайдкаре автоматически откатывается на локальный мок. Рядом
-подняты API с авторизацией и весь сервисный контур; транспорт, IPC и поток
-событий у мока и живого рантайма общие.
+The desktop already connects to the **live Python agent** over NDJSON, and without
+a key or with the sidecar off it automatically falls back to the local mock.
+Alongside it runs the API with auth and the whole service contour; transport, IPC
+and the event stream are shared by the mock and the live runtime.
 
-## Что уже работает
+## What already works
 
-- Electron-окно с изолированным renderer (context isolation, sandbox, preload).
-- Сайдбар проектов: здоровье, окружение, провайдер, регион, последняя активность.
-- Создание проекта через диалог. Проекты, треды, сообщения и запуски хранятся в
-  SQLite API и переживают перезапуск приложения.
-- Чат со стримингом: `status → tool → text → usage`, отмена посреди ответа.
-- История тредов: при выборе проекта подгружаются сохранённые сообщения и
-  usage; каждый запуск и его события пишутся в базу.
-- Живой агент: main ходит в `apps/agent` по HTTP/NDJSON, показывает модель и
-  статус `LIVE`, а при недоступном сервисе откатывается на мок без перезапуска.
-- Markdown-ответы с таблицами и кодом, tool-чипы, счётчик токенов.
-- Единый контракт событий в `@rig/shared`, пригодный для Python-сайдкара.
-- API (`apps/api`): Hono + Better Auth + SQLite, email/пароль, демо-аккаунт,
-  сессия, `/api/me`, `/api/config`, `/api/health`.
-- Control plane в API: проекты, треды, сообщения, запуски агента и события
-  запусков; все данные привязаны к пользователю сессии.
-- Web-портал (`apps/web`): отдельное приложение для обычных пользователей —
-  публичный лендинг с мок-тарифами для гостей, вход и регистрация, приветствие,
-  проекты, данные аккаунта.
-- Backoffice (`apps/backoffice`): отдельный веб-интерфейс для админов —
-  пользователи, сессии, провайдеры входа, график регистраций, экспорт CSV и
-  журнал действий. В продакшене API отдаёт собранный UI по `/admin`.
-- Python-сервис (`apps/agent`): FastAPI + LangGraph, NDJSON `/run` в формате
-  `ChatEvent`, `/health` и защита общим токеном или loopback.
-- Docker Compose: четыре независимых сервиса — `web`, `admin`, `api`, `agent`.
+- Electron window with an isolated renderer (context isolation, sandbox, preload).
+- Project sidebar: health, environment, provider, region, last activity.
+- Project creation through a dialog. Projects, threads, messages and runs are
+  stored in the API's SQLite and survive an app restart.
+- Streaming chat: `status → tool → text → usage`, cancellation mid-reply.
+- Thread history: selecting a project loads saved messages and usage; every run
+  and its events are written to the database.
+- Live agent: main talks to `apps/agent` over HTTP/NDJSON, shows the model and
+  the `LIVE` status, and falls back to the mock without a restart when the
+  service is unavailable.
+- Markdown replies with tables and code, tool chips, token counter.
+- A single event contract in `@rig/shared`, suitable for the Python sidecar.
+- API (`apps/api`): Hono + Better Auth + SQLite, email/password, demo account,
+  session, `/api/me`, `/api/config`, `/api/health`.
+- Control plane in the API: projects, threads, messages, agent runs and run
+  events; all data is scoped to the session user.
+- Web portal (`apps/web`): a separate app for regular users —
+  a public landing page with mock pricing for guests, sign-in and sign-up,
+  welcome, projects, account data.
+- Backoffice (`apps/backoffice`): a separate web UI for admins —
+  users, sessions, sign-in providers, a sign-ups chart, CSV export and
+  an action log. In production the API serves the built UI at `/admin`.
+- Python service (`apps/agent`): FastAPI + LangGraph, NDJSON `/run` in the
+  `ChatEvent` format, `/health` and protection by a shared token or loopback.
+- Docker Compose: four independent services — `web`, `admin`, `api`, `agent`.
 
-## Стек
+## Stack
 
-| Задача | Решение |
+| Task | Solution |
 | --- | --- |
 | Desktop | Electron 45 + electron-vite 6 |
 | UI | React 19, TypeScript, Vite 8 |
-| Стили | Tailwind CSS 4, компоненты в стиле shadcn/ui |
-| Примитивы | Radix Dialog, `class-variance-authority`, `lucide-react` |
+| Styles | Tailwind CSS 4, shadcn/ui-style components |
+| Primitives | Radix Dialog, `class-variance-authority`, `lucide-react` |
 | Markdown | `react-markdown` + `remark-gfm` |
-| Шрифты | Inter Variable, JetBrains Mono Variable |
-| Монорепо | pnpm workspaces |
+| Fonts | Inter Variable, JetBrains Mono Variable |
+| Monorepo | pnpm workspaces |
 | API | Hono + Better Auth + SQLite (`better-sqlite3`) |
-| Web | React 19 + Vite, отдельное приложение для пользователей |
-| Backoffice | React 19 + Vite, отдельное приложение, отдаётся API по `/admin` |
-| Docker | отдельные образы nginx для web и admin, node для API, uv для агента |
-| Агент (сейчас) | детерминированный мок в `@rig/shared` |
-| Агент (дальше) | Python FastAPI + LangGraph в `apps/agent` |
+| Web | React 19 + Vite, a separate app for users |
+| Backoffice | React 19 + Vite, a separate app served by the API at `/admin` |
+| Docker | separate nginx images for web and admin, node for the API, uv for the agent |
+| Agent (now) | deterministic mock in `@rig/shared` |
+| Agent (next) | Python FastAPI + LangGraph in `apps/agent` |
 
-## Структура
+## Structure
 
 ```
 demo2/
   apps/api/
-    src/config.ts             порт, секреты, demo-доступ, URL агента
-    src/db.ts                 SQLite: auth, проекты, треды, запуски
-    src/auth.ts               better-auth, JWT, demo-аккаунт, admin по email
+    src/config.ts             port, secrets, demo access, agent URL
+    src/db.ts                 SQLite: auth, projects, threads, runs
+    src/auth.ts               better-auth, JWT, demo account, admin by email
     src/middleware/session.ts sessionMiddleware / requireSession / requireAdmin
     src/app.ts                /api/health, /api/config, /api/me, /api/auth/*
-    src/admin-store.ts        аналитика, списки, аудит, CSV
-    src/project-store.ts      проекты, треды, сообщения, runs, run_event
-    src/routes/admin.ts       /api/admin/* (только админы)
+    src/admin-store.ts        analytics, lists, audit, CSV
+    src/project-store.ts      projects, threads, messages, runs, run_event
+    src/routes/admin.ts       /api/admin/* (admins only)
     src/routes/projects.ts    /api/projects, /api/threads, /api/runs
-    src/schema.ts             миграции Better Auth + admin + control plane
-    src/index.ts              схема, demo-аккаунт и запуск сервера
+    src/schema.ts             Better Auth + admin + control plane migrations
+    src/index.ts              schema, demo account and server start
   apps/backoffice/
-    index.html                точка входа отдельного админ-приложения
-    vite.config.ts            base /admin, dev-proxy /api → 8787
-    src/App.tsx               сессия, вход, разделы
+    index.html                entry point of the separate admin app
+    vite.config.ts            base /admin, dev proxy /api → 8787
+    src/App.tsx               session, sign-in, sections
     src/components/           Login, Shell, StatCard, Pagination
     src/pages/                Overview, Users, Sessions, Audit
-    src/lib/                  fetch-хук, форматирование
-    src/styles.css            тёмная тема, таблицы, графики
-    Dockerfile, nginx.conf    самостоятельный админ-сервис (порт 80)
+    src/lib/                  fetch hook, formatting
+    src/styles.css            dark theme, tables, charts
+    Dockerfile, nginx.conf    standalone admin service (port 80)
   apps/web/
-    index.html                точка входа пользовательского портала
-    vite.config.ts            base /, dev-proxy /api → 8787
-    src/App.tsx               лендинг для гостей, сессия, вход, welcome
-    src/pricing.ts            мок-тарифы для лендинга (без биллинга)
-    src/components/           Landing, Login (вход и регистрация), Welcome
-    src/styles.css            тёмная тема портала
-    Dockerfile, nginx.conf    самостоятельный пользовательский сервис
+    index.html                entry point of the user portal
+    vite.config.ts            base /, dev proxy /api → 8787
+    src/App.tsx               guest landing, session, sign-in, welcome
+    src/pricing.ts            mock pricing for the landing page (no billing)
+    src/components/           Landing, Login (sign-in and sign-up), Welcome
+    src/styles.css            portal dark theme
+    Dockerfile, nginx.conf    standalone user service
   apps/agent/
     pyproject.toml            FastAPI, LangGraph, OpenCode Go
-    rig_agent/config.py       чтение demo2/.env и apps/agent/.env
-    rig_agent/agents.py       системный промпт и блок контекста проекта
-    rig_agent/graph.py        LangGraph-граф (позже — tool node)
-    rig_agent/app.py          POST /run (NDJSON), GET /health, токен
+    rig_agent/config.py       reads demo2/.env and apps/agent/.env
+    rig_agent/agents.py       system prompt and project context block
+    rig_agent/graph.py        LangGraph graph (tool node later)
+    rig_agent/app.py          POST /run (NDJSON), GET /health, token
   apps/desktop/
     electron.vite.config.ts   main / preload / renderer
-    src/main/index.ts         окно, IPC, запуск агента и сохранение run
-    src/main/api-client.ts    сессия, JWT-токен, проекты, треды, запуски
+    src/main/index.ts         window, IPC, agent run and run persistence
+    src/main/api-client.ts    session, JWT token, projects, threads, runs
     src/preload/index.ts      contextBridge → window.rig
     src/renderer/
       index.html
-      src/App.tsx             проекты, сохранённые треды и активный run
+      src/App.tsx             projects, saved threads and the active run
       src/components/         Sidebar, ChatPanel, NewProjectDialog, AccountDialog, LoginScreen, ui/*
-      src/lib/                типы UI, форматирование, cn()
+      src/lib/                UI types, formatting, cn()
   packages/shared/
     src/types.ts              Project, Thread, AgentRun, ChatEvent, RigApi
-    src/projects.ts           seed-проекты
-    src/mock-agent.ts         генератор событий мок-агента
-  shell.nix                   GUI-библиотеки Electron для NixOS
-  docker-compose.yml          web, admin, api и agent отдельными сервисами
+    src/projects.ts           seed projects
+    src/mock-agent.ts         mock agent event generator
+  shell.nix                   Electron GUI libraries for NixOS
+  docker-compose.yml          web, admin, api and agent as separate services
 ```
 
-## Запуск
+## Running
 
 ```bash
 pnpm install
-cp .env.example .env   # вписать OPENCODE_API_KEY, если нужен живой агент
-pnpm dev          # electron-vite dev + HMR renderer
+cp .env.example .env   # add OPENCODE_API_KEY if you need the live agent
+pnpm dev          # electron-vite dev + renderer HMR
 ```
 
-API и агент — отдельные процессы:
+The API and the agent are separate processes:
 
 ```bash
-pnpm dev:all        # всё сразу: API, агент, админка, портал и десктоп
-pnpm dev:api        # Hono + Better Auth на http://localhost:8787
-pnpm dev:agent      # FastAPI + LangGraph на http://127.0.0.1:8788
-pnpm dev:web        # портал пользователей на http://localhost:5175
-pnpm dev:backoffice # админка на http://localhost:5174
+pnpm dev:all        # everything at once: API, agent, admin, portal and desktop
+pnpm dev:api        # Hono + Better Auth at http://localhost:8787
+pnpm dev:agent      # FastAPI + LangGraph at http://127.0.0.1:8788
+pnpm dev:web        # user portal at http://localhost:5175
+pnpm dev:backoffice # admin at http://localhost:5174
 ```
 
-`pnpm dev:all` запускает всё в одном терминале с префиксами в логах и
-останавливает все процессы по Ctrl+C. Ненужные приложения можно пропустить:
-`SKIP="desktop" pnpm dev:all` или `SKIP="desktop,agent" pnpm dev:all`.
+`pnpm dev:all` runs everything in one terminal with log prefixes and stops all
+processes on Ctrl+C. Unneeded apps can be skipped:
+`SKIP="desktop" pnpm dev:all` or `SKIP="desktop,agent" pnpm dev:all`.
 
-То же самое через Makefile:
+The same through the Makefile:
 
 ```bash
-make dev                 # всё сразу
-make dev SKIP=desktop    # без Electron
-make nix-dev             # принудительно в nix-shell
-make help                # остальные команды
+make dev                 # everything at once
+make dev SKIP=desktop    # without Electron
+make nix-dev             # force nix-shell
+make help                # other commands
 ```
 
-На NixOS `make dev` сам перезапускается в `nix-shell`, если должен стартовать
-десктоп: Electron нужны библиотеки из `shell.nix`. Отключить автозапуск:
-`NO_NIX=1 make dev`. Если 5174/5175 заняты (например, запущен demo1), скрипт
-возьмёт 5274/5275. В конце работы печатается список приложений и их фактические
-адреса.
+On NixOS `make dev` restarts itself in `nix-shell` when it needs to start the
+desktop: Electron needs the libraries from `shell.nix`. Disable the automatic
+restart with `NO_NIX=1 make dev`. If 5174/5175 are taken (for example, demo1 is
+running), the script picks 5274/5275. At the end it prints the list of apps and
+their actual addresses.
 
-Первый запуск API создаёт демо-аккаунт (`demo@rig.dev` / `rig-demo-2026`) и
-таблицы Better Auth. Схему можно прогнать вручную: `pnpm auth:migrate`. Агент
-без `OPENCODE_API_KEY` отвечает на `/health`, но `/run` возвращает 503.
+The first API start creates a demo account (`demo@rig.dev` / `rig-demo-2026`) and
+the Better Auth tables. The schema can be applied manually: `pnpm auth:migrate`.
+Without `OPENCODE_API_KEY` the agent answers on `/health`, but `/run` returns 503.
 
-Backoffice в dev ходит в API через Vite-прокси. Для продакшена соберите UI и
-откройте его с того же origin, что API:
+In dev the backoffice talks to the API through the Vite proxy. For production,
+build the UI and open it from the same origin as the API:
 
 ```bash
 pnpm build:backoffice   # apps/backoffice/dist
-pnpm dev:api            # UI на http://localhost:8787/admin
+pnpm dev:api            # UI at http://localhost:8787/admin
 ```
 
-Доступ к `/admin` и `/api/admin/*` есть только у email из `ADMIN_EMAILS`.
+Only emails from `ADMIN_EMAILS` can access `/admin` and `/api/admin/*`.
 
 ### Docker
 
-Пользовательский портал и админка — **разные сервисы и разные контейнеры**.
-Каждый nginx-контейнер проксирует `/api` в `api`, поэтому cookie сессии
-same-origin и CORS не участвует.
+The user portal and the admin are **separate services and separate containers**.
+Each nginx container proxies `/api` to `api`, so the session cookie is
+same-origin and CORS is not involved.
 
 ```bash
-cp .env.example .env    # секрет, demo-доступ, ADMIN_EMAILS, ключ агента
+cp .env.example .env    # secret, demo access, ADMIN_EMAILS, agent key
 docker compose up --build
 ```
 
-| Сервис | URL | Что это |
+| Service | URL | What it is |
 | --- | --- | --- |
-| `web` | http://localhost:8080 | портал обычных пользователей |
-| `admin` | http://localhost:8081 | админ-консоль |
+| `web` | http://localhost:8080 | regular user portal |
+| `admin` | http://localhost:8081 | admin console |
 | `api` | http://localhost:8787 | Hono + Better Auth + SQLite |
 | `agent` | http://localhost:8788 | FastAPI + LangGraph |
 
-SQLite живёт в volume `rig-data`. `ADMIN_URL=http://localhost:8081` сообщает
-порталу ссылку на админку; `APP_ORIGINS` должен содержать оба публичных origin.
-`BETTER_AUTH_SECRET` в compose по умолчанию демонстрационный — замените его вне
-локального стенда.
+SQLite lives in the `rig-data` volume. `ADMIN_URL=http://localhost:8081` tells the
+portal the admin link; `APP_ORIGINS` must contain both public origins.
+The default `BETTER_AUTH_SECRET` in compose is a demo value — replace it outside
+a local environment.
 
-На NixOS Electron не находит системные GUI-библиотеки, поэтому запускайте через
+On NixOS Electron cannot find the system GUI libraries, so run it through the
 dev shell:
 
 ```bash
 nix-shell --run 'pnpm dev'
 ```
 
-Другие команды:
+Other commands:
 
 ```bash
-pnpm build        # сборка main, preload и renderer в apps/desktop/out
-pnpm start        # запуск собранного приложения
-pnpm typecheck    # tsc для shared, api, web, backoffice и desktop
+pnpm build        # build main, preload and renderer into apps/desktop/out
+pnpm start        # run the built app
+pnpm typecheck    # tsc for shared, api, web, backoffice and desktop
 ```
 
-## Где мок и где живой рантайм
+## Where the mock is and where the live runtime is
 
-Живой путь включён по умолчанию:
+The live path is enabled by default:
 
-1. `apps/agent` принимает `POST /run` и стримит NDJSON: `status`, `tool`,
+1. `apps/agent` accepts `POST /run` and streams NDJSON: `status`, `tool`,
    `text`, `done`, `error`.
-2. `src/main/agent-client.ts` читает `demo2/.env`, проверяет `/health` и
-   превращает каждую строку NDJSON в тот же `ChatEvent`.
-3. Main отправляет события в renderer через `webContents.send`; UI показывает
-   модель и статус `LIVE`.
+2. `src/main/agent-client.ts` reads `demo2/.env`, checks `/health` and
+   turns each NDJSON line into the same `ChatEvent`.
+3. Main sends events to the renderer through `webContents.send`; the UI shows
+   the model and the `LIVE` status.
 
-Если агент выключен или `OPENCODE_API_KEY` не задан, main до первого события
-переключается на мок из `packages/shared/src/mock-agent.ts`. Renderer, preload
-и UI при этом не меняются — отображается `MOCK`.
+If the agent is off or `OPENCODE_API_KEY` is not set, main switches to the mock
+from `packages/shared/src/mock-agent.ts` before the first event. The renderer,
+preload and UI do not change — `MOCK` is displayed.
 
-API с авторизацией уже поднят. Guest-аккаунтов нет: desktop при запуске проверяет
-сессию и, если её нет, сразу показывает экран входа. Вход и регистрация идут по
-email/паролю, есть кнопка demo-креденшелов. Refresh-cookie шифруется Electron
-`safeStorage` (OS keychain) в `app.getPath('userData')`; данные запросы идут с
-JWT-токеном на 15 минут, который desktop обновляет через `/api/auth/token`.
-Панель аккаунта в сайдбаре показывает личность и роль, а Sign out очищает
-сессию и возвращает на экран входа. Старые anonymous-сессии из прежних сборок
-API отклоняет. Реальные инструменты (`terraform`, `kubectl`, AWS) в этот
-каркас намеренно не добавлены.
+The API with auth is already running. There are no guest accounts: on startup the
+desktop checks the session and, if there is none, immediately shows the sign-in
+screen. Sign-in and sign-up use email/password, and there is a button for demo
+credentials. The refresh cookie is encrypted by Electron `safeStorage` (OS
+keychain) in `app.getPath('userData')`; data requests carry a 15-minute JWT that
+the desktop refreshes through `/api/auth/token`. The account panel in the sidebar
+shows the identity and role, and Sign out clears the session and returns to the
+sign-in screen. The API rejects old anonymous sessions from previous builds.
+Real tools (`terraform`, `kubectl`, AWS) are deliberately not added to this
+skeleton.
 
 ## Control plane
 
-| Метод | Путь | Назначение |
+| Method | Path | Purpose |
 | --- | --- | --- |
-| `GET` | `/api/projects` | проекты пользователя |
-| `POST` | `/api/projects` | создать проект и его первый тред |
-| `GET` | `/api/projects/:id/thread` | тред с сообщениями и запусками |
-| `GET` | `/api/projects/:id/runs` | последние запуски проекта |
-| `POST` | `/api/threads/:id/runs` | создать run и пару сообщений |
-| `PATCH` | `/api/runs/:id` | финализировать run, usage и события |
+| `GET` | `/api/projects` | the user's projects |
+| `POST` | `/api/projects` | create a project and its first thread |
+| `GET` | `/api/projects/:id/thread` | thread with messages and runs |
+| `GET` | `/api/projects/:id/runs` | latest runs of the project |
+| `POST` | `/api/threads/:id/runs` | create a run and a pair of messages |
+| `PATCH` | `/api/runs/:id` | finalize the run, usage and events |
 
-Все роуты требуют сессию и фильтруют данные по её `user.id`. Запуск создаётся
-до стриминга, поэтому сообщение пользователя не теряется при обрыве. События
-(`status`, `tool`, `text`, `done`, `error`) сохраняются в `run_event` одной
-пачкой при завершении.
+All routes require a session and filter data by its `user.id`. A run is created
+before streaming, so the user message is not lost on a disconnect. Events
+(`status`, `tool`, `text`, `done`, `error`) are saved to `run_event` in one
+batch on completion.
 
-Если API недоступен, main работает как раньше: держит проекты и треды в памяти
-и стримит ответ без записи в базу. При следующем запуске с живым API данные
-снова берутся из SQLite.
+If the API is unavailable, main works as before: it keeps projects and threads in
+memory and streams the reply without writing to the database. On the next run
+with a live API, data is taken from SQLite again.
 
 ## IPC
 
-| Канал | Направление | Назначение |
+| Channel | Direction | Purpose |
 | --- | --- | --- |
-| `app:info` | invoke | имя, версия, платформа, режим рантайма |
-| `projects:list` | invoke | список проектов из API |
-| `projects:create` | invoke | создание проекта в API |
-| `threads:get` | invoke | тред проекта с сохранёнными сообщениями |
-| `chat:send` | invoke | старт run, ответ приходит событиями |
-| `chat:cancel` | invoke | отмена по `runId` |
+| `app:info` | invoke | name, version, platform, runtime mode |
+| `projects:list` | invoke | project list from the API |
+| `projects:create` | invoke | create a project in the API |
+| `threads:get` | invoke | project thread with saved messages |
+| `chat:send` | invoke | start a run; the reply arrives as events |
+| `chat:cancel` | invoke | cancel by `runId` |
 | `chat:event` | main → renderer | `{ runId, event: ChatEvent }` |
 
-`ChatEvent` — размеченное объединение: `status`, `tool`, `text`, `done`,
-`error`. Один и тот же тип отдают и мок, и живой сервис.
+`ChatEvent` is a discriminated union: `status`, `tool`, `text`, `done`,
+`error`. Both the mock and the live service return the same type.
 
-## Web-портал
+## Web portal
 
-`apps/web` — точка входа обычного пользователя. Гость видит публичный
-лендинг: hero с демонстрацией чата, как это работает, возможности, тарифы и
-FAQ. Тарифы — заглушка в `src/pricing.ts` (Starter, Pro, Enterprise,
-переключатель месяц/год, таблица сравнения); биллинга за ними пока нет. Любая
-кнопка действия ведёт на вход или регистрацию: вход по email/паролю, потом
-приветственный экран, список проектов из `/api/projects`, статус агента и
-данные аккаунта. Админам дополнительно показывается ссылка на `ADMIN_URL`, но
-сам портал не требует прав администратора.
+`apps/web` is the regular user's entry point. A guest sees the public
+landing page: a hero with a chat demo, how it works, features, pricing and
+FAQ. Pricing is a placeholder in `src/pricing.ts` (Starter, Pro, Enterprise,
+a monthly/yearly switch, a comparison table); there is no billing behind it yet.
+Any action button leads to sign-in or sign-up: email/password sign-in, then
+a welcome screen, a project list from `/api/projects`, the agent status and
+account data. Admins additionally see a link to `ADMIN_URL`, but
+the portal itself does not require admin rights.
 
-В dev — `pnpm dev:web` (http://localhost:5175), в Docker — отдельный сервис
-`web` (http://localhost:8080). Оба варианта проксируют `/api`, поэтому сессия
-Better Auth работает без CORS.
+In dev — `pnpm dev:web` (http://localhost:5175), in Docker — the separate `web`
+service (http://localhost:8080). Both proxy `/api`, so the Better Auth session
+works without CORS.
 
 ## Backoffice
 
-Отдельное приложение `apps/backoffice`, доступное только админам. Вход — та же
-сессия Better Auth, что и у API; в dev работает через прокси, в продакшене
-собирается в `apps/backoffice/dist` и отдаётся API по `/admin`.
+A separate `apps/backoffice` app available only to admins. Sign-in uses the same
+Better Auth session as the API; in dev it works through the proxy, in production
+it is built into `apps/backoffice/dist` and served by the API at `/admin`.
 
-| Раздел | Что показывает |
+| Section | What it shows |
 | --- | --- |
-| Overview | пользователи, регистрации за 14 дней, активные сессии, провайдеры входа, состояние агента |
-| Users | поиск по email/имени, флаги admin/verified, последняя активность, экспорт CSV |
-| Sessions | активные и истёкшие сессии, клиент, IP, срок действия |
-| Audit log | привилегированные действия, сейчас — экспорт пользователей |
+| Overview | users, sign-ups over 14 days, active sessions, sign-in providers, agent status |
+| Users | search by email/name, admin/verified flags, last activity, CSV export |
+| Sessions | active and expired sessions, client, IP, expiry |
+| Audit log | privileged actions, currently user export |
 
-Эндпоинты (`requireAdmin`): `GET /api/admin/overview`, `/users`,
-`/users/export`, `/sessions`, `/audit`. Экспорт пишет запись в `admin_audit`.
+Endpoints (`requireAdmin`): `GET /api/admin/overview`, `/users`,
+`/users/export`, `/sessions`, `/audit`. The export writes a record to `admin_audit`.
 
-## Дальше
+## Next
 
-- Автозапуск сайдкара из desktop: спавн `uv run …` и переподключение, если агент
-  поднялся позже окна. Сейчас клиент ходит по HTTP и откатывается на мок.
-- Социальный вход в desktop (Google/GitHub) поверх уже готового email/пароля и
-  панели аккаунта.
-- UI для нескольких тредов в проекте: база и API уже поддерживают список
-  тредов, десктоп пока показывает первый.
-- Расширить backoffice: проекты, запуски агента, расход токенов, управление
-  `ADMIN_EMAILS` через БД вместо переменной окружения.
-- Политика approvals: риск инструмента, allow/deny, журнал запусков.
-- Инструменты: read-only облако, Terraform plan, Kubernetes.
-- Упаковка: `electron-builder`, иконка, подпись, автозапуск сайдкара.
+- Auto-start the sidecar from the desktop: spawn `uv run …` and reconnect if the
+  agent came up after the window. For now the client uses HTTP and falls back to
+  the mock.
+- Social sign-in in the desktop (Google/GitHub) on top of the existing
+  email/password and account panel.
+- UI for multiple threads in a project: the database and API already support a
+  thread list, the desktop currently shows the first one.
+- Extend the backoffice: projects, agent runs, token spend, `ADMIN_EMAILS`
+  management through the database instead of an environment variable.
+- Approvals policy: tool risk, allow/deny, run log.
+- Tools: read-only cloud, Terraform plan, Kubernetes.
+- Packaging: `electron-builder`, icon, signing, sidecar auto-start.
