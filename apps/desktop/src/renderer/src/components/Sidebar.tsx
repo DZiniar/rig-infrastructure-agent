@@ -1,13 +1,20 @@
+import { useState } from 'react'
 import {
+  Activity,
   Boxes,
+  Check,
   ChevronRight,
+  ChevronsUpDown,
+  History,
+  LayoutDashboard,
   Loader2,
+  MessageSquare,
   Plus,
 } from 'lucide-react'
 import type { Account, AppInfo, Project } from '@rig/shared'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import { relativeTime } from '@/lib/types'
+import { relativeTime, type WorkspacePage } from '@/lib/types'
 
 function initials(name: string): string {
   return (
@@ -35,13 +42,26 @@ const environmentStyles: Record<Project['environment'], string> = {
 const focusRing =
   'outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
 
+const navItems: Array<{
+  id: WorkspacePage
+  label: string
+  icon: typeof MessageSquare
+}> = [
+  { id: 'chat', label: 'Chat', icon: MessageSquare },
+  { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+  { id: 'actions', label: 'Recent actions', icon: History },
+  { id: 'observability', label: 'Observability', icon: Activity },
+]
+
 type SidebarProps = {
   projects: Project[]
   activeId: string | null
   runningProjectId: string | null
+  page: WorkspacePage
   appInfo: AppInfo | null
   account: Account
   onSelect: (id: string) => void
+  onNavigate: (page: WorkspacePage) => void
   onCreate: () => void
   onManageAccount: () => void
 }
@@ -50,13 +70,19 @@ export function Sidebar({
   projects,
   activeId,
   runningProjectId,
+  page,
   appInfo,
   account,
   onSelect,
+  onNavigate,
   onCreate,
   onManageAccount,
 }: SidebarProps) {
   const isMac = appInfo?.platform === 'darwin'
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const activeProject =
+    projects.find((project) => project.id === activeId) ?? null
+  const running = runningProjectId !== null
 
   return (
     <aside className="flex w-[276px] shrink-0 flex-col border-r border-sidebar-border bg-sidebar">
@@ -77,88 +103,187 @@ export function Sidebar({
         </div>
       </div>
 
-      <div className="flex h-11 shrink-0 items-center justify-between pl-4 pr-2.5">
-        <span className="text-[11px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
-          Projects
-        </span>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          onClick={onCreate}
-          className="app-no-drag size-7 text-muted-foreground hover:text-foreground"
-          aria-label="New project"
+      <div className="relative shrink-0 border-b border-sidebar-border/70 p-2">
+        <button
+          type="button"
+          onClick={() => setPickerOpen((open) => !open)}
+          aria-expanded={pickerOpen}
+          aria-controls="project-picker"
+          className={cn(
+            'group flex w-full items-center gap-3 rounded-md px-2 py-2 text-left transition-colors hover:bg-sidebar-accent/60',
+            pickerOpen && 'bg-sidebar-accent/60',
+            focusRing,
+          )}
         >
-          <Plus className="size-4" />
-        </Button>
-      </div>
-
-      <nav
-        aria-label="Projects"
-        className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2 pb-3"
-      >
-        {projects.length === 0 ? (
-          <p className="px-2 py-3 text-[12px] leading-5 text-muted-foreground">
-            No projects yet. Create one to start a conversation.
-          </p>
-        ) : null}
-        {projects.map((project) => {
-          const active = project.id === activeId
-          const running = project.id === runningProjectId
-          return (
-            <button
-              key={project.id}
-              type="button"
-              onClick={() => onSelect(project.id)}
-              aria-current={active ? 'page' : undefined}
-              className={cn(
-                'group flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-left transition-colors',
-                focusRing,
-                active
-                  ? 'bg-sidebar-accent text-sidebar-accent-foreground'
-                  : 'text-sidebar-foreground/80 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground',
-              )}
-            >
-              <span className="relative grid size-8 shrink-0 place-items-center rounded-md border border-border/60 bg-background/40">
-                <Boxes className="size-4 text-muted-foreground" />
-                <span
-                  className={cn(
-                    'absolute -right-1 -bottom-1 size-2 rounded-full ring-2 ring-sidebar',
-                    healthStyles[project.health],
-                  )}
-                />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-[13px] leading-5 font-medium">
-                  {project.name}
-                </span>
-                <span className="mt-0.5 flex items-center gap-1.5 text-[11px] leading-4 text-muted-foreground">
+          <span className="relative grid size-8 shrink-0 place-items-center rounded-md border border-border/60 bg-background/40">
+            <Boxes className="size-4 text-muted-foreground" />
+            {activeProject ? (
+              <span
+                className={cn(
+                  'absolute -right-1 -bottom-1 size-2 rounded-full ring-2 ring-sidebar',
+                  healthStyles[activeProject.health],
+                )}
+              />
+            ) : null}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[13px] leading-5 font-medium">
+              {activeProject?.name ?? 'No project selected'}
+            </span>
+            <span className="mt-0.5 flex items-center gap-1.5 text-[11px] leading-4 text-muted-foreground">
+              {activeProject ? (
+                <>
                   <span
                     className={cn(
                       'font-mono tracking-wide uppercase',
-                      environmentStyles[project.environment],
+                      environmentStyles[activeProject.environment],
                     )}
                   >
-                    {project.environment.slice(0, 4)}
+                    {activeProject.environment.slice(0, 4)}
                   </span>
                   <span className="text-border">/</span>
-                  <span className="truncate">{project.provider}</span>
-                </span>
-              </span>
-              {running ? (
-                <Loader2
-                  className="size-3.5 shrink-0 animate-spin text-ring"
-                  aria-label="Agent is running"
-                />
-              ) : active ? (
-                <ChevronRight className="size-3.5 shrink-0 text-muted-foreground/60" />
+                  <span className="truncate">
+                    {activeProject.provider} · {activeProject.region}
+                  </span>
+                </>
               ) : (
-                <span className="shrink-0 text-[11px] text-muted-foreground/0 transition-colors group-hover:text-muted-foreground/80">
-                  {relativeTime(project.lastActiveAt)}
-                </span>
+                <span>Select a project to continue</span>
               )}
-            </button>
-          )
-        })}
+            </span>
+          </span>
+          {running && runningProjectId === activeId ? (
+            <Loader2
+              className="size-3.5 shrink-0 animate-spin text-ring"
+              aria-label="Agent is running"
+            />
+          ) : (
+            <ChevronsUpDown className="size-3.5 shrink-0 text-muted-foreground/60" />
+          )}
+        </button>
+
+        {pickerOpen ? (
+          <div
+            id="project-picker"
+            className="mt-1 overflow-hidden rounded-md border border-border/70 bg-card"
+          >
+            <div className="max-h-64 overflow-y-auto p-1">
+              {projects.length === 0 ? (
+                <p className="px-2 py-2 text-[12px] leading-5 text-muted-foreground">
+                  No projects yet.
+                </p>
+              ) : null}
+              {projects.map((project) => {
+                const active = project.id === activeId
+                return (
+                  <button
+                    key={project.id}
+                    type="button"
+                    onClick={() => {
+                      onSelect(project.id)
+                      setPickerOpen(false)
+                    }}
+                    className={cn(
+                      'flex w-full items-center gap-2.5 rounded-sm px-2 py-1.5 text-left transition-colors',
+                      focusRing,
+                      active
+                        ? 'bg-sidebar-accent text-sidebar-accent-foreground'
+                        : 'text-sidebar-foreground/80 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground',
+                    )}
+                  >
+                    <span className="relative grid size-6 shrink-0 place-items-center rounded border border-border/60 bg-background/40">
+                      <Boxes className="size-3.5 text-muted-foreground" />
+                      <span
+                        className={cn(
+                          'absolute -right-0.5 -bottom-0.5 size-1.5 rounded-full ring-2 ring-card',
+                          healthStyles[project.health],
+                        )}
+                      />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[12px] leading-4 font-medium">
+                        {project.name}
+                      </span>
+                      <span className="block truncate text-[10px] leading-4 text-muted-foreground">
+                        {project.environment} · {project.provider}
+                      </span>
+                    </span>
+                    {project.id === runningProjectId ? (
+                      <Loader2 className="size-3 shrink-0 animate-spin text-ring" />
+                    ) : active ? (
+                      <Check className="size-3.5 shrink-0 text-ring" />
+                    ) : (
+                      <span className="shrink-0 text-[10px] text-muted-foreground/70">
+                        {relativeTime(project.lastActiveAt)}
+                      </span>
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+            <div className="border-t border-border/60 p-1">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setPickerOpen(false)
+                  onCreate()
+                }}
+                className="h-8 w-full justify-start gap-2 px-2 text-[12px] text-muted-foreground hover:text-foreground"
+              >
+                <Plus className="size-3.5" />
+                New project
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </div>
+
+      <nav
+        aria-label="Workspace"
+        className="min-h-0 flex-1 overflow-y-auto px-2 py-3"
+      >
+        <p className="px-2 pb-1.5 text-[11px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
+          Workspace
+        </p>
+        <div className="space-y-0.5">
+          {navItems.map((item) => {
+            const active = page === item.id
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  onNavigate(item.id)
+                  setPickerOpen(false)
+                }}
+                aria-current={active ? 'page' : undefined}
+                className={cn(
+                  'group flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-[13px] leading-5 font-medium transition-colors',
+                  focusRing,
+                  active
+                    ? 'bg-sidebar-accent text-sidebar-accent-foreground'
+                    : 'text-sidebar-foreground/75 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground',
+                )}
+              >
+                <item.icon
+                  className={cn(
+                    'size-4 shrink-0',
+                    active
+                      ? 'text-ring'
+                      : 'text-muted-foreground group-hover:text-foreground',
+                  )}
+                />
+                <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                {item.id === 'chat' && running ? (
+                  <Loader2
+                    className="size-3.5 shrink-0 animate-spin text-ring"
+                    aria-label="Agent is running"
+                  />
+                ) : null}
+              </button>
+            )
+          })}
+        </div>
       </nav>
 
       <div className="shrink-0 space-y-1.5 border-t border-sidebar-border/70 p-2">

@@ -12,10 +12,14 @@ import { AccountDialog } from '@/components/AccountDialog'
 import { ChatPanel } from '@/components/chat/ChatPanel'
 import { LoginScreen } from '@/components/LoginScreen'
 import { NewProjectDialog } from '@/components/NewProjectDialog'
+import { ObservabilityPage } from '@/components/pages/ObservabilityPage'
+import { OverviewPage } from '@/components/pages/OverviewPage'
+import { RecentActionsPage } from '@/components/pages/RecentActionsPage'
 import { Sidebar } from '@/components/Sidebar'
 import {
   type ActiveRun,
   type UiMessage,
+  type WorkspacePage,
 } from '@/lib/types'
 
 export default function App() {
@@ -26,6 +30,7 @@ export default function App() {
   const [accountOpen, setAccountOpen] = useState(false)
   const [projects, setProjects] = useState<Project[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
+  const [page, setPage] = useState<WorkspacePage>('chat')
   const [threads, setThreads] = useState<Record<string, UiMessage[]>>({})
   const [run, setRun] = useState<ActiveRun | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -292,6 +297,7 @@ export default function App() {
     setThreads((previous) => ({ ...previous, [project.id]: [] }))
     loadedThreads.current.add(project.id)
     setActiveId(project.id)
+    setPage('chat')
     setDialogOpen(false)
   }
 
@@ -304,6 +310,7 @@ export default function App() {
     setRun(null)
     setProjects([])
     setActiveId(null)
+    setPage('chat')
     setDialogOpen(false)
   }
 
@@ -348,24 +355,52 @@ export default function App() {
         projects={projects}
         activeId={activeId}
         runningProjectId={run?.projectId ?? null}
+        page={page}
         appInfo={appInfo}
         account={account}
         onSelect={setActiveId}
+        onNavigate={setPage}
         onCreate={() => setDialogOpen(true)}
         onManageAccount={() => setAccountOpen(true)}
       />
       <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <ChatPanel
-          project={activeProject}
-          messages={activeMessages}
-          runtime={appInfo?.runtime ?? 'mock'}
-          model={appInfo?.model}
-          running={run !== null && run.projectId === activeProject?.id}
-          busyElsewhere={run !== null && run.projectId !== activeProject?.id}
-          onSend={(text) => void sendMessage(text)}
-          onCancel={cancelRun}
-          onCreateProject={() => setDialogOpen(true)}
-        />
+        <div
+          className={
+            page === 'chat'
+              ? 'flex min-h-0 min-w-0 flex-1 flex-col'
+              : 'hidden'
+          }
+        >
+          <ChatPanel
+            project={activeProject}
+            messages={activeMessages}
+            runtime={appInfo?.runtime ?? 'mock'}
+            model={appInfo?.model}
+            running={run !== null && run.projectId === activeProject?.id}
+            busyElsewhere={run !== null && run.projectId !== activeProject?.id}
+            onSend={(text) => void sendMessage(text)}
+            onCancel={cancelRun}
+            onCreateProject={() => setDialogOpen(true)}
+          />
+        </div>
+        {page === 'overview' ? (
+          <OverviewPage
+            project={activeProject}
+            onCreateProject={() => setDialogOpen(true)}
+          />
+        ) : null}
+        {page === 'actions' ? (
+          <RecentActionsPage
+            project={activeProject}
+            onCreateProject={() => setDialogOpen(true)}
+          />
+        ) : null}
+        {page === 'observability' ? (
+          <ObservabilityPage
+            project={activeProject}
+            onCreateProject={() => setDialogOpen(true)}
+          />
+        ) : null}
       </main>
 
       <NewProjectDialog

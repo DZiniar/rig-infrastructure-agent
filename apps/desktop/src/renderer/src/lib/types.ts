@@ -17,6 +17,8 @@ export type ActiveRun = {
   assistantId: string
 }
 
+export type WorkspacePage = 'chat' | 'overview' | 'actions' | 'observability'
+
 export const STATUS_LABEL: Record<ChatStatus, string> = {
   planning: 'Planning the run',
   thinking: 'Thinking',

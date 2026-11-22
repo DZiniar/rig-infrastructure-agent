@@ -25,8 +25,11 @@ opens sign-in or sign-up. All four services are split into containers in
 `docker-compose.yml`. There are no guest accounts: without a session desktop
 immediately shows the sign-in screen with sign-up and demo credentials. The
 sidebar has an account panel with identity, role and sign-out that returns to the
-sign-in screen. Old anonymous sessions from previous API builds are rejected.
-Real tools and approvals are not added.
+sign-in screen. The sidebar also leads with the platform brand and a selected
+project switcher; below it sits the workspace navigation: Chat (opens by
+default), Overview, Recent actions, Observability. The last three are read-only
+mock pages with static infrastructure data. Old anonymous sessions from previous
+API builds are rejected. Real tools and approvals are not added.
 
 ## Stack
 
@@ -80,6 +83,14 @@ Real tools and approvals are not added.
   `/api/config`. The card in the sidebar opens `AccountDialog` with identity, role
   and sign-out; after sign-out main clears caches, cancels runs, and the renderer
   returns to login. Switching accounts is the same sign-out and a new sign-in.
+- **The sidebar is project-first, then workspace pages.** The brand row carries
+  the platform name and version; under it a switcher shows the selected project
+  (health, environment, provider, region) and expands into the full project list
+  with creation. The workspace nav is Chat, Overview, Recent actions,
+  Observability; Chat is the default and keeps its draft and stream mounted while
+  another page is open. The three extra pages are mocks: they render from static
+  data in the renderer and share the page frame, so connecting real metrics later
+  does not change the navigation.
 - **A run is written before streaming, events at the finish.** `POST
   /api/threads/:id/runs` creates user/assistant messages and a run with the
   `running` status; `PATCH /api/runs/:id` finalizes the status, usage, text and a
@@ -208,14 +219,16 @@ apps/desktop/
   src/preload/index.ts      contextBridge → RigApi
   src/preload/index.d.ts    Window.rig for the renderer
   src/renderer/src/
-    App.tsx                 projects, threads, active run, event subscription
-    components/Sidebar.tsx
+    App.tsx                 projects, threads, active run, event subscription, pages
+    components/Sidebar.tsx  brand, project switcher, workspace nav
     components/LoginScreen.tsx
     components/NewProjectDialog.tsx
     components/AccountDialog.tsx
+    components/ProjectEmptyState.tsx
     components/chat/ChatPanel.tsx
+    components/pages/       PageShell, Overview, RecentActions, Observability, Sparkline
     components/ui/          button, badge, input, textarea, dialog
-    lib/types.ts            UiMessage, ActiveRun, formatting
+    lib/types.ts            UiMessage, ActiveRun, WorkspacePage, formatting
     lib/utils.ts            cn()
 packages/shared/src/
   types.ts                  Project, Account, AuthConfig, ChatEvent, RigApi

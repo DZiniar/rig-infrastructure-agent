@@ -1,0 +1,62 @@
+import type { ReactNode } from 'react'
+import type { Project } from '@rig/shared'
+import { Badge } from '@/components/ui/badge'
+
+type PageShellProps = {
+  title: string
+  project: Project | null
+  actions?: ReactNode
+  children: ReactNode
+}
+
+/** Shared frame for the read-only project pages: title bar + scroll area. */
+export function PageShell({
+  title,
+  project,
+  actions,
+  children,
+}: PageShellProps) {
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <header className="app-drag flex h-14 shrink-0 items-center gap-3 border-b border-border/60 px-5">
+        <div className="app-no-drag flex min-w-0 items-center gap-2">
+          <h1 className="truncate text-[14px] leading-5 font-semibold tracking-tight">
+            {title}
+          </h1>
+          <Badge
+            variant="outline"
+            className="shrink-0 px-1.5 py-0.5 font-mono text-[10px] tracking-[0.12em] uppercase"
+          >
+            Mock
+          </Badge>
+        </div>
+        <span className="hidden items-center gap-1.5 text-[12px] text-muted-foreground md:flex">
+          {project ? (
+            <>
+              <span className="text-border">/</span>
+              <span className="truncate">{project.name}</span>
+              <span className="text-border">·</span>
+              <span className="font-mono">
+                {project.provider}/{project.region}
+              </span>
+            </>
+          ) : (
+            <>
+              <span className="text-border">/</span>
+              <span>No project selected</span>
+            </>
+          )}
+        </span>
+        {actions ? (
+          <div className="app-no-drag ml-auto flex shrink-0 items-center gap-2">
+            {actions}
+          </div>
+        ) : null}
+      </header>
+
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto w-full max-w-5xl px-6 py-6">{children}</div>
+      </div>
+    </div>
+  )
+}
