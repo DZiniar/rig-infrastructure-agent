@@ -19,6 +19,14 @@
   --warn: #f2c14e;
   --danger: #ff6363;
   --radius: 8px;
+  /* One geometry for every control. Inputs, buttons and tabs read from these
+     values, so their padding and height never drift apart. */
+  --control-height: 40px;
+  --control-height-sm: 35px;
+  --control-padding-x: 12px;
+  --form-gap: 16px;
+  --field-gap: 6px;
+  --card-padding: clamp(20px, 3vw, 32px);
   --font:
     'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI',
     sans-serif;
@@ -82,14 +90,17 @@ code,
   isolation: isolate;
   display: grid;
   flex: 1;
-  place-items: center;
+  /* Top-anchored: the card changes height between sign-in/sign-up and when an
+     error appears. Centering it made the whole page jump on every switch. */
+  align-items: start;
+  justify-items: center;
   padding: clamp(28px, 4vw, 52px) clamp(16px, 4vw, 40px);
 }
 
 .auth-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 430px);
-  align-items: center;
+  align-items: start;
   gap: clamp(32px, 6vw, 80px);
   width: min(1040px, 100%);
 }
@@ -146,7 +157,7 @@ code,
   display: flex;
   flex-direction: column;
   gap: 22px;
-  padding: clamp(24px, 3.4vw, 34px);
+  padding: var(--card-padding);
   border: 1px solid var(--border);
   border-radius: 18px;
   background: var(--card);
@@ -181,7 +192,7 @@ code,
 
 .auth-switch {
   margin: 0;
-  padding-top: 18px;
+  padding-top: 20px;
   border-top: 1px solid var(--border);
   color: var(--muted);
   font-size: 12px;
@@ -278,7 +289,11 @@ code,
 }
 
 .tab {
-  padding: 7px 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--control-height-sm);
+  padding: 6px 10px;
   border: 1px solid transparent;
   border-radius: 7px;
   background: transparent;
@@ -298,13 +313,13 @@ code,
 .form {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--form-gap);
 }
 
-.form label {
+.field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--field-gap);
   color: var(--muted);
   font-size: 12px;
   letter-spacing: 0.02em;
@@ -312,7 +327,8 @@ code,
 
 input {
   width: 100%;
-  padding: 10px 12px;
+  min-height: var(--control-height);
+  padding: 10px var(--control-padding-x);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--input);
@@ -332,7 +348,8 @@ input:focus {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 9px 14px;
+  min-height: var(--control-height);
+  padding: 0 var(--control-padding-x);
   white-space: nowrap;
   border: 1px solid transparent;
   border-radius: var(--radius);
@@ -351,6 +368,7 @@ input:focus {
 }
 
 .button.large {
+  min-height: 48px;
   padding: 12px 20px;
   font-size: 15px;
 }
@@ -402,13 +420,14 @@ input:focus {
 }
 
 .button.small {
+  min-height: var(--control-height-sm);
   padding: 6px 10px;
   font-size: 12px;
 }
 
 .alert {
   margin: 0;
-  padding: 10px 12px;
+  padding: 10px var(--control-padding-x);
   border: 1px solid rgba(255, 99, 99, 0.4);
   border-radius: var(--radius);
   background: rgba(255, 99, 99, 0.1);

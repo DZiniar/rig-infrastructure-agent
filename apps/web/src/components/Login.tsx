@@ -1,6 +1,7 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { signIn, signUp } from '../api'
 import type { RuntimeConfig } from '../types'
+import { Field } from './Field'
 
 type Props = {
   config: RuntimeConfig | null
@@ -71,6 +72,13 @@ export function Login({ config, initialMode = 'signin', onBack, onSignedIn }: Pr
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const firstField = useRef<HTMLInputElement>(null)
+
+  // Focus the first field once, when the screen opens. Re-focusing on every
+  // mode switch scrolled the page when the form grew.
+  useEffect(() => {
+    firstField.current?.focus()
+  }, [])
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -179,42 +187,40 @@ export function Login({ config, initialMode = 'signin', onBack, onSignedIn }: Pr
 
             <form onSubmit={submit} className="form">
               {mode === 'signup' ? (
-                <label>
-                  Name
-                  <input
-                    type="text"
-                    autoComplete="name"
-                    value={name}
-                    onChange={(event) => setName(event.target.value)}
-                    required
-                    autoFocus
-                  />
-                </label>
+                <Field
+                  label="Name"
+                  type="text"
+                  autoComplete="name"
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  inputRef={firstField}
+                  required
+                />
               ) : null}
-              <label>
-                Email
-                <input
-                  type="email"
-                  autoComplete="username"
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
-                  required
-                  autoFocus={mode === 'signin'}
-                />
-              </label>
-              <label>
-                Password
-                <input
-                  type="password"
-                  autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  minLength={8}
-                  required
-                />
-              </label>
+              <Field
+                label="Email"
+                type="email"
+                autoComplete="username"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                inputRef={mode === 'signin' ? firstField : undefined}
+                required
+              />
+              <Field
+                label="Password"
+                type="password"
+                autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                minLength={8}
+                required
+              />
 
-              {error ? <p className="alert">{error}</p> : null}
+              {error ? (
+                <p className="alert" role="alert">
+                  {error}
+                </p>
+              ) : null}
 
               <button type="submit" className="button primary" disabled={busy}>
                 {busy
