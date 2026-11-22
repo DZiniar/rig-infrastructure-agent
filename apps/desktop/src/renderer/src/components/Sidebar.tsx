@@ -3,10 +3,8 @@ import {
   ChevronRight,
   Loader2,
   Plus,
-  Radio,
 } from 'lucide-react'
 import type { Account, AppInfo, Project } from '@rig/shared'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { relativeTime } from '@/lib/types'
@@ -59,7 +57,6 @@ export function Sidebar({
   onManageAccount,
 }: SidebarProps) {
   const isMac = appInfo?.platform === 'darwin'
-  const live = appInfo?.runtime === 'live'
 
   return (
     <aside className="flex w-[276px] shrink-0 flex-col border-r border-sidebar-border bg-sidebar">
@@ -192,31 +189,6 @@ export function Sidebar({
           </span>
           <ChevronRight className="size-3.5 shrink-0 text-muted-foreground/50 transition-transform group-hover:translate-x-0.5" />
         </button>
-
-        <div className="rounded-md border border-border/60 bg-card/40 px-3 py-3">
-          <div className="flex items-center gap-2">
-            <span className="relative flex size-2 shrink-0">
-              <span className="absolute inline-flex size-full animate-ping rounded-full bg-ring/60" />
-              <span className="relative inline-flex size-2 rounded-full bg-ring" />
-            </span>
-            <span className="truncate text-[12px] leading-5 font-medium">
-              {live ? 'Live LangGraph runtime' : 'Local mock runtime'}
-            </span>
-            <Badge variant="outline" className="ml-auto shrink-0 px-1.5 py-0 font-mono text-[10px]">
-              {live ? 'LIVE' : 'MOCK'}
-            </Badge>
-          </div>
-          <p className="mt-1.5 text-[11px] leading-[1.45] text-muted-foreground">
-            {live
-              ? `${appInfo?.model ?? 'OpenCode Go'} connected. Tools are still read-only.`
-              : 'No model key yet. The live LangGraph sidecar takes over when the agent is up.'}
-          </p>
-          <div className="mt-2.5 flex items-center gap-1.5 border-t border-border/40 pt-2.5 text-[11px] text-muted-foreground">
-            <Radio className="size-3 text-ring/70" />
-            <span className="font-mono">127.0.0.1:8788</span>
-            <span className="ml-auto font-mono">{live ? 'online' : 'offline'}</span>
-          </div>
-        </div>
       </div>
     </aside>
   )
