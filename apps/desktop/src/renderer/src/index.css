@@ -5,42 +5,74 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* Light and dark tokens live in one place. `light-dark()` resolves against the
+   active `color-scheme`, so `system` needs no class at all: the OS decides and
+   switches live. Explicit themes set `.light` / `.dark` on <html> below. */
 :root {
-  color-scheme: dark;
+  color-scheme: light dark;
 
-  /* Same palette as the public landing page (apps/web/src/styles.css):
-     Linear neutrals, a single sky-blue accent, amber warn, coral danger. */
-  --background: #08090a;
-  --foreground: #e4e5e9;
-  --card: #131417;
-  --card-foreground: #e4e5e9;
-  --popover: #131417;
-  --popover-foreground: #e4e5e9;
-  --primary: #5de3ff;
-  --primary-hover: #8aecff;
-  --primary-foreground: #05222b;
-  --secondary: #1b1c1f;
-  --secondary-foreground: #e4e5e9;
-  --muted: #1a1b1e;
-  --muted-foreground: #9c9da1;
-  --muted-2: #62666d;
-  --accent: #1b1c1f;
-  --accent-foreground: #e4e5e9;
-  --destructive: #ff6363;
-  --destructive-foreground: #08090a;
-  --border: #2e2e32;
-  --input: #2e2e32;
-  --field: #1a1b1e;
-  --ring: #5de3ff;
-  --accent-2: #dcffff;
-  --warn: #f2c14e;
-  --sidebar: #0d0e10;
-  --sidebar-foreground: #e4e5e9;
-  --sidebar-accent: #1b1c1f;
-  --sidebar-accent-foreground: #e4e5e9;
-  --sidebar-border: #2e2e32;
+  /* Same language as the public landing page (apps/web/src/styles.css):
+     neutral surfaces, a single cyan accent, amber warn, coral danger. The light
+     variant keeps the cyan for primary buttons and darkens it for text/icons so
+     it stays readable on white. */
+  --background: light-dark(#f6f7f9, #08090a);
+  --foreground: light-dark(#191a1c, #e4e5e9);
+  --card: light-dark(#ffffff, #131417);
+  --card-foreground: light-dark(#191a1c, #e4e5e9);
+  --popover: light-dark(#ffffff, #131417);
+  --popover-foreground: light-dark(#191a1c, #e4e5e9);
+  --primary: light-dark(#5de3ff, #5de3ff);
+  --primary-hover: light-dark(#35d2ee, #8aecff);
+  --primary-foreground: light-dark(#05222b, #05222b);
+  --secondary: light-dark(#f0f2f5, #1b1c1f);
+  --secondary-foreground: light-dark(#191a1c, #e4e5e9);
+  --muted: light-dark(#eceef1, #1a1b1e);
+  --muted-foreground: light-dark(#5c6167, #9c9da1);
+  --muted-2: light-dark(#83888f, #62666d);
+  --accent: light-dark(#eceef1, #1b1c1f);
+  --accent-foreground: light-dark(#191a1c, #e4e5e9);
+  --destructive: light-dark(#c93a3a, #ff6363);
+  --destructive-foreground: light-dark(#ffffff, #08090a);
+  --border: light-dark(#e2e5e9, #2e2e32);
+  --input: light-dark(#d6dae0, #2e2e32);
+  --field: light-dark(#ffffff, #1a1b1e);
+  --ring: light-dark(#0b7f94, #5de3ff);
+  --accent-2: light-dark(#0b5a68, #dcffff);
+  --warn: light-dark(#a96a00, #f2c14e);
+  --sidebar: light-dark(#eff1f4, #0d0e10);
+  --sidebar-foreground: light-dark(#191a1c, #e4e5e9);
+  --sidebar-accent: light-dark(#e4e7ec, #1b1c1f);
+  --sidebar-accent-foreground: light-dark(#191a1c, #e4e5e9);
+  --sidebar-border: light-dark(#dfe3e8, #2e2e32);
+
+  --danger-text: light-dark(#a12a2a, #ffc9c9);
+  --scrollbar-thumb: light-dark(#c5cad1, #3a3b40);
+  --scrollbar-thumb-hover: light-dark(#a7adb6, #4c4d53);
+  --selection: light-dark(rgba(11, 127, 148, 0.18), rgba(93, 227, 255, 0.3));
+  --shadow-card: light-dark(rgba(16, 24, 40, 0.12), rgba(0, 0, 0, 0.5));
+  --shadow-soft: light-dark(rgba(16, 24, 40, 0.07), rgba(0, 0, 0, 0.2));
+  --shadow-lift: light-dark(rgba(16, 24, 40, 0.14), rgba(0, 0, 0, 0.3));
+  --overlay: light-dark(rgba(16, 24, 40, 0.4), rgba(0, 0, 0, 0.6));
+  --ring-glow: light-dark(rgba(11, 127, 148, 0.4), rgba(93, 227, 255, 0.55));
+  --warn-glow: light-dark(rgba(169, 106, 0, 0.35), rgba(242, 193, 78, 0.45));
+  --danger-glow: light-dark(rgba(201, 58, 58, 0.35), rgba(255, 99, 99, 0.45));
+
+  --chart-accent: var(--ring);
+  --chart-warn: var(--warn);
+  --chart-danger: var(--destructive);
+  --chart-accent-fill: light-dark(rgba(11, 127, 148, 0.16), rgba(93, 227, 255, 0.16));
+  --chart-warn-fill: light-dark(rgba(169, 106, 0, 0.14), rgba(242, 193, 78, 0.14));
+  --chart-danger-fill: light-dark(rgba(201, 58, 58, 0.14), rgba(255, 99, 99, 0.14));
 
   --radius: 0.5rem;
+}
+
+:root.light {
+  color-scheme: light;
+}
+
+:root.dark {
+  color-scheme: dark;
 }
 
 @theme inline {
@@ -65,6 +97,7 @@
   --color-primary-hover: var(--primary-hover);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
+  --color-danger-text: var(--danger-text);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -104,7 +137,7 @@
   }
 
   ::selection {
-    background: rgba(93, 227, 255, 0.3);
+    background: var(--selection);
   }
 
   ::-webkit-scrollbar {
@@ -117,14 +150,14 @@
   }
 
   ::-webkit-scrollbar-thumb {
-    background: #3a3b40;
+    background: var(--scrollbar-thumb);
     border: 3px solid transparent;
     border-radius: 999px;
     background-clip: content-box;
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background: #4c4d53;
+    background: var(--scrollbar-thumb-hover);
     background-clip: content-box;
   }
 }
@@ -139,21 +172,21 @@
 
 /* Chat markdown: keep it compact and match the surrounding type. */
 .chat-markdown {
-  @apply prose prose-sm prose-invert max-w-none;
-  --tw-prose-body: #d3d4d8;
-  --tw-prose-headings: #f0f1f3;
-  --tw-prose-links: #5de3ff;
-  --tw-prose-bold: #f0f1f3;
-  --tw-prose-bullets: #62666d;
-  --tw-prose-counters: #9c9da1;
-  --tw-prose-hr: #2e2e32;
-  --tw-prose-quotes: #b9bbc0;
-  --tw-prose-quote-borders: #2e2e32;
-  --tw-prose-code: #cbf3ff;
-  --tw-prose-pre-code: #e4e5e9;
-  --tw-prose-pre-bg: #0d0e10;
-  --tw-prose-th-borders: #2e2e32;
-  --tw-prose-td-borders: #2e2e32;
+  @apply prose prose-sm max-w-none;
+  --tw-prose-body: light-dark(#3a3d42, #d3d4d8);
+  --tw-prose-headings: light-dark(#111214, #f0f1f3);
+  --tw-prose-links: var(--ring);
+  --tw-prose-bold: light-dark(#111214, #f0f1f3);
+  --tw-prose-bullets: light-dark(#9aa0a8, #62666d);
+  --tw-prose-counters: var(--muted-foreground);
+  --tw-prose-hr: var(--border);
+  --tw-prose-quotes: light-dark(#494d53, #b9bbc0);
+  --tw-prose-quote-borders: var(--border);
+  --tw-prose-code: light-dark(#0b5a68, #cbf3ff);
+  --tw-prose-pre-code: light-dark(#23262b, #e4e5e9);
+  --tw-prose-pre-bg: light-dark(#f3f5f7, #0d0e10);
+  --tw-prose-th-borders: var(--border);
+  --tw-prose-td-borders: var(--border);
 }
 
 .chat-markdown > :first-child {
@@ -255,7 +288,7 @@
   margin-left: 2px;
   translate: 0 2px;
   border-radius: 2px;
-  background: #5de3ff;
+  background: var(--ring);
   animation: rig-cursor 1s ease-in-out infinite;
 }
 

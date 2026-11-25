@@ -113,7 +113,7 @@ export function ObservabilityPage({
       project={project}
       actions={
         <span className="flex items-center gap-2 font-mono text-[11px] text-muted-foreground">
-          <span className="size-2 rounded-full bg-ring shadow-[0_0_8px_rgba(93,227,255,0.55)]" />
+          <span className="size-2 rounded-full bg-ring shadow-[0_0_8px_var(--ring-glow)]" />
           live · 24h
         </span>
       }

@@ -440,7 +440,7 @@ export function ChatPanel({
           className="pointer-events-none absolute inset-x-0 -top-10 h-10 bg-gradient-to-t from-background to-transparent"
         />
         <form onSubmit={handleSubmit} className="relative mx-auto w-full max-w-3xl">
-          <div className="rounded-xl border border-border bg-card shadow-lg shadow-black/20 transition-colors focus-within:border-ring/40 focus-within:shadow-black/30">
+          <div className="rounded-xl border border-border bg-card shadow-lg shadow-(--shadow-soft) transition-colors focus-within:border-ring/40 focus-within:shadow-(--shadow-lift)">
             <textarea
               ref={textareaRef}
               value={draft}

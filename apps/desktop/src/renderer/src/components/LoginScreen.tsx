@@ -70,7 +70,7 @@ export function LoginScreen({ config, onSignedIn }: LoginScreenProps) {
         className="pointer-events-none absolute -right-24 -bottom-32 size-[420px] rounded-full bg-ring/[0.05] blur-3xl"
       />
 
-      <div className="app-no-drag relative flex w-full max-w-[400px] flex-col gap-5 rounded-xl border border-border/80 bg-card p-7 shadow-2xl shadow-black/50">
+      <div className="app-no-drag relative flex w-full max-w-[400px] flex-col gap-5 rounded-xl border border-border/80 bg-card p-7 shadow-2xl shadow-(--shadow-card)">
         <div className="flex items-center gap-2.5">
           <div className="grid size-8 place-items-center rounded-lg border border-ring/40 bg-ring/10 font-mono text-[13px] font-bold text-ring">
             R
@@ -187,7 +187,7 @@ export function LoginScreen({ config, onSignedIn }: LoginScreenProps) {
           </div>
 
           {error ? (
-            <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-[12px] text-[#ffc9c9]">
+            <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-[12px] text-danger-text">
               {error}
             </p>
           ) : null}

@@ -107,8 +107,11 @@ API builds are rejected. Real tools and approvals are not added.
   real runtime and queue.
 - **Tailwind 4 + shadcn approach without a ready-made library.** Theme tokens are
   CSS variables in `index.css`, components (`Button`, `Badge`, `Input`, `Dialog`)
-  live in the repository and are edited for the product. The dark theme is the
-  only one: an infrastructure tool that stays open all day.
+  live in the repository and are edited for the product. Both light and dark
+  themes ship from one token set via `light-dark()`; the default is the system
+  theme, and the sidebar footer switches System / Light / Dark (stored in
+  `localStorage` as `rig-theme`). The light accent is a darker cyan for text so
+  it stays readable on white; `#5de3ff` remains the primary button fill.
 - **Desktop repeats the landing page's visual language.** The palette comes from
   `apps/web/src/styles.css`: Linear neutrals, one cyan accent `#5de3ff`, amber
   warning and coral danger. Primary buttons are cyan with dark text, the brand is
@@ -225,7 +228,8 @@ apps/desktop/
   src/preload/index.d.ts    Window.rig for the renderer
   src/renderer/src/
     App.tsx                 projects, threads, active run, event subscription, pages
-    components/Sidebar.tsx  brand, project switcher, workspace nav
+    components/Sidebar.tsx  brand, project switcher, workspace nav, theme switch
+    components/ThemeSwitcher.tsx  system / light / dark segmented control
     components/LoginScreen.tsx
     components/NewProjectDialog.tsx
     components/AccountDialog.tsx
@@ -234,6 +238,7 @@ apps/desktop/
     components/pages/       PageShell, Overview, RecentActions, Observability, Sparkline
     components/ui/          button, badge, input, textarea, dialog
     lib/types.ts            UiMessage, ActiveRun, WorkspacePage, formatting
+    lib/theme.ts            theme preference, apply before render
     lib/utils.ts            cn()
 packages/shared/src/
   types.ts                  Project, Account, AuthConfig, ChatEvent, RigApi

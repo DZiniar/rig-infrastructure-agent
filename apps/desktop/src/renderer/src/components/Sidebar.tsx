@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import type { Account, AppInfo, Project } from '@rig/shared'
 import { Button } from '@/components/ui/button'
+import { ThemeSwitcher } from '@/components/ThemeSwitcher'
 import { cn } from '@/lib/utils'
 import { relativeTime, type WorkspacePage } from '@/lib/types'
 
@@ -28,9 +29,9 @@ function initials(name: string): string {
 }
 
 const healthStyles: Record<Project['health'], string> = {
-  healthy: 'bg-ring shadow-[0_0_8px_rgba(93,227,255,0.55)]',
-  degraded: 'bg-warn shadow-[0_0_8px_rgba(242,193,78,0.45)]',
-  offline: 'bg-destructive shadow-[0_0_8px_rgba(255,99,99,0.45)]',
+  healthy: 'bg-ring shadow-[0_0_8px_var(--ring-glow)]',
+  degraded: 'bg-warn shadow-[0_0_8px_var(--warn-glow)]',
+  offline: 'bg-destructive shadow-[0_0_8px_var(--danger-glow)]',
 }
 
 const environmentStyles: Record<Project['environment'], string> = {
@@ -287,6 +288,7 @@ export function Sidebar({
       </nav>
 
       <div className="shrink-0 space-y-1.5 border-t border-sidebar-border/70 p-2">
+        <ThemeSwitcher />
         <button
           type="button"
           onClick={onManageAccount}

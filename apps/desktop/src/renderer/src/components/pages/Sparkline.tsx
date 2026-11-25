@@ -2,9 +2,9 @@ import { useId } from 'react'
 import { cn } from '@/lib/utils'
 
 const tones = {
-  accent: { stroke: '#5de3ff', fill: 'rgba(93,227,255,0.16)' },
-  warn: { stroke: '#f2c14e', fill: 'rgba(242,193,78,0.14)' },
-  danger: { stroke: '#ff6363', fill: 'rgba(255,99,99,0.14)' },
+  accent: { stroke: 'var(--chart-accent)', fill: 'var(--chart-accent-fill)' },
+  warn: { stroke: 'var(--chart-warn)', fill: 'var(--chart-warn-fill)' },
+  danger: { stroke: 'var(--chart-danger)', fill: 'var(--chart-danger-fill)' },
 } as const
 
 type SparklineProps = {

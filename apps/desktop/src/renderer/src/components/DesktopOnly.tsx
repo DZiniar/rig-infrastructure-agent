@@ -6,7 +6,7 @@
 export function DesktopOnly() {
   return (
     <div className="grid h-screen w-screen place-items-center bg-background p-6">
-      <div className="w-full max-w-[440px] rounded-xl border border-border/80 bg-card p-7 shadow-2xl shadow-black/50">
+      <div className="w-full max-w-[440px] rounded-xl border border-border/80 bg-card p-7 shadow-2xl shadow-(--shadow-card)">
         <div className="flex items-center gap-2.5">
           <div className="grid size-8 place-items-center rounded-lg border border-ring/40 bg-ring/10 font-mono text-[13px] font-bold text-ring">
             R
