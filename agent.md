@@ -54,6 +54,11 @@ API builds are rejected. Real tools and approvals are not added.
   typed `window.rig`: invoke commands and a subscription to `chat:event`.
   `contextIsolation: true`, `sandbox: true`, `nodeIntegration: false`. The CSP in
   `index.html` allows only self and inline styles.
+- **Zoom is handled in main, not by the menu.** The window hides the menu bar, so
+  `registerZoomShortcuts` listens to `before-input-event` and maps Ctrl/Cmd + `+`,
+  `-` and `0` to `webContents.setZoomLevel`, clamped to levels -2..4 in steps of
+  0.5. This keeps the shortcut working on layouts where the `+` accelerator does
+  not match.
 - **The event protocol is a shared type, not UI details.** `ChatEvent` in
   `packages/shared/src/types.ts` describes `status`, `tool`, `text`, `done`,
   `error`. The mock and the Python service return the same thing, so replacing the

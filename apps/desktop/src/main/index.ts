@@ -139,6 +139,45 @@ async function loadThread(projectId: string): Promise<ThreadDetail> {
   }
 }
 
+const MIN_ZOOM_LEVEL = -2
+const MAX_ZOOM_LEVEL = 4
+const ZOOM_STEP = 0.5
+
+/**
+ * Ctrl/Cmd + `+` / `-` / `0` zoom. Handled here because the hidden application
+ * menu has no working view accelerators on every keyboard layout.
+ */
+function registerZoomShortcuts(window: BrowserWindow): void {
+  window.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown') return
+    if (!input.control && !input.meta) return
+    if (input.alt) return
+
+    const contents = window.webContents
+    let level: number
+    switch (input.key) {
+      case '=':
+      case '+':
+        level = contents.getZoomLevel() + ZOOM_STEP
+        break
+      case '-':
+      case '_':
+        level = contents.getZoomLevel() - ZOOM_STEP
+        break
+      case '0':
+        level = 0
+        break
+      default:
+        return
+    }
+
+    event.preventDefault()
+    contents.setZoomLevel(
+      Math.min(MAX_ZOOM_LEVEL, Math.max(MIN_ZOOM_LEVEL, level)),
+    )
+  })
+}
+
 function createWindow(): BrowserWindow {
   const window = new BrowserWindow({
     width: 1360,
@@ -158,6 +197,7 @@ function createWindow(): BrowserWindow {
   })
 
   window.on('ready-to-show', () => window.show())
+  registerZoomShortcuts(window)
 
   // A preload that fails to execute leaves the renderer without `window.rig`
   // and the app would only show a blank window. Keep the reason in the dev log.
