@@ -11,37 +11,8 @@ import type { Project } from '@rig/shared'
 import { ProjectEmptyState } from '@/components/ProjectEmptyState'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
+import { healthBadge, healthDot, services } from '@/lib/infra'
 import { PageShell } from './PageShell'
-
-type ServiceHealth = 'healthy' | 'degraded' | 'offline'
-
-const services: Array<{
-  name: string
-  namespace: string
-  replicas: string
-  cpu: number
-  memory: number
-  health: ServiceHealth
-}> = [
-  { name: 'api-gateway', namespace: 'edge', replicas: '6/6', cpu: 42, memory: 61, health: 'healthy' },
-  { name: 'control-plane', namespace: 'rig-system', replicas: '3/3', cpu: 28, memory: 44, health: 'healthy' },
-  { name: 'workers', namespace: 'jobs', replicas: '11/12', cpu: 71, memory: 78, health: 'degraded' },
-  { name: 'postgres', namespace: 'data', replicas: '3/3', cpu: 36, memory: 82, health: 'healthy' },
-  { name: 'redis', namespace: 'data', replicas: '2/2', cpu: 12, memory: 29, health: 'healthy' },
-  { name: 'edge-cache', namespace: 'edge', replicas: '4/4', cpu: 19, memory: 35, health: 'healthy' },
-]
-
-const healthBadge: Record<ServiceHealth, { variant: 'success' | 'warning' | 'danger'; label: string }> = {
-  healthy: { variant: 'success', label: 'Healthy' },
-  degraded: { variant: 'warning', label: 'Degraded' },
-  offline: { variant: 'danger', label: 'Offline' },
-}
-
-const healthDot: Record<Project['health'], string> = {
-  healthy: 'bg-ring',
-  degraded: 'bg-warn',
-  offline: 'bg-destructive',
-}
 
 function Stat({
   icon,
@@ -85,38 +56,6 @@ function Stat({
         ) : null}
       </div>
       <p className="mt-0.5 text-[11px] leading-4 text-muted-2">{hint}</p>
-    </div>
-  )
-}
-
-function Panel({
-  title,
-  hint,
-  children,
-}: {
-  title: string
-  hint: string
-  children: ReactNode
-}) {
-  return (
-    <section className="rounded-xl border border-border/70 bg-card p-4">
-      <h2 className="text-[13px] leading-5 font-semibold">{title}</h2>
-      <p className="mt-0.5 text-[11px] leading-4 text-muted-2">{hint}</p>
-      <div className="mt-3.5">{children}</div>
-    </section>
-  )
-}
-
-function Meter({ label, value, tone }: { label: string; value: number; tone: string }) {
-  return (
-    <div>
-      <div className="flex items-baseline justify-between text-[12px]">
-        <span className="text-muted-foreground">{label}</span>
-        <span className="font-mono tabular-nums">{value}%</span>
-      </div>
-      <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-secondary">
-        <div className={cn('h-full rounded-full', tone)} style={{ width: `${value}%` }} />
-      </div>
     </div>
   )
 }
@@ -268,51 +207,20 @@ export function OverviewPage({
           </div>
         </section>
 
-        <div className="grid gap-4 lg:grid-cols-3">
-          <Panel title="Cluster" hint="Control plane and node pools">
-            <dl className="space-y-2.5">
-              {facts.map(([label, key]) => (
-                <div key={key} className="flex items-center justify-between gap-3">
-                  <dt className="text-[12px] text-muted-foreground">{label}</dt>
-                  <dd className="truncate font-mono text-[12px]">
-                    {factsValue[key]}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          </Panel>
-
-          <Panel title="Capacity" hint="Cluster-wide utilisation">
-            <div className="space-y-3">
-              <Meter label="CPU" value={54} tone="bg-ring" />
-              <Meter label="Memory" value={67} tone="bg-warn" />
-              <Meter label="Storage" value={38} tone="bg-ring" />
-            </div>
-          </Panel>
-
-          <Panel title="Cost by service" hint="Month to date · $18,412">
-            <div className="space-y-2">
-              {[
-                { label: 'Compute', value: 8240 },
-                { label: 'Data', value: 5120 },
-                { label: 'Network', value: 3180 },
-                { label: 'Other', value: 1872 },
-              ].map((cost) => (
-                <div
-                  key={cost.label}
-                  className="flex items-center justify-between gap-3 rounded-md bg-secondary/40 px-2.5 py-1.5"
-                >
-                  <span className="text-[12px] text-muted-foreground">
-                    {cost.label}
-                  </span>
-                  <span className="font-mono text-[12px] tabular-nums">
-                    ${cost.value.toLocaleString('en-US')}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </Panel>
-        </div>
+        <section className="rounded-xl border border-border/70 bg-card p-4">
+          <h2 className="text-[13px] leading-5 font-semibold">Cluster</h2>
+          <p className="mt-0.5 text-[11px] leading-4 text-muted-2">
+            Control plane and node pools
+          </p>
+          <dl className="mt-3.5 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+            {facts.map(([label, key]) => (
+              <div key={key} className="rounded-md bg-secondary/40 px-2.5 py-2">
+                <dt className="text-[11px] leading-4 text-muted-2">{label}</dt>
+                <dd className="truncate font-mono text-[12px]">{factsValue[key]}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
       </div>
     </PageShell>
   )

@@ -27,12 +27,14 @@ immediately shows the sign-in screen with sign-up and demo credentials. The
 sidebar has an account panel with identity, role and sign-out that returns to the
 sign-in screen. The sidebar also leads with the platform brand and a selected
 project switcher; below it sits the workspace navigation: Chat (opens by
-default), Overview, Recent actions, Observability, plus a Settings page in the
-footer above the theme switch and the account panel. The three project pages are
-read-only mocks with static infrastructure data; Settings holds the working
-appearance switch, read-only agent runtime details and the account card that
-opens the same dialog. Old anonymous sessions from previous API builds are
-rejected. Real tools and approvals are not added.
+default), Overview, Diagrams, Recent actions, Observability, plus a Settings page
+in the footer above the theme switch and the account panel. The four project
+pages are read-only mocks with static infrastructure data; Overview keeps the
+summary (KPIs, workload table, cluster facts) while Diagrams holds the capacity,
+cost, node-pool and workload charts. Settings holds the working appearance
+switch, read-only agent runtime details and the account card that opens the same
+dialog. Old anonymous sessions from previous API builds are rejected. Real tools
+and approvals are not added.
 
 ## Stack
 
@@ -94,13 +96,15 @@ rejected. Real tools and approvals are not added.
 - **The sidebar is project-first, then workspace pages.** The brand row carries
   the platform name and version; under it a switcher shows the selected project
   (health, environment, provider, region) and expands into the full project list
-  with creation. The workspace nav is Chat, Overview, Recent actions,
+  with creation. The workspace nav is Chat, Overview, Diagrams, Recent actions,
   Observability; Chat is the default and keeps its draft and stream mounted while
-  another page is open. The three extra pages are mocks: they render from static
-  data in the renderer and share the page frame, so connecting real metrics later
-  does not change the navigation. Settings sits in the sidebar footer: it owns the
-  theme control (also mirrored in the footer for quick access), shows the agent
-  runtime, model and version without editing them, and links to the account
+  another page is open. Overview summarises the project (KPI cards, workload table,
+  cluster facts); Diagrams separates the charts (capacity trends, cost, node pools,
+  CPU and memory per workload). The four project pages are mocks: they render from
+  static data in the renderer and share the page frame, so connecting real metrics
+  later does not change the navigation. Settings sits in the sidebar footer: it
+  owns the theme control (also mirrored in the footer for quick access), shows the
+  agent runtime, model and version without editing them, and links to the account
   dialog.
 - **A run is written before streaming, events at the finish.** `POST
   /api/threads/:id/runs` creates user/assistant messages and a run with the
@@ -241,9 +245,10 @@ apps/desktop/
     components/AccountDialog.tsx
     components/ProjectEmptyState.tsx
     components/chat/ChatPanel.tsx
-    components/pages/       PageShell, Overview, RecentActions, Observability, Settings, Sparkline
+    components/pages/       PageShell, Overview, Diagrams, RecentActions, Observability, Settings, Sparkline
     components/ui/          button, badge, input, textarea, dialog
     lib/types.ts            UiMessage, ActiveRun, WorkspacePage, formatting
+    lib/infra.ts            static mock infrastructure data shared by the pages
     lib/theme.ts            theme preference, apply before render
     lib/utils.ts            cn()
 packages/shared/src/

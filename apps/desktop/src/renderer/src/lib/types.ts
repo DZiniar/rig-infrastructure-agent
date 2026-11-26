@@ -20,6 +20,7 @@ export type ActiveRun = {
 export type WorkspacePage =
   | 'chat'
   | 'overview'
+  | 'diagrams'
   | 'actions'
   | 'observability'
   | 'settings'

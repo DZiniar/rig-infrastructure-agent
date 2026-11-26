@@ -12,6 +12,7 @@ import { AccountDialog } from '@/components/AccountDialog'
 import { ChatPanel } from '@/components/chat/ChatPanel'
 import { LoginScreen } from '@/components/LoginScreen'
 import { NewProjectDialog } from '@/components/NewProjectDialog'
+import { DiagramsPage } from '@/components/pages/DiagramsPage'
 import { ObservabilityPage } from '@/components/pages/ObservabilityPage'
 import { OverviewPage } from '@/components/pages/OverviewPage'
 import { RecentActionsPage } from '@/components/pages/RecentActionsPage'
@@ -386,6 +387,12 @@ export default function App() {
         </div>
         {page === 'overview' ? (
           <OverviewPage
+            project={activeProject}
+            onCreateProject={() => setDialogOpen(true)}
+          />
+        ) : null}
+        {page === 'diagrams' ? (
+          <DiagramsPage
             project={activeProject}
             onCreateProject={() => setDialogOpen(true)}
           />
