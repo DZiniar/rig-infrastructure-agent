@@ -8,6 +8,7 @@ import {
 } from 'react'
 import {
   AlertTriangle,
+  ArrowDown,
   ArrowUp,
   Check,
   Coins,
@@ -85,6 +86,9 @@ const environmentBadge: Record<Project['environment'], string> = {
 
 /** Distance from the bottom, in pixels, that still counts as "following". */
 const STICK_DISTANCE = 80
+
+/** A deliberate scroll up this far reveals the "jump to latest" control. */
+const JUMP_DISTANCE = 200
 
 function toolIcon(name: string) {
   if (name.startsWith('terraform')) return Wrench
@@ -281,6 +285,7 @@ export function ChatPanel({
   onCreateProject,
 }: ChatPanelProps) {
   const [draft, setDraft] = useState('')
+  const [awayFromBottom, setAwayFromBottom] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   // Follow the stream only while the user is at the bottom; scrolling up
@@ -293,12 +298,14 @@ export function ChatPanel({
   useEffect(() => {
     setDraft('')
     stickToBottom.current = true
+    setAwayFromBottom(false)
   }, [project?.id])
 
   const scrollToBottom = (behavior: ScrollBehavior) => {
     const node = scrollRef.current
     if (!node) return
     node.scrollTo({ top: node.scrollHeight, behavior })
+    setAwayFromBottom(false)
     if (behavior === 'smooth') {
       gliding.current = true
       window.setTimeout(() => {
@@ -318,9 +325,20 @@ export function ChatPanel({
   const handleScroll = (event: UIEvent<HTMLDivElement>) => {
     if (gliding.current) return
     const node = event.currentTarget
-    stickToBottom.current =
-      node.scrollHeight - node.scrollTop - node.clientHeight <
-      STICK_DISTANCE
+    const distance = node.scrollHeight - node.scrollTop - node.clientHeight
+    stickToBottom.current = distance < STICK_DISTANCE
+    setAwayFromBottom(distance > JUMP_DISTANCE)
+  }
+
+  // A wheel or touch move means the user took over mid-glide; stop treating the
+  // glide's positions as ours so their next scroll can pause the follow.
+  const releaseGlide = () => {
+    gliding.current = false
+  }
+
+  const jumpToLatest = () => {
+    stickToBottom.current = true
+    scrollToBottom('smooth')
   }
 
   useEffect(() => {
@@ -404,33 +422,48 @@ export function ChatPanel({
         </div>
       </header>
 
-      <div
-        ref={scrollRef}
-        onScroll={handleScroll}
-        className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]"
-      >
-        {messages.length === 0 ? (
-          <EmptyState
-            project={project}
-            onPick={pickStarter}
-            runtime={runtime}
-            model={model}
-          />
-        ) : (
-          <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-6 py-6">
-            {messages.map((message) =>
-              message.role === 'user' ? (
-                <UserMessage key={message.id} message={message} />
-              ) : (
-                <AssistantMessage
-                  key={message.id}
-                  message={message}
-                  runtime={runtime}
-                  model={model}
-                />
-              ),
-            )}
-          </div>
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div
+          ref={scrollRef}
+          onScroll={handleScroll}
+          onWheel={releaseGlide}
+          onTouchMove={releaseGlide}
+          className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]"
+        >
+          {messages.length === 0 ? (
+            <EmptyState
+              project={project}
+              onPick={pickStarter}
+              runtime={runtime}
+              model={model}
+            />
+          ) : (
+            <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-6 py-6">
+              {messages.map((message) =>
+                message.role === 'user' ? (
+                  <UserMessage key={message.id} message={message} />
+                ) : (
+                  <AssistantMessage
+                    key={message.id}
+                    message={message}
+                    runtime={runtime}
+                    model={model}
+                  />
+                ),
+              )}
+            </div>
+          )}
+        </div>
+
+        {awayFromBottom && (
+          <button
+            type="button"
+            onClick={jumpToLatest}
+            className="absolute bottom-4 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-border bg-card/95 px-3 py-1.5 text-[12px] font-medium shadow-lg shadow-(--shadow-soft) backdrop-blur transition-colors outline-none hover:border-ring/40 hover:text-ring focus-visible:border-ring/50 focus-visible:ring-2 focus-visible:ring-ring/40"
+          >
+            <ArrowDown className="size-3.5" />
+            Jump to latest
+          </button>
         )}
       </div>
 
