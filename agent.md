@@ -27,9 +27,12 @@ immediately shows the sign-in screen with sign-up and demo credentials. The
 sidebar has an account panel with identity, role and sign-out that returns to the
 sign-in screen. The sidebar also leads with the platform brand and a selected
 project switcher; below it sits the workspace navigation: Chat (opens by
-default), Overview, Recent actions, Observability. The last three are read-only
-mock pages with static infrastructure data. Old anonymous sessions from previous
-API builds are rejected. Real tools and approvals are not added.
+default), Overview, Recent actions, Observability, plus a Settings page in the
+footer above the theme switch and the account panel. The three project pages are
+read-only mocks with static infrastructure data; Settings holds the working
+appearance switch, read-only agent runtime details and the account card that
+opens the same dialog. Old anonymous sessions from previous API builds are
+rejected. Real tools and approvals are not added.
 
 ## Stack
 
@@ -95,7 +98,10 @@ API builds are rejected. Real tools and approvals are not added.
   Observability; Chat is the default and keeps its draft and stream mounted while
   another page is open. The three extra pages are mocks: they render from static
   data in the renderer and share the page frame, so connecting real metrics later
-  does not change the navigation.
+  does not change the navigation. Settings sits in the sidebar footer: it owns the
+  theme control (also mirrored in the footer for quick access), shows the agent
+  runtime, model and version without editing them, and links to the account
+  dialog.
 - **A run is written before streaming, events at the finish.** `POST
   /api/threads/:id/runs` creates user/assistant messages and a run with the
   `running` status; `PATCH /api/runs/:id` finalizes the status, usage, text and a
@@ -228,14 +234,14 @@ apps/desktop/
   src/preload/index.d.ts    Window.rig for the renderer
   src/renderer/src/
     App.tsx                 projects, threads, active run, event subscription, pages
-    components/Sidebar.tsx  brand, project switcher, workspace nav, theme switch
+    components/Sidebar.tsx  brand, project switcher, workspace nav, settings, theme switch
     components/ThemeSwitcher.tsx  system / light / dark segmented control
     components/LoginScreen.tsx
     components/NewProjectDialog.tsx
     components/AccountDialog.tsx
     components/ProjectEmptyState.tsx
     components/chat/ChatPanel.tsx
-    components/pages/       PageShell, Overview, RecentActions, Observability, Sparkline
+    components/pages/       PageShell, Overview, RecentActions, Observability, Settings, Sparkline
     components/ui/          button, badge, input, textarea, dialog
     lib/types.ts            UiMessage, ActiveRun, WorkspacePage, formatting
     lib/theme.ts            theme preference, apply before render

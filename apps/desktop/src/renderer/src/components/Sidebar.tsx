@@ -10,6 +10,7 @@ import {
   Loader2,
   MessageSquare,
   Plus,
+  Settings,
 } from 'lucide-react'
 import type { Account, AppInfo, Project } from '@rig/shared'
 import { Button } from '@/components/ui/button'
@@ -288,6 +289,31 @@ export function Sidebar({
       </nav>
 
       <div className="shrink-0 space-y-1.5 border-t border-sidebar-border/70 p-2">
+        <button
+          type="button"
+          onClick={() => {
+            onNavigate('settings')
+            setPickerOpen(false)
+          }}
+          aria-current={page === 'settings' ? 'page' : undefined}
+          className={cn(
+            'group flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-[13px] leading-5 font-medium transition-colors',
+            focusRing,
+            page === 'settings'
+              ? 'bg-sidebar-accent text-sidebar-accent-foreground'
+              : 'text-sidebar-foreground/75 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground',
+          )}
+        >
+          <Settings
+            className={cn(
+              'size-4 shrink-0',
+              page === 'settings'
+                ? 'text-ring'
+                : 'text-muted-foreground group-hover:text-foreground',
+            )}
+          />
+          <span className="min-w-0 flex-1 truncate">Settings</span>
+        </button>
         <ThemeSwitcher />
         <button
           type="button"

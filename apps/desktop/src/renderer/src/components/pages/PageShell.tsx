@@ -5,14 +5,20 @@ import { Badge } from '@/components/ui/badge'
 type PageShellProps = {
   title: string
   project: Project | null
+  /** Header badge text; `undefined` shows "Mock", `null` hides the badge. */
+  badge?: string | null
+  /** Replaces the project line in the header; `null` hides it. */
+  context?: ReactNode
   actions?: ReactNode
   children: ReactNode
 }
 
-/** Shared frame for the read-only project pages: title bar + scroll area. */
+/** Shared frame for the project pages: title bar + scroll area. */
 export function PageShell({
   title,
   project,
+  badge,
+  context,
   actions,
   children,
 }: PageShellProps) {
@@ -23,30 +29,43 @@ export function PageShell({
           <h1 className="truncate text-[14px] leading-5 font-semibold tracking-tight">
             {title}
           </h1>
-          <Badge
-            variant="outline"
-            className="shrink-0 px-1.5 py-0.5 font-mono text-[10px] tracking-[0.12em] uppercase"
-          >
-            Mock
-          </Badge>
+          {badge === undefined ? (
+            <Badge
+              variant="outline"
+              className="shrink-0 px-1.5 py-0.5 font-mono text-[10px] tracking-[0.12em] uppercase"
+            >
+              Mock
+            </Badge>
+          ) : badge ? (
+            <Badge
+              variant="outline"
+              className="shrink-0 px-1.5 py-0.5 font-mono text-[10px] tracking-[0.12em] uppercase"
+            >
+              {badge}
+            </Badge>
+          ) : null}
         </div>
-        <span className="hidden items-center gap-1.5 text-[12px] text-muted-foreground md:flex">
-          {project ? (
-            <>
-              <span className="text-border">/</span>
-              <span className="truncate">{project.name}</span>
-              <span className="text-border">·</span>
-              <span className="font-mono">
-                {project.provider}/{project.region}
-              </span>
-            </>
-          ) : (
-            <>
-              <span className="text-border">/</span>
-              <span>No project selected</span>
-            </>
-          )}
-        </span>
+        {context !== null ? (
+          <span className="hidden items-center gap-1.5 text-[12px] text-muted-foreground md:flex">
+            {context !== undefined ? (
+              context
+            ) : project ? (
+              <>
+                <span className="text-border">/</span>
+                <span className="truncate">{project.name}</span>
+                <span className="text-border">·</span>
+                <span className="font-mono">
+                  {project.provider}/{project.region}
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="text-border">/</span>
+                <span>No project selected</span>
+              </>
+            )}
+          </span>
+        ) : null}
         {actions ? (
           <div className="app-no-drag ml-auto flex shrink-0 items-center gap-2">
             {actions}

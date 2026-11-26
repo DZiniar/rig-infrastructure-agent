@@ -15,6 +15,7 @@ import { NewProjectDialog } from '@/components/NewProjectDialog'
 import { ObservabilityPage } from '@/components/pages/ObservabilityPage'
 import { OverviewPage } from '@/components/pages/OverviewPage'
 import { RecentActionsPage } from '@/components/pages/RecentActionsPage'
+import { SettingsPage } from '@/components/pages/SettingsPage'
 import { Sidebar } from '@/components/Sidebar'
 import {
   type ActiveRun,
@@ -399,6 +400,13 @@ export default function App() {
           <ObservabilityPage
             project={activeProject}
             onCreateProject={() => setDialogOpen(true)}
+          />
+        ) : null}
+        {page === 'settings' ? (
+          <SettingsPage
+            appInfo={appInfo}
+            account={account}
+            onManageAccount={() => setAccountOpen(true)}
           />
         ) : null}
       </main>
