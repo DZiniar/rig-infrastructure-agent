@@ -53,8 +53,8 @@ const navItems: Array<{
   { id: 'chat', label: 'Chat', icon: MessageSquare },
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
   { id: 'diagrams', label: 'Diagrams', icon: ChartColumn },
-  { id: 'actions', label: 'Recent actions', icon: History },
   { id: 'observability', label: 'Observability', icon: Activity },
+  { id: 'actions', label: 'Recent actions', icon: History },
 ]
 
 type SidebarProps = {
