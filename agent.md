@@ -4,7 +4,7 @@ Desktop harness for infrastructure: the user opens a project (environment, provi
 
 ## State
 
-Working skeleton with a live agent. Electron window, projects and creation, streaming chat (`status` / `tool` / `text` / `done` / `error`), cancellation, usage, typed IPC through preload, project-first sidebar. Desktop talks to `apps/agent` over HTTP/NDJSON and shows the model with `LIVE`; without a key or with the service off it falls back to the mock before the first event. Projects, threads, messages and runs live in the API's SQLite; desktop signs in with a real Better Auth session. Also present: `apps/api`, user portal `apps/web` (sign-in, sign-up, welcome, projects, mock pricing — no billing), backoffice `apps/backoffice` (users, sessions, audit, CSV). Four services in `docker-compose.yml`. No guest accounts. Page mocks: Overview, Diagrams, Recent actions, Observability (static infrastructure data); Settings has the working theme switch, runtime details and the account card. Real tools and approvals are next.
+Working skeleton with a live agent. Electron window, projects and creation, streaming chat (`status` / `tool` / `text` / `done` / `error`), cancellation, usage, typed IPC through preload, project-first sidebar. Desktop talks to `apps/agent` over HTTP/NDJSON and shows the model with `LIVE`; without a key or with the service off it falls back to the mock before the first event. Projects, threads, messages and runs live in the API's SQLite; desktop signs in with a real Better Auth session. Also present: `apps/api`, user portal `apps/web` (sign-in, sign-up, welcome, projects, mock pricing — no billing), backoffice `apps/backoffice` (users, sessions, audit, CSV). Four services in `docker-compose.yml`. No guest accounts. Page mocks: Overview, Diagrams, Recent actions, Observability (static infrastructure data); Settings has the working theme switch, runtime details and the account card. New workspaces are seeded with `checkout-lab`, a mock six-service target project kept in `examples/checkout-lab`. Real tools and approvals are next.
 
 ## Stack
 
@@ -33,6 +33,7 @@ apps/desktop/
   src/preload/       contextBridge → typed window.rig
   src/renderer/src/  App, components/ (chat, pages, ui), lib/ (types, infra, theme)
 packages/shared/src/ types.ts (Project, Account, ChatEvent, RigApi), projects, mock-agent
+examples/checkout-lab/  mock target: gateway, catalog, orders, payments, notifications, logger
 shell.nix            Electron libs for NixOS
 docker-compose.yml   web / admin / api / agent
 ```
@@ -52,6 +53,7 @@ docker-compose.yml   web / admin / api / agent
 - **Web and admin are separate apps and containers.** `web` 8080, `admin` 8081, `api` 8787, `agent` 8788; each UI container is nginx with a `/api` proxy, so cookies are same-origin. SQLite in the `rig-data` volume.
 - **Backoffice** is a standalone Vite build with Rig's dark theme; in dev proxied on 5174, in prod served by the API at `/admin`. Access closed by `requireAdmin` (`ADMIN_EMAILS`); reads Better Auth tables, privileged actions go to `admin_audit` (CSV export is the first event).
 - **Styling.** Tailwind 4 tokens as CSS variables in `index.css`, components in-repo and editable. Light and dark from one token set via `light-dark()`; default system, switch System/Light/Dark in the sidebar footer (`localStorage: rig-theme`). Palette from `apps/web/src/styles.css`: Linear neutrals, cyan accent `#5de3ff`, amber warning, coral danger.
+- **The demo target is a Compose stack, not an SSH tool.** `examples/checkout-lab` contains only the application: gateway, catalog, orders, payments, notifications and a logger, all in memory. It is meant to run on a test server; the project deliberately has no upload scripts, keys or host configuration. Secrets are placeholders in `.env.example`, a generated `.env` is git-ignored, and the gateway uses them for internal, admin and webhook checks.
 - **NixOS dev shell** (`shell.nix`) sets `LD_LIBRARY_PATH` for Electron; not needed on macOS/Windows/regular distros.
 - **Names and copy are English**, documentation too.
 

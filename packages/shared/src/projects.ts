@@ -5,6 +5,18 @@ const now = Date.now()
 export function seedProjects(): Project[] {
   return [
     {
+      id: 'prj_checkout_lab',
+      name: 'checkout-lab',
+      description:
+        'Mock checkout microservices on a test VPS: gateway, catalog, orders, payments, notifications and a log sink.',
+      environment: 'staging',
+      health: 'healthy',
+      provider: 'Hetzner',
+      region: 'fsn1',
+      createdAt: now - 1000 * 60 * 60 * 24 * 3,
+      lastActiveAt: now - 1000 * 60 * 2,
+    },
+    {
       id: 'prj_payments_prod',
       name: 'payments-prod',
       description: 'Payment gateway, ledger workers and the production AWS account.',

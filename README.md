@@ -36,6 +36,10 @@ and the event stream are shared by the mock and the live runtime.
 - Python service (`apps/agent`): FastAPI + LangGraph, NDJSON `/run` in the
   `ChatEvent` format, `/health` and protection by a shared token or loopback.
 - Docker Compose: four independent services — `web`, `admin`, `api`, `agent`.
+- Demo target project (`examples/checkout-lab`): six mocked services behind one
+  gateway (catalog, orders, payments, notifications, logger), unit tests, a
+  smoke test, generated demo secrets and an in-memory reset. It is designed to
+  run with Docker Compose on a test server.
 
 ## Stack
 
@@ -108,6 +112,10 @@ demo2/
     src/types.ts              Project, Thread, AgentRun, ChatEvent, RigApi
     src/projects.ts           seed projects
     src/mock-agent.ts         mock agent event generator
+  examples/checkout-lab/      mock microservice target for the infrastructure demo
+    services/                 gateway, catalog, orders, payments, notifications, logger
+    tests/smoke.sh            end-to-end check through the gateway
+    scripts/gen-secrets.sh    generates a local .env, never committed
   shell.nix                   Electron GUI libraries for NixOS
   docker-compose.yml          web, admin, api and agent as separate services
 ```
@@ -162,6 +170,21 @@ pnpm dev:api            # UI at http://localhost:8787/admin
 ```
 
 Only emails from `ADMIN_EMAILS` can access `/admin` and `/api/admin/*`.
+
+### Demo target project
+
+`examples/checkout-lab` is a self-contained mock platform for trying the Rig
+project view against something that looks real: six services, one gateway,
+health checks, tokens, webhook verification and in-memory state. It is simply
+meant to run on a test host. See its
+[README](./examples/checkout-lab/README.md).
+
+```bash
+cd examples/checkout-lab
+make up      # Docker Compose, generates .env with demo secrets
+make smoke   # end-to-end check
+make down
+```
 
 ### Docker
 
