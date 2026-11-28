@@ -13,8 +13,11 @@ and the event stream are shared by the mock and the live runtime.
 
 - Electron window with an isolated renderer (context isolation, sandbox, preload).
 - Project sidebar: health, environment, provider, region, last activity.
-- Project creation through a dialog. Projects, threads, messages and runs are
-  stored in the API's SQLite and survive an app restart.
+- Project creation through a dialog: pick the local folder, then onboard it.
+  Rig scans for `agent.md`, `README.md`, `.env.example` and `.gitignore`, shows
+  what is ready, creates missing files on request, and records how to run and
+  reach the app. Projects, threads, messages and runs are stored in the API's
+  SQLite and survive an app restart.
 - Streaming chat: `status → tool → text → usage`, cancellation mid-reply.
 - Thread history: selecting a project loads saved messages and usage; every run
   and its events are written to the database.
@@ -102,14 +105,16 @@ demo2/
     electron.vite.config.ts   main / preload / renderer
     src/main/index.ts         window, IPC, agent run and run persistence
     src/main/api-client.ts    session, JWT token, projects, threads, runs
+    src/main/project-setup.ts folder scan and context-file templates
     src/preload/index.ts      contextBridge → window.rig
     src/renderer/
       index.html
       src/App.tsx             projects, saved threads and the active run
-      src/components/         Sidebar, ChatPanel, NewProjectDialog, AccountDialog, LoginScreen, ui/*
+      src/components/         Sidebar, ChatPanel, NewProjectDialog, OnboardingDialog, AccountDialog, LoginScreen, ui/*
       src/lib/                UI types, formatting, cn()
   packages/shared/
     src/types.ts              Project, Thread, AgentRun, ChatEvent, RigApi
+    src/onboarding.ts         context files Rig checks and can create
     src/projects.ts           seed projects
     src/mock-agent.ts         mock agent event generator
   examples/checkout-lab/      mock microservice target for the infrastructure demo
@@ -256,6 +261,7 @@ skeleton.
 | --- | --- | --- |
 | `GET` | `/api/projects` | the user's projects |
 | `POST` | `/api/projects` | create a project and its first thread |
+| `PATCH` | `/api/projects/:id` | folder, access notes, setup completion |
 | `GET` | `/api/projects/:id/thread` | thread with messages and runs |
 | `GET` | `/api/projects/:id/runs` | latest runs of the project |
 | `POST` | `/api/threads/:id/runs` | create a run and a pair of messages |
@@ -277,6 +283,10 @@ with a live API, data is taken from SQLite again.
 | `app:info` | invoke | name, version, platform, runtime mode |
 | `projects:list` | invoke | project list from the API |
 | `projects:create` | invoke | create a project in the API |
+| `projects:pick-directory` | invoke | native folder picker for the project |
+| `projects:inspect` | invoke | scan the folder for context files |
+| `projects:create-file` | invoke | create one missing context file |
+| `projects:update` | invoke | save folder, access notes or setup completion |
 | `threads:get` | invoke | project thread with saved messages |
 | `chat:send` | invoke | start a run; the reply arrives as events |
 | `chat:cancel` | invoke | cancel by `runId` |

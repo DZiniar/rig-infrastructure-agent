@@ -14,6 +14,7 @@ import type {
   ThreadDetail,
   TokenUsage,
   ToolCall,
+  UpdateProjectInput,
 } from '@rig/shared'
 
 /**
@@ -326,6 +327,20 @@ export async function createProject(
     method: 'POST',
     body: JSON.stringify(input),
   })
+  return body.project
+}
+
+export async function updateProject(
+  projectId: string,
+  input: UpdateProjectInput,
+): Promise<Project> {
+  const body = await request<{ project: Project }>(
+    `/api/projects/${encodeURIComponent(projectId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    },
+  )
   return body.project
 }
 

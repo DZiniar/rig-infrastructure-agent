@@ -12,6 +12,12 @@ export type Project = {
   health: ProjectHealth
   provider: string
   region: string
+  /** Local folder the agent works in; `null` until the user picks one. */
+  directory: string | null
+  /** How to start and reach the app, written by the user during onboarding. */
+  accessNotes: string
+  /** `null` while the project setup checklist is still open. */
+  onboardingCompletedAt: number | null
   createdAt: number
   lastActiveAt: number
 }
@@ -28,6 +34,36 @@ export type CreateProjectInput = {
   name: string
   description: string
   environment: Environment
+  directory?: string | null
+}
+
+/** A folder chosen in the native picker, with a suggested project name. */
+export type PickedDirectory = {
+  path: string
+  name: string
+}
+
+/** One context file Rig looks for in the project folder. */
+export type OnboardingFileStatus = {
+  name: string
+  label: string
+  description: string
+  exists: boolean
+}
+
+/** Result of scanning the project folder before the first chat. */
+export type OnboardingStatus = {
+  directory: string | null
+  directoryExists: boolean
+  files: OnboardingFileStatus[]
+}
+
+/** Partial project update from onboarding; only supplied fields change. */
+export type UpdateProjectInput = {
+  directory?: string | null
+  accessNotes?: string
+  /** Marks the setup checklist as finished. */
+  complete?: boolean
 }
 
 /** The signed-in identity, as exposed by `/api/me`. */
@@ -156,6 +192,16 @@ export type RigApi = {
   signOut: () => Promise<void>
   listProjects: () => Promise<Project[]>
   createProject: (input: CreateProjectInput) => Promise<Project>
+  pickProjectDirectory: () => Promise<PickedDirectory | null>
+  inspectProject: (projectId: string) => Promise<OnboardingStatus>
+  createProjectFile: (
+    projectId: string,
+    file: string,
+  ) => Promise<OnboardingStatus>
+  updateProject: (
+    projectId: string,
+    input: UpdateProjectInput,
+  ) => Promise<Project>
   getThread: (projectId: string) => Promise<ThreadDetail>
   sendChat: (request: ChatRequest) => Promise<void>
   cancelChat: (runId: string) => Promise<void>

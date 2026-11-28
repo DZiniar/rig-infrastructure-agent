@@ -1,6 +1,13 @@
 import { randomUUID } from 'node:crypto'
-import { join } from 'node:path'
-import { app, BrowserWindow, ipcMain, nativeTheme, shell } from 'electron'
+import { basename, join } from 'node:path'
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  nativeTheme,
+  shell,
+} from 'electron'
 import type { WebContents } from 'electron'
 import {
   mockAgentRun,
@@ -12,11 +19,14 @@ import {
   type ChatRequest,
   type CreateProjectInput,
   type Environment,
+  type OnboardingStatus,
+  type PickedDirectory,
   type Project,
   type SignInInput,
   type SignUpInput,
   type ThreadDetail,
   type ToolCall,
+  type UpdateProjectInput,
 } from '@rig/shared'
 import { probeAgent, streamAgentRun } from './agent-client'
 import {
@@ -30,7 +40,13 @@ import {
   signIn as signInToApi,
   signOut as signOutOfApi,
   signUp as signUpToApi,
+  updateProject as updateProjectInApi,
 } from './api-client'
+import {
+  createProjectFile,
+  inspectProject,
+  isUsableDirectory,
+} from './project-setup'
 
 const runs = new Map<string, AbortController>()
 
@@ -52,6 +68,13 @@ const environmentDefaults: Record<
 function rememberProjects(list: Project[]): Project[] {
   projects = list
   return list
+}
+
+function replaceProject(updated: Project): Project {
+  projects = projects.map((project) =>
+    project.id === updated.id ? updated : project,
+  )
+  return updated
 }
 
 /**
@@ -300,13 +323,33 @@ function registerIpc(): void {
       if (projects.some((project) => project.name === name)) {
         throw new Error(`A project named "${name}" already exists.`)
       }
+      const directory =
+        typeof input.directory === 'string' ? input.directory.trim() : ''
+      if (!directory) {
+        throw new Error('Choose the project folder first.')
+      }
+      if (!(await isUsableDirectory(directory))) {
+        throw new Error('The selected folder is no longer available.')
+      }
+      if (
+        projects.some(
+          (project) =>
+            project.directory &&
+            project.directory.toLowerCase() === directory.toLowerCase(),
+        )
+      ) {
+        throw new Error('A project already uses this folder.')
+      }
+
+      const payload: CreateProjectInput = {
+        name,
+        description: input.description.trim() || 'No description yet.',
+        environment: input.environment,
+        directory,
+      }
 
       try {
-        const project = await createProjectInApi({
-          name,
-          description: input.description.trim() || 'No description yet.',
-          environment: input.environment,
-        })
+        const project = await createProjectInApi(payload)
         apiAvailable = true
         rememberProjects([project, ...projects])
         return project
@@ -319,16 +362,112 @@ function registerIpc(): void {
         const project: Project = {
           id: `prj_${randomUUID()}`,
           name,
-          description: input.description.trim() || 'No description yet.',
+          description: payload.description,
           environment: input.environment,
           health: 'healthy',
           provider: defaults.provider,
           region: defaults.region,
+          directory,
+          accessNotes: '',
+          onboardingCompletedAt: null,
           createdAt: Date.now(),
           lastActiveAt: Date.now(),
         }
         rememberProjects([project, ...projects])
         return project
+      }
+    },
+  )
+
+  ipcMain.handle(
+    'projects:pick-directory',
+    async (): Promise<PickedDirectory | null> => {
+      const result = await dialog.showOpenDialog({
+        title: 'Choose the project folder',
+        buttonLabel: 'Use this folder',
+        properties: ['openDirectory', 'createDirectory'],
+      })
+      const path = result.filePaths[0]
+      if (result.canceled || !path) return null
+      return { path, name: basename(path) }
+    },
+  )
+
+  ipcMain.handle(
+    'projects:inspect',
+    async (_event, projectId: string): Promise<OnboardingStatus> => {
+      const project = await ensureProject(projectId)
+      if (!project) throw new Error('Project not found.')
+      return inspectProject(project)
+    },
+  )
+
+  ipcMain.handle(
+    'projects:create-file',
+    async (
+      _event,
+      projectId: string,
+      file: string,
+    ): Promise<OnboardingStatus> => {
+      const project = await ensureProject(projectId)
+      if (!project) throw new Error('Project not found.')
+      if (typeof file !== 'string') throw new Error('Unknown context file.')
+      return createProjectFile(project, file)
+    },
+  )
+
+  ipcMain.handle(
+    'projects:update',
+    async (
+      _event,
+      projectId: string,
+      input: UpdateProjectInput,
+    ): Promise<Project> => {
+      const current = await ensureProject(projectId)
+      if (!current) throw new Error('Project not found.')
+
+      const patch: UpdateProjectInput = {}
+      if (input?.directory !== undefined) {
+        if (input.directory === null) {
+          patch.directory = null
+        } else {
+          const directory = input.directory.trim()
+          if (!directory) throw new Error('Choose a project folder.')
+          if (!(await isUsableDirectory(directory))) {
+            throw new Error('The selected folder is no longer available.')
+          }
+          patch.directory = directory
+        }
+      }
+      if (typeof input?.accessNotes === 'string') {
+        patch.accessNotes = input.accessNotes.slice(0, 4000)
+      }
+      if (input?.complete === true) patch.complete = true
+
+      const fallback = (): Project => {
+        const updated: Project = {
+          ...current,
+          directory:
+            patch.directory === undefined ? current.directory : patch.directory,
+          accessNotes: patch.accessNotes ?? current.accessNotes,
+          onboardingCompletedAt:
+            patch.complete === true
+              ? (current.onboardingCompletedAt ?? Date.now())
+              : current.onboardingCompletedAt,
+        }
+        return replaceProject(updated)
+      }
+
+      try {
+        const project = await updateProjectInApi(projectId, patch)
+        apiAvailable = true
+        return replaceProject(project)
+      } catch (error) {
+        if (apiAvailable !== false) {
+          console.warn('Could not update the project in the API:', error)
+        }
+        apiAvailable = false
+        return fallback()
       }
     },
   )

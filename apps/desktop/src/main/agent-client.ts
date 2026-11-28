@@ -167,6 +167,8 @@ export async function* streamAgentRun(
           environment: project.environment,
           provider: project.provider,
           region: project.region,
+          directory: project.directory,
+          accessNotes: project.accessNotes,
         },
       }),
       signal: controller.signal,

@@ -12,6 +12,7 @@ import { AccountDialog } from '@/components/AccountDialog'
 import { ChatPanel } from '@/components/chat/ChatPanel'
 import { LoginScreen } from '@/components/LoginScreen'
 import { NewProjectDialog } from '@/components/NewProjectDialog'
+import { OnboardingDialog } from '@/components/OnboardingDialog'
 import { DiagramsPage } from '@/components/pages/DiagramsPage'
 import { ObservabilityPage } from '@/components/pages/ObservabilityPage'
 import { OverviewPage } from '@/components/pages/OverviewPage'
@@ -36,6 +37,7 @@ export default function App() {
   const [threads, setThreads] = useState<Record<string, UiMessage[]>>({})
   const [run, setRun] = useState<ActiveRun | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
+  const [onboardingId, setOnboardingId] = useState<string | null>(null)
   const targets = useRef(
     new Map<string, { projectId: string; assistantId: string }>(),
   )
@@ -184,6 +186,8 @@ export default function App() {
 
   const activeProject =
     projects.find((project) => project.id === activeId) ?? null
+  const onboardingProject =
+    projects.find((project) => project.id === onboardingId) ?? null
   const activeMessages = activeId ? (threads[activeId] ?? []) : []
 
   const sendMessage = async (text: string) => {
@@ -301,6 +305,16 @@ export default function App() {
     setActiveId(project.id)
     setPage('chat')
     setDialogOpen(false)
+    // A fresh project has no context files yet: continue straight into setup.
+    setOnboardingId(project.id)
+  }
+
+  const applyProject = (updated: Project) => {
+    setProjects((previous) =>
+      previous.map((project) =>
+        project.id === updated.id ? updated : project,
+      ),
+    )
   }
 
   // A different account owns different rows. Main clears its caches on
@@ -314,6 +328,7 @@ export default function App() {
     setActiveId(null)
     setPage('chat')
     setDialogOpen(false)
+    setOnboardingId(null)
   }
 
   const completeSignIn = async (next: Account) => {
@@ -363,6 +378,9 @@ export default function App() {
         onSelect={setActiveId}
         onNavigate={setPage}
         onCreate={() => setDialogOpen(true)}
+        onSetup={() => {
+          if (activeId) setOnboardingId(activeId)
+        }}
         onManageAccount={() => setAccountOpen(true)}
       />
       <main className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -422,6 +440,15 @@ export default function App() {
         open={dialogOpen}
         onOpenChange={setDialogOpen}
         onCreate={createProject}
+      />
+
+      <OnboardingDialog
+        project={onboardingProject}
+        open={onboardingId !== null}
+        onOpenChange={(next) => {
+          if (!next) setOnboardingId(null)
+        }}
+        onProjectUpdated={applyProject}
       />
 
       <AccountDialog

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { FolderOpen } from 'lucide-react'
 import type { CreateProjectInput, Environment } from '@rig/shared'
 import { Button } from '@/components/ui/button'
 import {
@@ -32,6 +33,8 @@ export function NewProjectDialog({
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [environment, setEnvironment] = useState<Environment>('development')
+  const [directory, setDirectory] = useState<string | null>(null)
+  const [picking, setPicking] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
 
@@ -39,14 +42,38 @@ export function NewProjectDialog({
     setName('')
     setDescription('')
     setEnvironment('development')
+    setDirectory(null)
+    setPicking(false)
     setError(null)
     setPending(false)
+  }
+
+  const chooseFolder = async () => {
+    setPicking(true)
+    setError(null)
+    try {
+      const picked = await window.rig.pickProjectDirectory()
+      if (!picked) return
+      setDirectory(picked.path)
+      // The folder name is a better first guess than an empty required field.
+      setName((current) => current.trim() || picked.name)
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : 'Could not open the folder picker.',
+      )
+    } finally {
+      setPicking(false)
+    }
   }
 
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!name.trim()) {
       setError('Give the project a name.')
+      return
+    }
+    if (!directory) {
+      setError('Choose the project folder.')
       return
     }
     setPending(true)
@@ -56,6 +83,7 @@ export function NewProjectDialog({
         name: name.trim(),
         description: description.trim(),
         environment,
+        directory,
       })
       reset()
     } catch (cause) {
@@ -99,6 +127,33 @@ export function NewProjectDialog({
               placeholder="payments-prod"
               maxLength={48}
             />
+          </div>
+
+          <div className="space-y-1.5">
+            <span className="text-[12px] font-medium text-foreground/90">
+              Project folder
+            </span>
+            <button
+              type="button"
+              onClick={() => void chooseFolder()}
+              disabled={picking}
+              className="flex w-full items-center gap-2.5 rounded-md border border-input bg-background/60 px-3 py-2 text-left transition-colors hover:bg-accent/60 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25 focus-visible:outline-none disabled:opacity-60"
+            >
+              <FolderOpen className="size-4 shrink-0 text-muted-foreground" />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[12px]">
+                  {directory
+                    ? directory.split(/[\\/]/).filter(Boolean).pop()
+                    : 'Choose a folder…'}
+                </span>
+                <span className="mt-0.5 block truncate font-mono text-[9.5px] text-muted-foreground">
+                  {directory ?? 'Rig reads agent.md and other context files here'}
+                </span>
+              </span>
+              <span className="shrink-0 text-[11px] text-ring">
+                {picking ? 'Opening…' : directory ? 'Change' : 'Browse'}
+              </span>
+            </button>
           </div>
 
           <div className="space-y-1.5">

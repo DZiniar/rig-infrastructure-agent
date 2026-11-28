@@ -6,11 +6,14 @@ import type {
   ChatEventEnvelope,
   ChatRequest,
   CreateProjectInput,
+  OnboardingStatus,
+  PickedDirectory,
   Project,
   RigApi,
   SignInInput,
   SignUpInput,
   ThreadDetail,
+  UpdateProjectInput,
 } from '@rig/shared'
 
 const api: RigApi = {
@@ -26,6 +29,20 @@ const api: RigApi = {
   listProjects: (): Promise<Project[]> => ipcRenderer.invoke('projects:list'),
   createProject: (input: CreateProjectInput): Promise<Project> =>
     ipcRenderer.invoke('projects:create', input),
+  pickProjectDirectory: (): Promise<PickedDirectory | null> =>
+    ipcRenderer.invoke('projects:pick-directory'),
+  inspectProject: (projectId: string): Promise<OnboardingStatus> =>
+    ipcRenderer.invoke('projects:inspect', projectId),
+  createProjectFile: (
+    projectId: string,
+    file: string,
+  ): Promise<OnboardingStatus> =>
+    ipcRenderer.invoke('projects:create-file', projectId, file),
+  updateProject: (
+    projectId: string,
+    input: UpdateProjectInput,
+  ): Promise<Project> =>
+    ipcRenderer.invoke('projects:update', projectId, input),
   getThread: (projectId: string): Promise<ThreadDetail> =>
     ipcRenderer.invoke('threads:get', projectId),
   sendChat: (request: ChatRequest): Promise<void> =>

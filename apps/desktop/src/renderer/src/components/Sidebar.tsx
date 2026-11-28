@@ -8,6 +8,7 @@ import {
   ChevronsUpDown,
   History,
   LayoutDashboard,
+  ListChecks,
   Loader2,
   MessageSquare,
   Plus,
@@ -67,6 +68,7 @@ type SidebarProps = {
   onSelect: (id: string) => void
   onNavigate: (page: WorkspacePage) => void
   onCreate: () => void
+  onSetup: () => void
   onManageAccount: () => void
 }
 
@@ -80,6 +82,7 @@ export function Sidebar({
   onSelect,
   onNavigate,
   onCreate,
+  onSetup,
   onManageAccount,
 }: SidebarProps) {
   const isMac = appInfo?.platform === 'darwin'
@@ -225,6 +228,25 @@ export function Sidebar({
               })}
             </div>
             <div className="border-t border-border/60 p-1">
+              {activeProject ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setPickerOpen(false)
+                    onSetup()
+                  }}
+                  className="h-8 w-full justify-start gap-2 px-2 text-[12px] text-muted-foreground hover:text-foreground"
+                >
+                  <ListChecks className="size-3.5" />
+                  Project setup
+                  {activeProject.onboardingCompletedAt === null ? (
+                    <span className="ml-auto rounded-sm border border-warn/40 px-1 font-mono text-[9px] tracking-wide text-warn uppercase">
+                      todo
+                    </span>
+                  ) : null}
+                </Button>
+              ) : null}
               <Button
                 variant="ghost"
                 size="sm"

@@ -4,7 +4,7 @@ Desktop harness for infrastructure: the user opens a project (environment, provi
 
 ## State
 
-Working skeleton with a live agent. Electron window, projects and creation, streaming chat (`status` / `tool` / `text` / `done` / `error`), cancellation, usage, typed IPC through preload, project-first sidebar. Desktop talks to `apps/agent` over HTTP/NDJSON and shows the model with `LIVE`; without a key or with the service off it falls back to the mock before the first event. Projects, threads, messages and runs live in the API's SQLite; desktop signs in with a real Better Auth session. Also present: `apps/api`, user portal `apps/web` (sign-in, sign-up, welcome, projects, mock pricing — no billing), backoffice `apps/backoffice` (users, sessions, audit, CSV). Four services in `docker-compose.yml`. No guest accounts. Page mocks: Overview, Diagrams, Recent actions, Observability (static infrastructure data); Settings has the working theme switch, runtime details and the account card. New workspaces are seeded with `checkout-lab`, a mock six-service target project kept in `examples/checkout-lab`. Real tools and approvals are next.
+Working skeleton with a live agent. Electron window, projects and creation, streaming chat (`status` / `tool` / `text` / `done` / `error`), cancellation, usage, typed IPC through preload, project-first sidebar. Creating a project starts with the native folder picker, then opens onboarding: Rig scans the folder for `agent.md`, `README.md`, `.env.example` and `.gitignore`, shows what is ready, creates missing files on request, and records the user's run/access instructions for the agent. Desktop talks to `apps/agent` over HTTP/NDJSON and shows the model with `LIVE`; without a key or with the service off it falls back to the mock before the first event. Projects, threads, messages and runs live in the API's SQLite; desktop signs in with a real Better Auth session. Also present: `apps/api`, user portal `apps/web` (sign-in, sign-up, welcome, projects, mock pricing — no billing), backoffice `apps/backoffice` (users, sessions, audit, CSV). Four services in `docker-compose.yml`. No guest accounts. Page mocks: Overview, Diagrams, Recent actions, Observability (static infrastructure data); Settings has the working theme switch, runtime details and the account card. New workspaces are seeded with `checkout-lab`, a mock six-service target project kept in `examples/checkout-lab`. Real tools and approvals are next.
 
 ## Stack
 
@@ -29,10 +29,10 @@ apps/web/            user portal (Vite, nginx in Docker)
 apps/backoffice/     web admin (Vite, base /admin, nginx in Docker)
 apps/agent/          FastAPI + LangGraph: /run (NDJSON), /health
 apps/desktop/
-  src/main/          window, IPC, projects store, agent-client, api-client
+  src/main/          window, IPC, projects store, agent-client, api-client, project-setup
   src/preload/       contextBridge → typed window.rig
-  src/renderer/src/  App, components/ (chat, pages, ui), lib/ (types, infra, theme)
-packages/shared/src/ types.ts (Project, Account, ChatEvent, RigApi), projects, mock-agent
+  src/renderer/src/  App, components/ (chat, pages, ui, NewProjectDialog, OnboardingDialog), lib/
+packages/shared/src/ types.ts, onboarding.ts, projects.ts, mock-agent.ts
 examples/checkout-lab/  mock target: gateway, catalog, orders, payments, notifications, logger
 shell.nix            Electron libs for NixOS
 docker-compose.yml   web / admin / api / agent
@@ -43,7 +43,8 @@ docker-compose.yml   web / admin / api / agent
 - **Three processes, clear boundaries.** Renderer has no Node and no keys; everything system-level lives in main. Preload exposes only typed `window.rig` (invoke + `chat:event` subscription). `contextIsolation`, `sandbox`, no `nodeIntegration`; CSP allows only self and inline styles.
 - **Event protocol is shared types.** `ChatEvent` in `packages/shared/src/types.ts` (`status`, `tool`, `text`, `done`, `error`) is produced by both the mock and the Python service, so replacing the producer does not touch the renderer. It repeats demo1's stream shape.
 - **Live agent in main, mock as fallback.** `agent-client.ts` reads `demo2/.env`, checks `/health`, streams `/run`, parses NDJSON; on error before the first event main falls back to `mockAgentRun`. Model and mode arrive in `app:info` for the `LIVE` / `MOCK` badge.
-- **Project is the unit of context.** Environment, provider, region, health, description; chat, runs and approvals are tied to it. Every row is scoped by `user_id`; the renderer goes through IPC only.
+- **Project is the unit of context.** Environment, provider, region, health, description, local folder and access notes; chat, runs and approvals are tied to it. Every row is scoped by `user_id`; the renderer goes through IPC only.
+- **Onboarding runs on the real folder.** The folder is chosen with `dialog.showOpenDialog` in main and stored on the project. `project-setup.ts` scans it for the four context files, creates missing ones from templates with `writeFile(..., { flag: 'wx' })` (never overwriting user edits), and saves the access notes as project data. A project stays marked `todo` until setup is finished; it can be reopened from the project menu. The live agent receives the access notes in its project context.
 - **Sign-in is required.** No anonymous plugin, no guest accounts; old anonymous sessions are rejected in `sessionMiddleware`. Refresh cookie encrypted via `safeStorage` in `userData/api-session.json`, data requests use a 15-minute JWT from `/api/auth/token`. Sidebar account card opens `AccountDialog`.
 - **A run is written before streaming, events at the finish.** `POST /api/threads/:id/runs` creates messages and a `running` run; `PATCH /api/runs/:id` finalizes status, usage, text and a batch of `run_event`. If the API is down, main keeps projects in memory.
 - **One run at a time.** Other composers are blocked with an explanation; cancellation via `AbortController` in main. Parallel runs come with a real runtime.
