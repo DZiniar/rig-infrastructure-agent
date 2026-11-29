@@ -26,3 +26,6 @@ data/
 
 # Local development process ids
 .dev/
+
+# Built Go tools (make tools)
+bin/

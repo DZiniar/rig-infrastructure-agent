@@ -24,6 +24,9 @@ and the event stream are shared by the mock and the live runtime.
 - Live agent: main talks to `apps/agent` over HTTP/NDJSON, shows the model and
   the `LIVE` status, and falls back to the mock without a restart when the
   service is unavailable.
+- Read-only workspace tools: `list_directory`, `read_file` and
+  `search_workspace` call the Go binary `bin/rig-fs` bound to the project
+  folder. They reject paths outside the root and secret files such as `.env`.
 - Markdown replies with tables and code, tool chips, token counter.
 - A single event contract in `@rig/shared`, suitable for the Python sidecar.
 - API (`apps/api`): Hono + Better Auth + SQLite, email/password, demo account,
@@ -59,8 +62,8 @@ and the event stream are shared by the mock and the live runtime.
 | Web | React 19 + Vite, a separate app for users |
 | Backoffice | React 19 + Vite, a separate app served by the API at `/admin` |
 | Docker | separate nginx images for web and admin, node for the API, uv for the agent |
-| Agent (now) | deterministic mock in `@rig/shared` |
-| Agent (next) | Python FastAPI + LangGraph in `apps/agent` |
+| Tools | Go binaries in `bin/`, JSON CLI, no third-party dependencies |
+| Agent (now) | Python FastAPI + LangGraph with read-only workspace tools |
 
 ## Structure
 
@@ -99,8 +102,13 @@ demo2/
     pyproject.toml            FastAPI, LangGraph, OpenCode Go
     rig_agent/config.py       reads demo2/.env and apps/agent/.env
     rig_agent/agents.py       system prompt and project context block
-    rig_agent/graph.py        LangGraph graph (tool node later)
+    rig_agent/tools.py        read-only wrappers around bin/rig-fs
+    rig_agent/graph.py        LangGraph graph with the tool node
     rig_agent/app.py          POST /run (NDJSON), GET /health, token
+  tools/
+    go.mod                    module for the Go tools (standard library only)
+    fs/main.go                rig-fs: list, read, search inside one root
+  bin/                        built tools (git-ignored, make tools)
   apps/desktop/
     electron.vite.config.ts   main / preload / renderer
     src/main/index.ts         window, IPC, agent run and run persistence
@@ -129,6 +137,8 @@ demo2/
 
 ```bash
 pnpm install
+uv sync --directory apps/agent
+make tools             # build bin/rig-fs (Go 1.25+)
 cp .env.example .env   # add OPENCODE_API_KEY if you need the live agent
 pnpm dev          # electron-vite dev + renderer HMR
 ```
@@ -244,6 +254,27 @@ If the agent is off or `OPENCODE_API_KEY` is not set, main switches to the mock
 from `packages/shared/src/mock-agent.ts` before the first event. The renderer,
 preload and UI do not change — `MOCK` is displayed.
 
+## Workspace tools
+
+The first real tools are read-only and live in `bin/`, one Go binary per tool.
+`rig-fs` is bound to the project folder that the user picked during onboarding:
+
+| Command | What it does |
+| --- | --- |
+| `rig-fs list --root DIR [--depth N] [PATH]` | entries with type, size and mtime; skips `.git`, `node_modules`, `.venv` and build output |
+| `rig-fs read --root DIR [--offset N] [--limit N] PATH` | UTF-8 text in line ranges |
+| `rig-fs search --root DIR [--glob GLOB] [--regex] QUERY [PATH]` | matching lines with path and line number |
+
+The Python service wraps these commands as `list_directory`, `read_file` and
+`search_workspace`, so the model sees normal LangGraph tools and the UI shows
+the existing tool chips. Paths are always relative to the root; absolute paths,
+`..` escapes and symlinks leaving the root are rejected. `.env`, private keys
+and certificate files are refused, while `.env.example` stays readable.
+
+Build the tools with `make tools` (Go 1.25+). They are local-only: the Docker
+agent has no access to a project folder from the host, so it runs without
+workspace tools.
+
 The API with auth is already running. There are no guest accounts: on startup the
 desktop checks the session and, if there is none, immediately shows the sign-in
 screen. Sign-in and sign-up use email/password, and there is a button for demo
@@ -338,5 +369,5 @@ Endpoints (`requireAdmin`): `GET /api/admin/overview`, `/users`,
 - Extend the backoffice: projects, agent runs, token spend, `ADMIN_EMAILS`
   management through the database instead of an environment variable.
 - Approvals policy: tool risk, allow/deny, run log.
-- Tools: read-only cloud, Terraform plan, Kubernetes.
+- More tools: read-only cloud, Terraform plan, Kubernetes.
 - Packaging: `electron-builder`, icon, signing, sidecar auto-start.

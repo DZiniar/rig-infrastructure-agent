@@ -4,7 +4,7 @@ Desktop harness for infrastructure: the user opens a project (environment, provi
 
 ## State
 
-Working skeleton with a live agent. Electron window, projects and creation, streaming chat (`status` / `tool` / `text` / `done` / `error`), cancellation, usage, typed IPC through preload, project-first sidebar. Creating a project starts with the native folder picker, then opens onboarding: Rig scans the folder for `agent.md`, `README.md`, `.env.example` and `.gitignore`, shows what is ready, creates missing files on request, and records the user's run/access instructions for the agent. Desktop talks to `apps/agent` over HTTP/NDJSON and shows the model with `LIVE`; without a key or with the service off it falls back to the mock before the first event. Projects, threads, messages and runs live in the API's SQLite; desktop signs in with a real Better Auth session. Also present: `apps/api`, user portal `apps/web` (sign-in, sign-up, welcome, projects, mock pricing — no billing), backoffice `apps/backoffice` (users, sessions, audit, CSV). Four services in `docker-compose.yml`. No guest accounts. Page mocks: Overview, Diagrams, Recent actions, Observability (static infrastructure data); Settings has the working theme switch, runtime details and the account card. New workspaces are seeded with `checkout-lab`, a mock six-service target project kept in `examples/checkout-lab`. Real tools and approvals are next.
+Working skeleton with a live agent. Electron window, projects and creation, streaming chat (`status` / `tool` / `text` / `done` / `error`), cancellation, usage, typed IPC through preload, project-first sidebar. Creating a project starts with the native folder picker, then opens onboarding: Rig scans the folder for `agent.md`, `README.md`, `.env.example` and `.gitignore`, shows what is ready, creates missing files on request, and records the user's run/access instructions for the agent. Desktop talks to `apps/agent` over HTTP/NDJSON and shows the model with `LIVE`; without a key or with the service off it falls back to the mock before the first event. Projects, threads, messages and runs live in the API's SQLite; desktop signs in with a real Better Auth session. Also present: `apps/api`, user portal `apps/web` (sign-in, sign-up, welcome, projects, mock pricing — no billing), backoffice `apps/backoffice` (users, sessions, audit, CSV). Four services in `docker-compose.yml`. No guest accounts. Page mocks: Overview, Diagrams, Recent actions, Observability (static infrastructure data); Settings has the working theme switch, runtime details and the account card. New workspaces are seeded with `checkout-lab`, a mock six-service target project kept in `examples/checkout-lab`. The live agent now has read-only workspace tools backed by a Go binary; approvals and write tools are next.
 
 ## Stack
 
@@ -17,6 +17,7 @@ Working skeleton with a live agent. Electron window, projects and creation, stre
 | API | Hono + Better Auth + `better-sqlite3` |
 | Web / Backoffice | React 19 + Vite (portal / admin, served at `/admin` in prod) |
 | Agent | Python FastAPI + LangGraph, HTTP/NDJSON; mock fallback |
+| Tools | Go binaries in `bin/` (standard library only), called by the agent |
 
 ## Structure
 
@@ -28,12 +29,15 @@ apps/api/            Hono: auth, projects, threads, runs, admin, /admin static
 apps/web/            user portal (Vite, nginx in Docker)
 apps/backoffice/     web admin (Vite, base /admin, nginx in Docker)
 apps/agent/          FastAPI + LangGraph: /run (NDJSON), /health
+  rig_agent/tools.py   read-only wrappers around bin/rig-fs
 apps/desktop/
   src/main/          window, IPC, projects store, agent-client, api-client, project-setup
   src/preload/       contextBridge → typed window.rig
   src/renderer/src/  App, components/ (chat, pages, ui, NewProjectDialog, OnboardingDialog), lib/
 packages/shared/src/ types.ts, onboarding.ts, projects.ts, mock-agent.ts
 examples/checkout-lab/  mock target: gateway, catalog, orders, payments, notifications, logger
+tools/               Go module for the tools; fs/main.go is rig-fs
+bin/                 built tools, git-ignored (make tools)
 shell.nix            Electron libs for NixOS
 docker-compose.yml   web / admin / api / agent
 ```
@@ -50,6 +54,7 @@ docker-compose.yml   web / admin / api / agent
 - **One run at a time.** Other composers are blocked with an explanation; cancellation via `AbortController` in main. Parallel runs come with a real runtime.
 - **API is a separate process (8787), not part of main**, so it can run and be tested without a window. Repeat demo1's stack: Better Auth email/password, demo account, JWT, SQLite.
 - **Python sidecar returns `ChatEvent`, not its own format.** `/run` NDJSON, `/health` checks the model. `x-agent-token` when `AGENT_SERVICE_TOKEN` is set, otherwise loopback only; without `OPENCODE_API_KEY` `/run` returns 503 and the UI stays on the mock.
+- **Tools are executables, not Python code.** Each tool is a Go binary in `bin/` with a small JSON CLI contract; `make tools` builds `rig-fs`. The Python service only binds the binary to the project folder and wraps it as a LangGraph tool, so a new tool needs no change to the event protocol or the renderer. `rig-fs` supports `list`, `read` and `search`, accepts only paths inside the root (symlink escapes rejected) and refuses `.env` and private keys. No folder or no binary means no tools, not a broken run.
 - **One `.env` per project.** Both services read `demo2/.env`; `apps/agent/.env` overrides. The model key never reaches the renderer.
 - **Web and admin are separate apps and containers.** `web` 8080, `admin` 8081, `api` 8787, `agent` 8788; each UI container is nginx with a `/api` proxy, so cookies are same-origin. SQLite in the `rig-data` volume.
 - **Backoffice** is a standalone Vite build with Rig's dark theme; in dev proxied on 5174, in prod served by the API at `/admin`. Access closed by `requireAdmin` (`ADMIN_EMAILS`); reads Better Auth tables, privileged actions go to `admin_audit` (CSV export is the first event).
@@ -70,10 +75,11 @@ Composer → window.rig.sendChat({ runId, projectId, message, history })
 
 ## Setup
 
-1. `pnpm install`; install Node 20+ and `uv`.
-2. `cp .env.example .env` in `demo2/`, set `BETTER_AUTH_SECRET` and `OPENCODE_API_KEY`.
-3. `pnpm dev:all` starts API, agent, backoffice, portal and desktop (`SKIP="desktop"` to skip the app); `pnpm dev` starts only the desktop.
-4. `pnpm build` and typecheck/lint before committing.
+1. `pnpm install`; install Node 20+, `uv` and Go 1.25+.
+2. `make tools` builds `bin/rig-fs`; without it the agent runs without workspace tools.
+3. `cp .env.example .env` in `demo2/`, set `BETTER_AUTH_SECRET` and `OPENCODE_API_KEY`.
+4. `pnpm dev:all` starts API, agent, backoffice, portal and desktop (`SKIP="desktop"` to skip the app); `pnpm dev` starts only the desktop.
+5. `pnpm build` and typecheck/lint before committing.
 
 ## Repository rules
 
@@ -90,5 +96,5 @@ Composer → window.rig.sendChat({ runId, projectId, message, history })
 3. Multiple threads per project (DB and API ready).
 4. Backoffice: projects, agent runs, token spend, admin management.
 5. Approvals: tool risk (`read` / `write` / `destructive`), dialog, run log.
-6. Tools: AWS read-only, `terraform plan`, `kubectl get`.
+6. More tools: AWS read-only, `terraform plan`, `kubectl get`.
 7. Packaging: electron-builder, icon, signing, sidecar.
