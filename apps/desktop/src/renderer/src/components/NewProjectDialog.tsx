@@ -102,16 +102,15 @@ export function NewProjectDialog({
         onOpenChange(next)
       }}
     >
-      <DialogContent>
+      <DialogContent className="gap-4 p-5">
         <DialogHeader>
           <DialogTitle>New project</DialogTitle>
           <DialogDescription>
-            A project groups infrastructure context, chats and run history for
-            one environment.
+            One environment, one folder, one chat history.
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={submit} className="space-y-4">
+        <form onSubmit={submit} className="space-y-3">
           <div className="space-y-1.5">
             <label
               htmlFor="project-name"
@@ -137,7 +136,7 @@ export function NewProjectDialog({
               type="button"
               onClick={() => void chooseFolder()}
               disabled={picking}
-              className="flex w-full items-center gap-2.5 rounded-md border border-input bg-background/60 px-3 py-2 text-left transition-colors hover:bg-accent/60 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25 focus-visible:outline-none disabled:opacity-60"
+              className="flex w-full items-center gap-2.5 rounded-md border border-input bg-background/60 px-3 py-1.5 text-left transition-colors hover:bg-accent/60 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25 focus-visible:outline-none disabled:opacity-60"
             >
               <FolderOpen className="size-4 shrink-0 text-muted-foreground" />
               <span className="min-w-0 flex-1">
@@ -170,7 +169,7 @@ export function NewProjectDialog({
               placeholder="What lives here, and who owns it?"
               rows={2}
               maxLength={240}
-              className="rounded-md border border-input bg-background/60 px-3 py-2 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25"
+              className="min-h-0 rounded-md border border-input bg-background/60 px-3 py-1.5 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25"
             />
           </div>
 
@@ -186,7 +185,7 @@ export function NewProjectDialog({
                     key={option.value}
                     type="button"
                     onClick={() => setEnvironment(option.value)}
-                    className={`rounded-md border px-2.5 py-2 text-left transition-colors ${
+                    className={`rounded-md border px-2.5 py-1.5 text-left transition-colors ${
                       active
                         ? 'border-ring/50 bg-ring/10'
                         : 'border-border/70 bg-background/40 hover:bg-accent/60'

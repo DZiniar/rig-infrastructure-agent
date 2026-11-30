@@ -13,11 +13,12 @@ and the event stream are shared by the mock and the live runtime.
 
 - Electron window with an isolated renderer (context isolation, sandbox, preload).
 - Project sidebar: health, environment, provider, region, last activity.
-- Project creation through a dialog: pick the local folder, then onboard it.
-  Rig scans for `agent.md`, `README.md`, `.env.example` and `.gitignore`, shows
-  what is ready, creates missing files on request, and records how to run and
-  reach the app. Projects, threads, messages and runs are stored in the API's
-  SQLite and survive an app restart.
+- Project creation through a dialog: pick the local folder, then onboard it in
+  two steps. Rig scans for `agent.md`, `README.md`, `.env.example` and
+  `.gitignore`, shows what is ready and creates missing files on request. The
+  second step records how to run and reach the app and is required: the
+  onboarding dialog cannot be skipped. Projects, threads, messages and runs are
+  stored in the API's SQLite and survive an app restart.
 - Streaming chat: `status → tool → text → usage`, cancellation mid-reply.
 - Thread history: selecting a project loads saved messages and usage; every run
   and its events are written to the database.

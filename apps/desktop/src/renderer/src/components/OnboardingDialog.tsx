@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronRight,
   FileCheck2,
   FilePlus2,
   FolderOpen,
@@ -28,10 +29,13 @@ type OnboardingDialogProps = {
   onProjectUpdated: (project: Project) => void
 }
 
+type OnboardingStep = 'files' | 'access'
+
 /**
- * First-run checklist for a project folder. Rig shows what the agent already
- * has, offers to create missing context files, then records how a human starts
- * and reaches the app.
+ * Two-step first-run setup for a project folder. Step one scans for context
+ * files and can create the missing ones; step two is a required description of
+ * how to run and reach the app. The dialog cannot be dismissed until step two
+ * is saved.
  */
 export function OnboardingDialog({
   project,
@@ -39,6 +43,7 @@ export function OnboardingDialog({
   onOpenChange,
   onProjectUpdated,
 }: OnboardingDialogProps) {
+  const [step, setStep] = useState<OnboardingStep>('files')
   const [status, setStatus] = useState<OnboardingStatus | null>(null)
   const [notes, setNotes] = useState('')
   const [loading, setLoading] = useState(false)
@@ -51,6 +56,7 @@ export function OnboardingDialog({
 
   useEffect(() => {
     if (!open || !projectId) return
+    setStep('files')
     setNotes(project?.accessNotes ?? '')
     setError(null)
     setStatus(null)
@@ -71,6 +77,7 @@ export function OnboardingDialog({
   if (!project) return null
 
   const directory = status?.directory ?? project.directory
+  const directoryReady = Boolean(directory && status?.directoryExists)
   const missing = status?.files.filter((file) => !file.exists) ?? []
 
   const attachFolder = async () => {
@@ -127,6 +134,10 @@ export function OnboardingDialog({
   }
 
   const finish = async () => {
+    if (!notes.trim()) {
+      setError('Describe how to run and reach the app first.')
+      return
+    }
     setSaving(true)
     setError(null)
     try {
@@ -146,8 +157,14 @@ export function OnboardingDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-xl">
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        // Setup is mandatory: Escape and overlay clicks do not close it.
+        if (next) onOpenChange(true)
+      }}
+    >
+      <DialogContent hideClose className="max-w-xl gap-4 p-5">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <span className="grid size-7 place-items-center rounded-md border border-ring/40 bg-ring/10 text-ring">
@@ -156,190 +173,242 @@ export function OnboardingDialog({
             Set up {project.name}
           </DialogTitle>
           <DialogDescription>
-            Rig gives the agent a stable picture of this folder: its guide,
-            readme, env template and git ignore. Then it records how you start
-            and reach the app.
+            {step === 'files'
+              ? 'Check the context files the agent reads, then describe how to reach the app.'
+              : 'Tell Rig how the app starts and how you get in. This step is required.'}
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-5">
-          <section className="space-y-2">
-            <div className="flex items-center justify-between gap-3">
-              <h3 className="text-[12px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
-                Project folder
-              </h3>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => void attachFolder()}
-                disabled={picking}
-                className="h-7 px-2 text-[11px] text-muted-foreground hover:text-foreground"
-              >
-                {picking ? (
-                  <Loader2 className="size-3.5 animate-spin" />
-                ) : (
-                  <FolderOpen className="size-3.5" />
-                )}
-                {directory ? 'Change' : 'Choose folder'}
-              </Button>
-            </div>
-            <div
-              className={cn(
-                'flex items-start gap-2.5 rounded-md border px-3 py-2.5',
-                directory && status?.directoryExists
-                  ? 'border-ring/35 bg-ring/5'
-                  : 'border-warn/35 bg-warn/5',
-              )}
-            >
-              {directory && status?.directoryExists ? (
-                <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-ring" />
-              ) : (
-                <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warn" />
-              )}
-              <div className="min-w-0">
-                <p className="truncate font-mono text-[11px]">
-                  {directory ?? 'No folder attached yet'}
-                </p>
-                <p className="mt-0.5 text-[11px] leading-4 text-muted-foreground">
-                  {directory && status?.directoryExists
-                    ? 'Folder is available. Rig can read and create context files here.'
-                    : 'Pick an existing folder so Rig can scan and create files.'}
-                </p>
-              </div>
-            </div>
-          </section>
+        <div className="flex items-center gap-2 text-[11px] font-medium">
+          <span
+            className={step === 'files' ? 'text-ring' : 'text-muted-foreground'}
+          >
+            1 · Context files
+          </span>
+          <ChevronRight className="size-3 text-muted-foreground/50" />
+          <span
+            className={step === 'access' ? 'text-ring' : 'text-muted-foreground'}
+          >
+            2 · Access instructions
+          </span>
+        </div>
 
-          <section className="space-y-2">
-            <div className="flex items-center justify-between gap-3">
-              <h3 className="text-[12px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
-                Agent context
-              </h3>
-              {missing.length > 0 ? (
+        {step === 'files' ? (
+          <div className="space-y-4">
+            <section className="space-y-2">
+              <div className="flex items-center justify-between gap-3">
+                <h3 className="text-[12px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
+                  Project folder
+                </h3>
                 <Button
                   type="button"
-                  variant="outline"
+                  variant="ghost"
                   size="sm"
-                  onClick={() => void createMissing()}
-                  disabled={busyFile !== null || !status?.directoryExists}
-                  className="h-7 px-2 text-[11px]"
+                  onClick={() => void attachFolder()}
+                  disabled={picking}
+                  className="h-7 px-2 text-[11px] text-muted-foreground hover:text-foreground"
                 >
-                  {busyFile === '*' ? (
+                  {picking ? (
                     <Loader2 className="size-3.5 animate-spin" />
                   ) : (
-                    <FilePlus2 className="size-3.5" />
+                    <FolderOpen className="size-3.5" />
                   )}
-                  Create all missing
+                  {directory ? 'Change' : 'Choose folder'}
                 </Button>
-              ) : null}
-            </div>
-
-            {loading ? (
-              <p className="flex items-center gap-2 rounded-md border border-border/60 px-3 py-3 text-[12px] text-muted-foreground">
-                <Loader2 className="size-3.5 animate-spin" />
-                Scanning the folder…
-              </p>
-            ) : (
-              <div className="divide-y divide-border/60 overflow-hidden rounded-md border border-border/60">
-                {status?.files.map((file) => (
-                  <div
-                    key={file.name}
-                    className="flex items-center gap-3 px-3 py-2.5"
-                  >
-                    {file.exists ? (
-                      <FileCheck2 className="size-4 shrink-0 text-ring" />
-                    ) : (
-                      <FilePlus2 className="size-4 shrink-0 text-muted-foreground" />
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <p className="font-mono text-[12px]">{file.name}</p>
-                      <p className="mt-0.5 text-[11px] leading-4 text-muted-foreground">
-                        {file.description}
-                      </p>
-                    </div>
-                    {file.exists ? (
-                      <span className="shrink-0 rounded-sm border border-ring/30 px-1.5 py-0.5 text-[10px] font-medium tracking-wide text-ring uppercase">
-                        Ready
-                      </span>
-                    ) : (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => void createFile(file.name)}
-                        disabled={busyFile !== null || !status?.directoryExists}
-                        className="h-7 shrink-0 px-2 text-[11px]"
-                      >
-                        {busyFile === file.name ? (
-                          <Loader2 className="size-3.5 animate-spin" />
-                        ) : (
-                          <FilePlus2 className="size-3.5" />
-                        )}
-                        Create
-                      </Button>
-                    )}
-                  </div>
-                ))}
               </div>
-            )}
-            {status && missing.length === 0 ? (
-              <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                <CheckCircle2 className="size-3.5 text-ring" />
-                All context files are present.
+              <div
+                className={cn(
+                  'flex items-start gap-2.5 rounded-md border px-3 py-2',
+                  directoryReady
+                    ? 'border-ring/35 bg-ring/5'
+                    : 'border-warn/35 bg-warn/5',
+                )}
+              >
+                {directoryReady ? (
+                  <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-ring" />
+                ) : (
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warn" />
+                )}
+                <div className="min-w-0">
+                  <p className="truncate font-mono text-[11px]">
+                    {directory ?? 'No folder attached yet'}
+                  </p>
+                  <p className="mt-0.5 text-[11px] leading-4 text-muted-foreground">
+                    {directoryReady
+                      ? 'Folder is available. Rig can read and create context files here.'
+                      : 'Pick an existing folder so Rig can scan and create files.'}
+                  </p>
+                </div>
+              </div>
+            </section>
+
+            <section className="space-y-2">
+              <div className="flex items-center justify-between gap-3">
+                <h3 className="text-[12px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
+                  Agent context
+                </h3>
+                {missing.length > 0 ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void createMissing()}
+                    disabled={busyFile !== null || !directoryReady}
+                    className="h-7 px-2 text-[11px]"
+                  >
+                    {busyFile === '*' ? (
+                      <Loader2 className="size-3.5 animate-spin" />
+                    ) : (
+                      <FilePlus2 className="size-3.5" />
+                    )}
+                    Create all missing
+                  </Button>
+                ) : null}
+              </div>
+
+              {loading ? (
+                <p className="flex items-center gap-2 rounded-md border border-border/60 px-3 py-3 text-[12px] text-muted-foreground">
+                  <Loader2 className="size-3.5 animate-spin" />
+                  Scanning the folder…
+                </p>
+              ) : (
+                <div className="divide-y divide-border/60 overflow-hidden rounded-md border border-border/60">
+                  {status?.files.map((file) => (
+                    <div
+                      key={file.name}
+                      className="flex items-center gap-3 px-3 py-2"
+                    >
+                      {file.exists ? (
+                        <FileCheck2 className="size-4 shrink-0 text-ring" />
+                      ) : (
+                        <FilePlus2 className="size-4 shrink-0 text-muted-foreground" />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <p className="font-mono text-[12px]">{file.name}</p>
+                        <p className="mt-0.5 text-[11px] leading-4 text-muted-foreground">
+                          {file.description}
+                        </p>
+                      </div>
+                      {file.exists ? (
+                        <span className="shrink-0 rounded-sm border border-ring/30 px-1.5 py-0.5 text-[10px] font-medium tracking-wide text-ring uppercase">
+                          Ready
+                        </span>
+                      ) : (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => void createFile(file.name)}
+                          disabled={busyFile !== null || !directoryReady}
+                          className="h-7 shrink-0 px-2 text-[11px]"
+                        >
+                          {busyFile === file.name ? (
+                            <Loader2 className="size-3.5 animate-spin" />
+                          ) : (
+                            <FilePlus2 className="size-3.5" />
+                          )}
+                          Create
+                        </Button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+              {status && missing.length === 0 ? (
+                <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                  <CheckCircle2 className="size-3.5 text-ring" />
+                  All context files are present.
+                </p>
+              ) : null}
+            </section>
+
+            {error ? (
+              <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-[12px] text-danger-text">
+                {error}
               </p>
             ) : null}
-          </section>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <div className="flex items-center gap-2 rounded-md border border-ring/35 bg-ring/5 px-3 py-2 text-[11px] text-muted-foreground">
+              <CheckCircle2 className="size-3.5 shrink-0 text-ring" />
+              <span className="min-w-0 truncate font-mono">{directory}</span>
+            </div>
 
-          <section className="space-y-2">
-            <label
-              htmlFor="project-access-notes"
-              className="block text-[12px] font-semibold tracking-[0.08em] text-muted-foreground uppercase"
-            >
-              How to run and reach the app
-            </label>
-            <Textarea
-              id="project-access-notes"
-              value={notes}
-              onChange={(event) => setNotes(event.target.value)}
-              rows={4}
-              maxLength={4000}
-              placeholder={
-                'ssh deploy@203.0.113.10\nmake up\nthen open http://203.0.113.10:8080\n\nAdd accounts, VPN or other access notes the agent should know.'
-              }
-              className="rounded-md border border-input bg-background/60 px-3 py-2 font-mono text-[12px] leading-5 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25"
-            />
-            <p className="text-[11px] leading-4 text-muted-foreground">
-              The agent sees this as project context. Write the exact commands,
-              URLs and credentials flow a teammate would use.
-            </p>
-          </section>
+            <div className="space-y-2">
+              <label
+                htmlFor="project-access-notes"
+                className="flex items-center justify-between gap-3"
+              >
+                <span className="text-[12px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
+                  How to run and reach the app
+                </span>
+                <span className="text-[10px] font-medium tracking-wide text-warn uppercase">
+                  Required
+                </span>
+              </label>
+              <Textarea
+                id="project-access-notes"
+                value={notes}
+                onChange={(event) => setNotes(event.target.value)}
+                rows={7}
+                maxLength={4000}
+                autoFocus
+                placeholder={
+                  'ssh deploy@203.0.113.10\nmake up\nthen open http://203.0.113.10:8080\n\nAdd accounts, VPN or other access notes the agent should know.'
+                }
+                className="rounded-md border border-input bg-background/60 px-3 py-2 font-mono text-[12px] leading-5 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25"
+              />
+              <p className="text-[11px] leading-4 text-muted-foreground">
+                The agent sees this as project context. Write the exact commands,
+                URLs and the way a teammate signs in.
+              </p>
+            </div>
 
-          {error ? (
-            <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-[12px] text-danger-text">
-              {error}
-            </p>
-          ) : null}
-        </div>
+            {error ? (
+              <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-[12px] text-danger-text">
+                {error}
+              </p>
+            ) : null}
+          </div>
+        )}
 
         <DialogFooter className="items-center sm:justify-between">
           <p className="text-[11px] text-muted-foreground">
-            You can reopen this from the project menu.
+            Step {step === 'files' ? '1' : '2'} of 2
           </p>
           <div className="flex gap-2">
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() => onOpenChange(false)}
-            >
-              Skip for now
-            </Button>
-            <Button
-              type="button"
-              onClick={() => void finish()}
-              disabled={saving || !directory || !status?.directoryExists}
-            >
-              {saving ? 'Saving…' : 'Save & finish'}
-            </Button>
+            {step === 'access' ? (
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setStep('files')}
+                disabled={saving}
+              >
+                Back
+              </Button>
+            ) : null}
+            {step === 'files' ? (
+              <Button
+                type="button"
+                onClick={() => {
+                  setError(null)
+                  setStep('access')
+                }}
+                disabled={loading || !directoryReady}
+              >
+                Continue
+                <ChevronRight className="size-4" />
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                onClick={() => void finish()}
+                disabled={saving || !notes.trim() || !directoryReady}
+              >
+                {saving ? 'Saving…' : 'Save & finish'}
+              </Button>
+            )}
           </div>
         </DialogFooter>
       </DialogContent>
