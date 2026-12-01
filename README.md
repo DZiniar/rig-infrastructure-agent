@@ -27,7 +27,12 @@ and the event stream are shared by the mock and the live runtime.
   service is unavailable.
 - Read-only workspace tools: `list_directory`, `read_file` and
   `search_workspace` call the Go binary `bin/rig-fs` bound to the project
-  folder. They reject paths outside the root and secret files such as `.env`.
+  folder. They reject paths outside the root and secret files such as `.env`
+  unless the project permissions allow external reads.
+- Project permissions: the Permissions page edits
+  `.rig/permissions.json` in the project folder. The read tool follows it:
+  project reads and external reads (absolute paths outside the folder) are
+  separate switches, applied on the next agent run.
 - Markdown replies with tables and code, tool chips, token counter.
 - A single event contract in `@rig/shared`, suitable for the Python sidecar.
 - API (`apps/api`): Hono + Better Auth + SQLite, email/password, demo account,
@@ -262,15 +267,39 @@ The first real tools are read-only and live in `bin/`, one Go binary per tool.
 
 | Command | What it does |
 | --- | --- |
-| `rig-fs list --root DIR [--depth N] [PATH]` | entries with type, size and mtime; skips `.git`, `node_modules`, `.venv` and build output |
-| `rig-fs read --root DIR [--offset N] [--limit N] PATH` | UTF-8 text in line ranges |
+| `rig-fs list --root DIR [--depth N] [--max N] [PATH]` | entries with type, size and mtime; skips `.git`, `node_modules`, `.venv` and build output |
+| `rig-fs read --root DIR [--offset N] [--limit N] [--allow-workspace=BOOL] [--allow-external] PATH` | UTF-8 text in line ranges; external mode accepts absolute paths outside the root |
 | `rig-fs search --root DIR [--glob GLOB] [--regex] QUERY [PATH]` | matching lines with path and line number |
 
 The Python service wraps these commands as `list_directory`, `read_file` and
 `search_workspace`, so the model sees normal LangGraph tools and the UI shows
-the existing tool chips. Paths are always relative to the root; absolute paths,
-`..` escapes and symlinks leaving the root are rejected. `.env`, private keys
-and certificate files are refused, while `.env.example` stays readable.
+the existing tool chips. Paths are relative to the root by default; absolute
+paths, `..` escapes and symlinks leaving the root are rejected unless
+`.rig/permissions.json` enables external reads. `list` and `search` always stay
+inside the workspace. `.env`, private keys and certificate files are refused,
+while `.env.example` stays readable.
+
+## Project permissions
+
+Permissions are a file in the project folder, not a database row:
+
+```json
+{
+  "version": 1,
+  "read": {
+    "workspace": true,
+    "external": false
+  }
+}
+```
+
+The desktop Permissions page reads `.rig/permissions.json`, creates it on
+request and saves the switches back. Main reads the file before every agent run
+and passes it to the Python service, so a change applies to the next message
+without a restart. A missing file means the defaults above; a malformed file
+also falls back to them, so a bad edit never grants external access. With
+`read.workspace` off, listing and search disappear and `read_file` only accepts
+absolute paths outside the project.
 
 Build the tools with `make tools` (Go 1.25+). They are local-only: the Docker
 agent has no access to a project folder from the host, so it runs without

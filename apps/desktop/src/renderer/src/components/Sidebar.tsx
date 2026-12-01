@@ -13,6 +13,7 @@ import {
   MessageSquare,
   Plus,
   Settings,
+  ShieldCheck,
 } from 'lucide-react'
 import type { Account, AppInfo, Project } from '@rig/shared'
 import { Button } from '@/components/ui/button'
@@ -56,6 +57,7 @@ const navItems: Array<{
   { id: 'diagrams', label: 'Diagrams', icon: ChartColumn },
   { id: 'observability', label: 'Observability', icon: Activity },
   { id: 'actions', label: 'Recent actions', icon: History },
+  { id: 'permissions', label: 'Permissions', icon: ShieldCheck },
 ]
 
 type SidebarProps = {

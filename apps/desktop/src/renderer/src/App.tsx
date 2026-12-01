@@ -16,6 +16,7 @@ import { OnboardingDialog } from '@/components/OnboardingDialog'
 import { DiagramsPage } from '@/components/pages/DiagramsPage'
 import { ObservabilityPage } from '@/components/pages/ObservabilityPage'
 import { OverviewPage } from '@/components/pages/OverviewPage'
+import { PermissionsPage } from '@/components/pages/PermissionsPage'
 import { RecentActionsPage } from '@/components/pages/RecentActionsPage'
 import { SettingsPage } from '@/components/pages/SettingsPage'
 import { Sidebar } from '@/components/Sidebar'
@@ -425,6 +426,15 @@ export default function App() {
           <ObservabilityPage
             project={activeProject}
             onCreateProject={() => setDialogOpen(true)}
+          />
+        ) : null}
+        {page === 'permissions' ? (
+          <PermissionsPage
+            project={activeProject}
+            onCreateProject={() => setDialogOpen(true)}
+            onOpenSetup={() => {
+              if (activeId) setOnboardingId(activeId)
+            }}
           />
         ) : null}
         {page === 'settings' ? (

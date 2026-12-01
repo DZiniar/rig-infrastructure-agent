@@ -1,6 +1,11 @@
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import type { ChatEvent, ChatRequest, Project } from '@rig/shared'
+import type {
+  ChatEvent,
+  ChatRequest,
+  Project,
+  ProjectPermissions,
+} from '@rig/shared'
 
 /**
  * Client for the Python agent service (`apps/agent`).
@@ -139,6 +144,7 @@ function parseEvent(line: string): ChatEvent | null {
 export async function* streamAgentRun(
   request: ChatRequest,
   project: Project,
+  permissions: ProjectPermissions,
   signal: AbortSignal,
 ): AsyncGenerator<ChatEvent> {
   const agent = config()
@@ -169,6 +175,7 @@ export async function* streamAgentRun(
           region: project.region,
           directory: project.directory,
           accessNotes: project.accessNotes,
+          permissions,
         },
       }),
       signal: controller.signal,

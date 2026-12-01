@@ -23,6 +23,7 @@ export type WorkspacePage =
   | 'diagrams'
   | 'actions'
   | 'observability'
+  | 'permissions'
   | 'settings'
 
 export const STATUS_LABEL: Record<ChatStatus, string> = {

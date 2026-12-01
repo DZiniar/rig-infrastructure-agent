@@ -22,6 +22,8 @@ import {
   type OnboardingStatus,
   type PickedDirectory,
   type Project,
+  type ProjectPermissions,
+  type ProjectPermissionsState,
   type SignInInput,
   type SignUpInput,
   type ThreadDetail,
@@ -47,6 +49,11 @@ import {
   inspectProject,
   isUsableDirectory,
 } from './project-setup'
+import {
+  inspectProjectPermissions,
+  permissionsForRun,
+  saveProjectPermissions,
+} from './permissions'
 
 const runs = new Map<string, AbortController>()
 
@@ -473,6 +480,31 @@ function registerIpc(): void {
   )
 
   ipcMain.handle(
+    'permissions:get',
+    async (
+      _event,
+      projectId: string,
+    ): Promise<ProjectPermissionsState> => {
+      const project = await ensureProject(projectId)
+      if (!project) throw new Error('Project not found.')
+      return inspectProjectPermissions(project)
+    },
+  )
+
+  ipcMain.handle(
+    'permissions:save',
+    async (
+      _event,
+      projectId: string,
+      input: ProjectPermissions,
+    ): Promise<ProjectPermissionsState> => {
+      const project = await ensureProject(projectId)
+      if (!project) throw new Error('Project not found.')
+      return saveProjectPermissions(project, input)
+    },
+  )
+
+  ipcMain.handle(
     'threads:get',
     (_event, projectId: string): Promise<ThreadDetail> =>
       loadThread(projectId),
@@ -546,6 +578,10 @@ async function streamReply(
   let status: 'done' | 'error' | 'cancelled' = 'done'
   let errorMessage: string | null = null
 
+  // The permissions file is read on every run, so a toggle takes effect on
+  // the next message without restarting the agent service.
+  const permissions = await permissionsForRun(project)
+
   try {
     // Prefer the live LangGraph service. It may be down or missing a key;
     // in that case fall back to the mock before anything reached the UI.
@@ -554,6 +590,7 @@ async function streamReply(
       for await (const event of streamAgentRun(
         request,
         project,
+        permissions,
         controller.signal,
       )) {
         if (controller.signal.aborted) break

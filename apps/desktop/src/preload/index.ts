@@ -9,6 +9,8 @@ import type {
   OnboardingStatus,
   PickedDirectory,
   Project,
+  ProjectPermissions,
+  ProjectPermissionsState,
   RigApi,
   SignInInput,
   SignUpInput,
@@ -43,6 +45,15 @@ const api: RigApi = {
     input: UpdateProjectInput,
   ): Promise<Project> =>
     ipcRenderer.invoke('projects:update', projectId, input),
+  getProjectPermissions: (
+    projectId: string,
+  ): Promise<ProjectPermissionsState> =>
+    ipcRenderer.invoke('permissions:get', projectId),
+  saveProjectPermissions: (
+    projectId: string,
+    input: ProjectPermissions,
+  ): Promise<ProjectPermissionsState> =>
+    ipcRenderer.invoke('permissions:save', projectId, input),
   getThread: (projectId: string): Promise<ThreadDetail> =>
     ipcRenderer.invoke('threads:get', projectId),
   sendChat: (request: ChatRequest): Promise<void> =>

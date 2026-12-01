@@ -1,4 +1,5 @@
 export * from './types'
 export * from './projects'
 export * from './onboarding'
+export * from './permissions'
 export * from './mock-agent'

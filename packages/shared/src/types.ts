@@ -1,5 +1,10 @@
 /** Types shared by the Electron main process, the preload bridge and the UI. */
 
+import type {
+  ProjectPermissions,
+  ProjectPermissionsState,
+} from './permissions'
+
 export type Environment = 'production' | 'staging' | 'development'
 
 export type ProjectHealth = 'healthy' | 'degraded' | 'offline'
@@ -202,6 +207,13 @@ export type RigApi = {
     projectId: string,
     input: UpdateProjectInput,
   ) => Promise<Project>
+  getProjectPermissions: (
+    projectId: string,
+  ) => Promise<ProjectPermissionsState>
+  saveProjectPermissions: (
+    projectId: string,
+    input: ProjectPermissions,
+  ) => Promise<ProjectPermissionsState>
   getThread: (projectId: string) => Promise<ThreadDetail>
   sendChat: (request: ChatRequest) => Promise<void>
   cancelChat: (runId: string) => Promise<void>
