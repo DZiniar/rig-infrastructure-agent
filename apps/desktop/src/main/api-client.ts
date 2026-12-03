@@ -18,7 +18,7 @@ import type {
 } from '@rig/shared'
 
 /**
- * Client for the Rig API (`apps/api`).
+ * Client for the Rig API (server side, running on the box).
  *
  * There are no guest accounts: every API call belongs to a real session. The
  * long-lived session cookie is the refresh credential and is encrypted with

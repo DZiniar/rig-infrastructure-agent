@@ -1,4 +1,4 @@
-/** Wire types for the admin API in `apps/api`. */
+/** Wire types for the admin API. */
 
 export type Me = {
   user: { id: string; name: string; email: string; image?: string | null }

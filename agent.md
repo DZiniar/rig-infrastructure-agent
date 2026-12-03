@@ -1,67 +1,65 @@
-# demo2 — Rig
+# Rig frontends — project notes
 
-Desktop harness for infrastructure: the user opens a project (environment, provider, region) and talks to an agent that sees the project context, calls tools and asks for confirmation before changes. Reference point is t3code, but the focus is infrastructure, not code editing. Electron app; the earlier Go/TUI `rig` is gone, the name and idea stay.
+Client half of Rig: the Electron desktop harness plus the user portal and the
+admin backoffice, one pnpm monorepo. The API, the agent service and the data
+layer live outside this repository and run on the same host (the box); the
+clients only talk to them over HTTP. Architecture and ports are in
+[README.md](./README.md).
 
 ## State
 
-Working skeleton with a live agent. Electron window, projects and creation, streaming chat (`status` / `tool` / `text` / `done` / `error`), cancellation, usage, typed IPC through preload, project-first sidebar. Creating a project starts with the native folder picker, then opens mandatory two-step onboarding: Rig scans the folder for `agent.md`, `README.md`, `.env.example` and `.gitignore`, shows what is ready and creates missing files on request; the second step records the required run/access instructions for the agent. The dialog cannot be skipped. Desktop talks to `apps/agent` over HTTP/NDJSON and shows the model with `LIVE`; without a key or with the service off it falls back to the mock before the first event. Projects, threads, messages and runs live in the API's SQLite; desktop signs in with a real Better Auth session. Also present: `apps/api`, user portal `apps/web` (sign-in, sign-up, welcome, projects, mock pricing — no billing), backoffice `apps/backoffice` (users, sessions, audit, CSV). Four services in `docker-compose.yml`. No guest accounts. Page mocks: Overview, Diagrams, Recent actions, Observability (static infrastructure data); Settings has the working theme switch, runtime details and the account card. New workspaces are seeded with `checkout-lab`, a mock six-service target project kept in `examples/checkout-lab`. The live agent now has read-only workspace tools backed by a Go binary; approvals and write tools are next. Each project carries `.rig/permissions.json`; the Permissions page picks it up or creates it and controls whether `read_file` may leave the project folder.
+Desktop: projects and creation, native folder picker, mandatory two-step
+onboarding (context files, then access notes), streaming chat
+(`status` / `tool` / `text` / `done` / `error`), cancellation, usage, thread
+history, account panel with a real Better Auth session, project permissions
+page. The renderer is sandboxed; everything system-level is in main behind a
+typed preload bridge. Without the API the app keeps projects in memory; without
+the agent it falls back to the mock before the first event.
 
-## Stack
+Web portal: public landing with mock pricing, sign-in and sign-up, welcome,
+projects, account data, admin link for admins.
 
-| Task | Solution |
-| --- | --- |
-| Desktop | Electron + electron-vite |
-| UI | React 19 + TypeScript + Vite, Tailwind CSS 4 |
-| Components | shadcn approach: cva + Radix + lucide, no ready-made library |
-| Monorepo | pnpm workspaces (no Turborepo) |
-| API | Hono + Better Auth + `better-sqlite3` |
-| Web / Backoffice | React 19 + Vite (portal / admin, served at `/admin` in prod) |
-| Agent | Python FastAPI + LangGraph, HTTP/NDJSON; mock fallback |
-| Tools | Go binaries in `bin/` (standard library only), called by the agent |
+Backoffice: users, sessions, sign-up chart, CSV export, audit log. Built into
+`apps/backoffice/dist`; in Docker it is a standalone nginx container.
 
 ## Structure
 
 ```
-apps/api/            Hono: auth, projects, threads, runs, admin, /admin static
-  src/app.ts, auth.ts, db.ts, schema.ts, migrate.ts
-  src/middleware/session.ts, admin-store.ts, project-store.ts
-  src/routes/admin.ts, routes/projects.ts
-apps/web/            user portal (Vite, nginx in Docker)
-apps/backoffice/     web admin (Vite, base /admin, nginx in Docker)
-apps/agent/          FastAPI + LangGraph: /run (NDJSON), /health
-  rig_agent/tools.py   read-only wrappers around bin/rig-fs
+apps/web/          landing + user portal (Vite, Tailwind 4)
+apps/backoffice/   admin console (Vite, base /admin, nginx in Docker)
 apps/desktop/
-  src/main/          window, IPC, projects store, agent-client, api-client, project-setup, permissions
-  src/preload/       contextBridge → typed window.rig
-  src/renderer/src/  App, components/ (chat, pages, ui, NewProjectDialog, OnboardingDialog), lib/
-packages/shared/src/ types.ts, onboarding.ts, projects.ts, mock-agent.ts
-examples/checkout-lab/  mock target: gateway, catalog, orders, payments, notifications, logger
-tools/               Go module for the tools; fs/main.go is rig-fs
-bin/                 built tools, git-ignored (make tools)
-shell.nix            Electron libs for NixOS
-docker-compose.yml   web / admin / api / agent
+  src/main/        window, IPC, projects store, agent-client, api-client,
+                   project-setup, permissions
+  src/preload/     contextBridge → typed window.rig
+  src/renderer/    App, components (chat, pages, ui, dialogs), lib
+packages/shared/   types.ts, onboarding.ts, projects.ts, mock-agent.ts
+scripts/           dev-all.sh, verify-commits.sh
 ```
 
 ## Key decisions
 
-- **Three processes, clear boundaries.** Renderer has no Node and no keys; everything system-level lives in main. Preload exposes only typed `window.rig` (invoke + `chat:event` subscription). `contextIsolation`, `sandbox`, no `nodeIntegration`; CSP allows only self and inline styles.
-- **Event protocol is shared types.** `ChatEvent` in `packages/shared/src/types.ts` (`status`, `tool`, `text`, `done`, `error`) is produced by both the mock and the Python service, so replacing the producer does not touch the renderer. It repeats demo1's stream shape.
-- **Live agent in main, mock as fallback.** `agent-client.ts` reads `demo2/.env`, checks `/health`, streams `/run`, parses NDJSON; on error before the first event main falls back to `mockAgentRun`. Model and mode arrive in `app:info` for the `LIVE` / `MOCK` badge.
-- **Project is the unit of context.** Environment, provider, region, health, description, local folder and access notes; chat, runs and approvals are tied to it. Every row is scoped by `user_id`; the renderer goes through IPC only.
-- **Onboarding runs on the real folder.** The folder is chosen with `dialog.showOpenDialog` in main and stored on the project. `project-setup.ts` scans it for the four context files, creates missing ones from templates with `writeFile(..., { flag: 'wx' })` (never overwriting user edits), and saves the access notes as project data. Onboarding is a two-step dialog: context files, then a required access-instructions step; it has no skip button and ignores Escape/overlay dismissal. A project stays marked `todo` until setup is finished; it can be reopened from the project menu. The live agent receives the access notes in its project context.
-- **Sign-in is required.** No anonymous plugin, no guest accounts; old anonymous sessions are rejected in `sessionMiddleware`. Refresh cookie encrypted via `safeStorage` in `userData/api-session.json`, data requests use a 15-minute JWT from `/api/auth/token`. Sidebar account card opens `AccountDialog`.
-- **A run is written before streaming, events at the finish.** `POST /api/threads/:id/runs` creates messages and a `running` run; `PATCH /api/runs/:id` finalizes status, usage, text and a batch of `run_event`. If the API is down, main keeps projects in memory.
-- **One run at a time.** Other composers are blocked with an explanation; cancellation via `AbortController` in main. Parallel runs come with a real runtime.
-- **API is a separate process (8787), not part of main**, so it can run and be tested without a window. Repeat demo1's stack: Better Auth email/password, demo account, JWT, SQLite.
-- **Python sidecar returns `ChatEvent`, not its own format.** `/run` NDJSON, `/health` checks the model. `x-agent-token` when `AGENT_SERVICE_TOKEN` is set, otherwise loopback only; without `OPENCODE_API_KEY` `/run` returns 503 and the UI stays on the mock.
-- **Tools are executables, not Python code.** Each tool is a Go binary in `bin/` with a small JSON CLI contract; `make tools` builds `rig-fs`. The Python service only binds the binary to the project folder and wraps it as a LangGraph tool, so a new tool needs no change to the event protocol or the renderer. `rig-fs` supports `list`, `read` and `search`, accepts only paths inside the root (symlink escapes rejected) and refuses `.env` and private keys. No folder or no binary means no tools, not a broken run.
-- **Permissions are a project file, not a database row.** `.rig/permissions.json` holds `read.workspace` and `read.external`. Main validates it, creates it from the Permissions page on request and reads it before every run, passing it to the agent service. The read tool gets `--allow-workspace` / `--allow-external`; `list` and `search` stay inside the workspace. External reads follow the OS account, still refuse secrets, and a malformed file falls back to project reads only. Other tools can add keys to the same file without touching the protocol.
-- **One `.env` per project.** Both services read `demo2/.env`; `apps/agent/.env` overrides. The model key never reaches the renderer.
-- **Web and admin are separate apps and containers.** `web` 8080, `admin` 8081, `api` 8787, `agent` 8788; each UI container is nginx with a `/api` proxy, so cookies are same-origin. SQLite in the `rig-data` volume.
-- **Backoffice** is a standalone Vite build with Rig's dark theme; in dev proxied on 5174, in prod served by the API at `/admin`. Access closed by `requireAdmin` (`ADMIN_EMAILS`); reads Better Auth tables, privileged actions go to `admin_audit` (CSV export is the first event).
-- **Styling.** Tailwind 4 tokens as CSS variables in `index.css`, components in-repo and editable. Light and dark from one token set via `light-dark()`; default system, switch System/Light/Dark in the sidebar footer (`localStorage: rig-theme`). Palette from `apps/web/src/styles.css`: Linear neutrals, cyan accent `#5de3ff`, amber warning, coral danger.
-- **The demo target is a Compose stack, not an SSH tool.** `examples/checkout-lab` contains only the application: gateway, catalog, orders, payments, notifications and a logger, all in memory. It is meant to run on a test server; the project deliberately has no upload scripts, keys or host configuration. Secrets are placeholders in `.env.example`, a generated `.env` is git-ignored, and the gateway uses them for internal, admin and webhook checks.
-- **NixOS dev shell** (`shell.nix`) sets `LD_LIBRARY_PATH` for Electron; not needed on macOS/Windows/regular distros.
+- **Three processes per app, clear boundaries.** The renderer has no Node and no
+  keys; everything system-level lives in main. Preload exposes only typed
+  `window.rig` (invoke + `chat:event`); `contextIsolation`, `sandbox`, no
+  `nodeIntegration`; CSP allows self and inline styles.
+- **The event protocol is shared types.** `ChatEvent` lives in
+  `packages/shared/src/types.ts` and is produced by both the mock and the
+  server-side agent, so replacing the producer never touches the renderer.
+- **The desktop signs in.** No guest accounts. The refresh cookie is encrypted
+  with Electron `safeStorage`; data requests carry a 15-minute JWT from
+  `/api/auth/token`.
+- **Onboarding runs on the real folder.** Context files are created with
+  `writeFile(..., { flag: 'wx' })`, never overwriting user edits. Access notes
+  are required and sent to the agent with every run.
+- **Permissions are a file, not a database row.** `.rig/permissions.json` holds
+  `read.workspace` and `read.external`; main validates it before each run.
+- **Web and backoffice are separate apps and containers.** Each nginx image
+  proxies `/api` to the API, so cookies stay same-origin. In Docker both join
+  the external `rig` network.
+- **Styling.** Tailwind 4 tokens as CSS variables in `index.css`, components
+  in-repo. Light and dark from one set via `light-dark()`; default system,
+  switch in the sidebar (`localStorage: rig-theme`). Palette: Linear neutrals,
+  cyan accent `#5de3ff`, amber warning, coral danger.
 - **Names and copy are English**, documentation too.
 
 ## Flow of one message
@@ -76,26 +74,22 @@ Composer → window.rig.sendChat({ runId, projectId, message, history })
 
 ## Setup
 
-1. `pnpm install`; install Node 20+, `uv` and Go 1.25+.
-2. `make tools` builds `bin/rig-fs`; without it the agent runs without workspace tools.
-3. `cp .env.example .env` in `demo2/`, set `BETTER_AUTH_SECRET` and `OPENCODE_API_KEY`.
-4. `pnpm dev:all` starts API, agent, backoffice, portal and desktop (`SKIP="desktop"` to skip the app); `pnpm dev` starts only the desktop.
-5. `pnpm build` and typecheck/lint before committing.
+1. `pnpm install`; Node 20+, pnpm 10.
+2. `cp .env.example .env`, point `RIG_API_URL` and `AGENT_SERVICE_URL` at the
+   box or a local API.
+3. `pnpm dev` (or `make dev`); `SKIP="desktop" pnpm dev` skips the app.
+4. `pnpm typecheck` and `pnpm build` before committing.
 
-## Repository rules
+## Rules
 
-- Commit every change; no uncommitted changes after a task.
-- `demo2/` is its own git repo, independent of `demo1/` and the root.
-- Conventional Commits, short and to the point; one commit = one meaningful unit.
-- No secrets, `node_modules`, `dist`, `out`.
-- Check build and linter before committing.
+See [CONTRIBUTING.md](./CONTRIBUTING.md). Conventional Commits, one meaningful
+unit per commit, no secrets or build output, and commits authored and signed by
+D. Ziniar only.
 
-## Next steps
+## Next
 
-1. Sidecar auto-start and reconnect; spawn `uv run` from desktop.
+1. Auto-start the agent sidecar from the desktop and reconnect.
 2. Social sign-in in the desktop.
-3. Multiple threads per project (DB and API ready).
-4. Backoffice: projects, agent runs, token spend, admin management.
-5. Approvals: tool risk (`read` / `write` / `destructive`), dialog, run log.
-6. More tools: AWS read-only, `terraform plan`, `kubectl get`.
-7. Packaging: electron-builder, icon, signing, sidecar.
+3. Multiple threads per project (server side already supports a thread list).
+4. Approvals: tool risk (`read` / `write` / `destructive`), dialog, run log.
+5. Packaging: electron-builder, icon, signing.

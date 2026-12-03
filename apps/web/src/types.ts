@@ -1,4 +1,4 @@
-/** Wire types shared with the user-facing API in `apps/api`. */
+/** Wire types shared with the user-facing API. */
 
 export type Me = {
   user: {

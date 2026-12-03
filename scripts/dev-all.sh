@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Start every Rig app in one terminal: API, agent, backoffice, web portal and desktop.
+# Start the Rig frontends in one terminal: web portal, backoffice and desktop.
 #
 # Usage:
 #   pnpm dev:all                 # everything
 #   SKIP="desktop" pnpm dev:all  # everything except the Electron app
-#   SKIP="desktop,agent" pnpm dev:all
+#   SKIP="desktop,backoffice" pnpm dev:all
 #
 # Ctrl+C stops all started processes.
 
@@ -21,7 +21,7 @@ if ! command -v pnpm >/dev/null 2>&1; then
 fi
 
 if [ ! -f .env ]; then
-  echo "warning: .env is missing. Copy .env.example to .env and fill the secrets." >&2
+  echo "warning: .env is missing. Copy .env.example to .env and point it at the API." >&2
 fi
 
 SKIP="${SKIP:-}"
@@ -129,11 +129,9 @@ find_free_port() {
 
 # name|command|preferred port|url|color
 services=(
-  "api|PORT={port} pnpm --filter @rig/api dev|8787|http://localhost:8787|32"
-  "agent|PORT={port} pnpm dev:agent|8788|http://127.0.0.1:8788|35"
   "backoffice|pnpm --filter @rig/backoffice exec vite --port {port} --strictPort|5174|http://localhost:{port}/admin/|33"
   "web|pnpm --filter @rig/web exec vite --port {port} --strictPort|5175|http://localhost:{port}|36"
-  "desktop|pnpm dev||Electron window|34"
+  "desktop|pnpm dev:desktop||Electron window|34"
 )
 
 pids=()

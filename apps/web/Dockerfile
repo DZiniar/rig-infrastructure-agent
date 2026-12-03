@@ -8,7 +8,6 @@ RUN corepack enable
 COPY pnpm-workspace.yaml package.json pnpm-lock.yaml ./
 COPY apps/web/package.json ./apps/web/
 COPY apps/backoffice/package.json ./apps/backoffice/
-COPY apps/api/package.json ./apps/api/
 COPY apps/desktop/package.json ./apps/desktop/
 COPY packages/shared/package.json ./packages/shared/
 

@@ -1,80 +1,30 @@
-# Rig in Docker: four independent services.
+# Rig frontends in Docker.
 #
-#   web    http://localhost:8080  user portal (nginx + React build)
-#   admin  http://localhost:8081  admin console (nginx + React build)
-#   api    http://localhost:8787  Hono + Better Auth + SQLite
-#   agent  http://localhost:8788  FastAPI + LangGraph
+#   web    http://localhost:8080  landing and user portal
+#   admin  http://localhost:8081  admin console
 #
-# The browser talks to web/admin only; both nginx containers proxy `/api` to
-# the API, so sessions stay same-origin and CORS is not involved.
-name: rig
+# Both images are nginx + a static React build. They proxy `/api` to the
+# `api` service by name, so they must join the same Docker network as the
+# API and agent services (the box's `rig` network). Create it once:
+#
+#   docker network create rig
+#
+# The API (8787), the agent (8788) and the SQLite volume are owned by the
+# server-side stack, not by this compose file. Only these two ports are
+# published; put the host reverse proxy in front of them.
+
+name: rig-frontends
 
 services:
-  api:
-    build:
-      context: .
-      dockerfile: apps/api/Dockerfile
-    environment:
-      NODE_ENV: production
-      PORT: 8787
-      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-rig-compose-secret-change-me}
-      BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:8787}
-      APP_ORIGINS: ${APP_ORIGINS:-http://localhost:8080,http://localhost:8081}
-      ADMIN_URL: ${ADMIN_URL:-http://localhost:8081}
-      AUTH_DB_PATH: /data/auth.db
-      AGENT_SERVICE_URL: http://agent:8788
-      AGENT_SERVICE_TOKEN: ${AGENT_SERVICE_TOKEN:-rig-compose-agent-token}
-      DEMO_ACCESS: ${DEMO_ACCESS:-true}
-      DEMO_EMAIL: ${DEMO_EMAIL:-demo@rig.dev}
-      DEMO_PASSWORD: ${DEMO_PASSWORD:-rig-demo-2026}
-      ADMIN_EMAILS: ${ADMIN_EMAILS:-demo@rig.dev}
-      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
-      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
-      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
-      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
-    volumes:
-      - rig-data:/data
-    ports:
-      - '8787:8787'
-    depends_on:
-      agent:
-        condition: service_started
-    healthcheck:
-      test:
-        [
-          'CMD',
-          'node',
-          '-e',
-          "fetch('http://127.0.0.1:8787/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
-        ]
-      interval: 10s
-      timeout: 5s
-      retries: 6
-      start_period: 20s
-
-  agent:
-    build:
-      context: .
-      dockerfile: apps/agent/Dockerfile
-    environment:
-      AGENT_SERVICE_TOKEN: ${AGENT_SERVICE_TOKEN:-rig-compose-agent-token}
-      OPENCODE_API_KEY: ${OPENCODE_API_KEY:-}
-      OPENCODE_BASE_URL: ${OPENCODE_BASE_URL:-https://opencode.ai/inference/go/openai/v1}
-      OPENCODE_ORG_ID: ${OPENCODE_ORG_ID:-}
-      AGENT_MODEL: ${AGENT_MODEL:-hy4-flash}
-      AGENT_REQUEST_TIMEOUT: ${AGENT_REQUEST_TIMEOUT:-120}
-    ports:
-      - '8788:8788'
-
   web:
     build:
       context: .
       dockerfile: apps/web/Dockerfile
     ports:
       - '8080:80'
-    depends_on:
-      api:
-        condition: service_healthy
+    networks:
+      - rig
+    restart: unless-stopped
     healthcheck:
       test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1/healthz']
       interval: 15s
@@ -89,14 +39,15 @@ services:
         VITE_BASE: /
     ports:
       - '8081:80'
-    depends_on:
-      api:
-        condition: service_healthy
+    networks:
+      - rig
+    restart: unless-stopped
     healthcheck:
       test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1/healthz']
       interval: 15s
       timeout: 5s
       retries: 4
 
-volumes:
-  rig-data:
+networks:
+  rig:
+    external: true

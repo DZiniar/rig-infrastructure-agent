@@ -1,31 +1,87 @@
+# Dependencies
 node_modules/
-dist/
-out/
-release/
-.cache/
-*.tsbuildinfo
+.pnpm-store/
 
+# Environment and secrets
 .env
 .env.*
 !.env.example
 
+# Build output
+dist/
+dist-electron/
+out/
+build/
+release/
+*.tsbuildinfo
+*.map
+
+# Packaged desktop binaries
+*.AppImage
+*.AppImage.zsync
+*.dmg
+*.exe
+*.msi
+*.deb
+*.rpm
+*.snap
+*.flatpak
+*.pkg
+*.asar
+*.asar.unpacked
+
+# Compiled and native artefacts
+*.node
+*.so
+*.so.*
+*.dylib
+*.dll
+*.o
+*.a
+*.wasm
+*.class
+*.jar
+
+# Built tools and local state
+bin/
+.dev/
+data/
+coverage/
+.cache/
+.vite/
+
+# Logs and dumps
 *.log
+npm-debug.log*
+pnpm-debug.log*
+*.pid
+*.pid.lock
+*.stackdump
+core
+core.*
+
+# Local databases
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+*.sqlite3-journal
+
+# Test output
+test-results/
+playwright-report/
+blob-report/
+
+# Editor and OS
 .DS_Store
+Thumbs.db
 .idea/
 .vscode/*
 !.vscode/extensions.json
+*.swp
+*~
 
-# Python agent service
+# Python (agent service outside this repo)
 .venv/
 __pycache__/
 *.pyc
-*.egg-info/
-
-# Local API data (SQLite, uploads)
-data/
-
-# Local development process ids
-.dev/
-
-# Built Go tools (make tools)
-bin/

@@ -8,7 +8,7 @@ import type {
 } from '@rig/shared'
 
 /**
- * Client for the Python agent service (`apps/agent`).
+ * Client for the agent service (FastAPI + LangGraph, running on the box).
  *
  * The service streams the same `ChatEvent` union as the mock, one JSON object
  * per line. Main uses it when a model key is configured and falls back to the
@@ -31,7 +31,7 @@ const eventTypes = new Set(['status', 'tool', 'text', 'done', 'error'])
 
 /**
  * The desktop is started from `apps/desktop`, while `.env` lives at the
- * `demo2/` root. Walk up until a `.env` is found; real environment variables
+ * repository root. Walk up until a `.env` is found; real environment variables
  * always win, so packaged builds keep using the shell.
  */
 function loadEnv(): void {

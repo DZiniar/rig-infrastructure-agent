@@ -2,25 +2,22 @@
   "name": "rig",
   "version": "0.1.0",
   "private": true,
-  "description": "Rig — an Electron harness for infrastructure work",
+  "description": "Rig client monorepo: web portal, backoffice and Electron desktop",
   "packageManager": "pnpm@10.28.0",
   "engines": {
     "node": ">=20"
   },
   "scripts": {
-    "dev": "pnpm --filter @rig/desktop dev",
-    "dev:all": "bash scripts/dev-all.sh",
-    "dev:api": "pnpm --filter @rig/api dev",
-    "dev:agent": "uv run --directory apps/agent uvicorn rig_agent.app:app --host 127.0.0.1 --port ${PORT:-8788} --reload",
-    "dev:backoffice": "pnpm --filter @rig/backoffice dev",
+    "dev": "bash scripts/dev-all.sh",
     "dev:web": "pnpm --filter @rig/web dev",
+    "dev:backoffice": "pnpm --filter @rig/backoffice dev",
+    "dev:desktop": "pnpm --filter @rig/desktop dev",
     "build": "pnpm -r --if-present build",
-    "build:backoffice": "pnpm --filter @rig/backoffice build",
     "build:web": "pnpm --filter @rig/web build",
-    "docker:up": "docker compose up --build",
-    "docker:down": "docker compose down",
+    "build:backoffice": "pnpm --filter @rig/backoffice build",
     "typecheck": "pnpm -r --if-present typecheck",
     "start": "pnpm --filter @rig/desktop start",
-    "auth:migrate": "pnpm --filter @rig/api auth:migrate"
+    "docker:up": "docker compose up --build",
+    "docker:down": "docker compose down"
   }
 }
