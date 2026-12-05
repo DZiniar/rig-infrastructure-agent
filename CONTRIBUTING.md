@@ -30,6 +30,11 @@ git config gpg.format ssh
 git config user.signingkey ~/.ssh/id_ed25519.pub
 git config commit.gpgsign true
 
+# let git verify SSH signatures against this key
+printf '138187815+DZiniar@users.noreply.github.com %s\n' \
+  "$(cat ~/.ssh/id_ed25519.pub)" > .git/allowed_signers
+git config gpg.ssh.allowedSignersFile "$PWD/.git/allowed_signers"
+
 # verify locally
 git log --show-signature -1
 ```
