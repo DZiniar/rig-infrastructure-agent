@@ -129,15 +129,15 @@ export function Login({ config, initialMode = 'signin', onBack, onSignedIn }: Pr
           <section className="auth-intro">
             <span className="pill">
               <i aria-hidden="true" />
-              Workspace access
+              Open source workspace
             </span>
             <h1>
               Your infrastructure, <em>one sign-in</em> away.
             </h1>
             <p>
-              Rig is the harness where an agent works inside your projects: it
-              reads the context, proposes a plan and waits for your approval
-              before anything changes.
+              Rig is the open source harness where an agent works inside your
+              projects: it reads the context and calls read-only tools. Run it
+              yourself, or use this hosted workspace.
             </p>
             <ul className="auth-points">
               {POINTS.map((point) => (

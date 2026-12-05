@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { PLAN_FEATURES, PLANS, YEARLY_DISCOUNT, formatPrice, type Billing } from '../pricing'
 
+const GITHUB_URL = 'https://github.com/DZiniar/rig-infrastructure-agent'
+const DOCS_URL = `${GITHUB_URL}#readme`
+const QUICKSTART_URL = `${GITHUB_URL}#quick-start`
+const LICENSE_URL = `${GITHUB_URL}/blob/main/LICENSE`
+
 type Props = {
   onGetStarted: () => void
   onSignIn: () => void
@@ -61,8 +66,8 @@ function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
 }
 
 const NAV_LINKS = [
-  { href: '#how', label: 'How it works' },
-  { href: '#features', label: 'Features' },
+  { href: '#how', label: 'Product' },
+  { href: '#open-source', label: 'Open source' },
   { href: '#pricing', label: 'Pricing' },
   { href: '#faq', label: 'FAQ' },
 ]
@@ -74,11 +79,11 @@ const STEPS = [
   },
   {
     title: 'Ask in plain language',
-    body: '“Check cluster health” or “plan a deploy of the API”. The run streams back as status, tool calls and text.',
+    body: '“What runs in this workspace?” or “Find the deploy config”. The run streams back as status, tool calls and text.',
   },
   {
-    title: 'Review, then approve',
-    body: 'The agent proposes, you decide. Every run and its events are journaled, so you can always read what happened.',
+    title: 'Read the journal',
+    body: 'Every run and its events are stored, so you can always see what the agent read and what it answered.',
   },
 ]
 
@@ -95,8 +100,8 @@ const FEATURES: Array<{ icon: IconName; title: string; body: string }> = [
   },
   {
     icon: 'shield',
-    title: 'Built to ask first',
-    body: 'The harness is designed so that a write operation pauses for a confirmation and lands in the journal.',
+    title: 'Read-only by default',
+    body: 'The agent can list, read and search the workspace. Write tools and approvals are the next milestone, not a hidden switch.',
   },
   {
     icon: 'history',
@@ -125,20 +130,24 @@ const ROADMAP = [
 
 const FAQ = [
   {
+    q: 'Is Rig open source?',
+    a: 'Yes. The desktop app, web portal, admin console, API, agent runtime and Go tools are MIT licensed and live in one public repository. Issues, commits and the roadmap are public.',
+  },
+  {
+    q: 'How do I run it?',
+    a: 'Clone the repository, run pnpm install, uv sync and make tools, copy .env.example to .env, then make dev. Docker Compose runs the same stack on one host. The README has the exact commands.',
+  },
+  {
+    q: 'Do I have to pay to use it?',
+    a: 'No. Self-hosting the MIT core is free and no account is required. Hosted and Enterprise plans are early access for teams that want the box managed; there is no billing integration yet.',
+  },
+  {
     q: 'Is Rig ready to change production today?',
-    a: 'Not yet. Rig today ships the harness: projects, a live agent chat, run history and an admin console. Read-only cloud tools, approvals and Terraform or Kubernetes tooling are the next milestones.',
-  },
-  {
-    q: 'Which clouds does it work with?',
-    a: 'Projects are modelled with a provider and region, and the seed workspaces cover AWS, GCP and a local cluster. Deep tooling for each provider is on the roadmap.',
-  },
-  {
-    q: 'Do I need the desktop app?',
-    a: 'Projects and agent runs live in the Electron app. The web portal is where you check projects and account details from any browser.',
+    a: 'Not yet. The agent has read-only workspace tools today. Write tools, approvals and the Terraform and Kubernetes integrations are the next milestones.',
   },
   {
     q: 'Can we run it on our own infrastructure?',
-    a: 'Yes. The web portal, admin console, API and agent service ship as four Docker Compose services, and all data stays in your own SQLite volume.',
+    a: 'Yes. The web portal, admin console, API and agent ship as Docker Compose services, and all data stays in your own SQLite volume. Bring your own model key.',
   },
   {
     q: 'Where does my model key live?',
@@ -188,40 +197,36 @@ function HeroDemo() {
 
           <div className="demo-chat">
             <p className="demo-line demo-user" style={{ '--i': 0 } as CSSProperties}>
-              Plan a deploy of the API service
+              What runs in checkout-lab?
             </p>
 
             <p className="demo-line demo-tool" style={{ '--i': 1 } as CSSProperties}>
               <span className="demo-tool-icon">
                 <Icon name="check" size={13} />
               </span>
-              <code>terraform.plan</code>
+              <code>list_directory</code>
               <span className="demo-tool-state">done</span>
             </p>
 
             <div className="demo-line demo-answer" style={{ '--i': 2 } as CSSProperties}>
               <p>
-                Planned a rollout for <code>api</code> in <strong>payments-prod</strong>.
+                Six services in <strong>checkout-lab</strong>.
               </p>
               <p className="demo-plan">
-                <span className="ok">2 to add</span>
-                <span className="warn">1 to change</span>
-                <span className="muted">0 to destroy</span>
+                <span className="ok">gateway</span>
+                <span className="ok">catalog</span>
+                <span className="ok">orders</span>
+                <span className="muted">payments</span>
+                <span className="muted">notifications</span>
+                <span className="muted">logger</span>
               </p>
             </div>
 
-            <div
-              className="demo-line demo-approval"
-              style={{ '--i': 3 } as CSSProperties}
-            >
-              <div>
-                <strong>Apply 3 changes to payments-prod?</strong>
-                <small>The run waits here until you decide.</small>
-              </div>
-              <div className="demo-approval-actions">
-                <span className="demo-btn">Deny</span>
-                <span className="demo-btn primary">Approve</span>
-              </div>
+            <div className="demo-line demo-answer demo-readonly" style={{ '--i': 3 } as CSSProperties}>
+              <p>
+                Next I can read <code>gateway/.env.example</code>. Read-only tools
+                will not change anything.
+              </p>
             </div>
           </div>
         </div>
@@ -264,7 +269,11 @@ function Pricing({ onSelect }: { onSelect: () => void }) {
             key={plan.id}
             className={`plan ${plan.featured ? 'featured' : ''}`}
           >
-            {plan.featured ? <span className="plan-flag">Most popular</span> : null}
+            {plan.featured ? (
+              <span className="plan-flag">
+                {plan.earlyAccess ? 'Early access' : 'Most popular'}
+              </span>
+            ) : null}
             <h3>{plan.name}</h3>
             <p className="plan-tagline">{plan.tagline}</p>
             <p className="plan-price">
@@ -280,14 +289,26 @@ function Pricing({ onSelect }: { onSelect: () => void }) {
                 </span>
               )}
             </p>
-            <button
-              type="button"
-              className={`button ${plan.featured ? 'primary' : 'ghost'}`}
-              onClick={onSelect}
-            >
-              {plan.cta}
-              <Icon name="arrow" size={15} />
-            </button>
+            {plan.href ? (
+              <a
+                className={`button ${plan.featured ? 'primary' : 'ghost'}`}
+                href={plan.href}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {plan.cta}
+                <Icon name="arrow" size={15} />
+              </a>
+            ) : (
+              <button
+                type="button"
+                className={`button ${plan.featured ? 'primary' : 'ghost'}`}
+                onClick={onSelect}
+              >
+                {plan.cta}
+                <Icon name="arrow" size={15} />
+              </button>
+            )}
             <ul className="plan-features">
               {plan.features.map((feature) => (
                 <li key={feature}>
@@ -379,6 +400,14 @@ export function Landing({ onGetStarted, onSignIn }: Props) {
           ))}
         </nav>
         <div className="land-bar-actions">
+          <a
+            className="button ghost small"
+            href={GITHUB_URL}
+            target="_blank"
+            rel="noreferrer"
+          >
+            GitHub
+          </a>
           <button type="button" className="button ghost small" onClick={onSignIn}>
             Sign in
           </button>
@@ -395,26 +424,34 @@ export function Landing({ onGetStarted, onSignIn }: Props) {
             <div className="hero-land-copy">
               <span className="pill">
                 <i aria-hidden="true" />
-                Live agent, desktop harness, early access
+                Open source · MIT · early access
               </span>
               <h1>
-                Your infrastructure, <em>one conversation</em> away.
+                The open source <em>infrastructure agent</em>.
               </h1>
               <p>
                 Rig is a desktop harness where an AI agent works inside your
-                projects: it reads the context, proposes a plan and waits for
-                your approval before anything changes.
+                projects: it reads the context, calls read-only tools and
+                proposes a plan. Run it on your machine, bring your own model key
+                and keep every run in your own SQLite.
               </p>
               <div className="hero-land-actions">
-                <button type="button" className="button primary large" onClick={onGetStarted}>
-                  Get started
+                <a
+                  className="button primary large"
+                  href={QUICKSTART_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Run it locally
                   <Icon name="arrow" size={16} />
-                </button>
-                <a className="button ghost large" href="#pricing">
-                  See plans
                 </a>
+                <button type="button" className="button ghost large" onClick={onGetStarted}>
+                  Open the live portal
+                </button>
               </div>
-              <p className="hero-note">Free Starter plan · no card required</p>
+              <p className="hero-note">
+                MIT licensed · self-hosted · no account required to run it
+              </p>
             </div>
             <HeroDemo />
           </div>
@@ -447,9 +484,9 @@ export function Landing({ onGetStarted, onSignIn }: Props) {
 
         <section className="statement" data-reveal aria-label="The idea behind Rig">
           <p className="reveal">
-            <span>The agent proposes.</span>
-            <span className="alt">You approve.</span>
-            <span className="dim">The journal remembers.</span>
+            <span>Read-only tools.</span>
+            <span className="alt">Local data.</span>
+            <span className="dim">Journaled runs.</span>
           </p>
         </section>
 
@@ -484,10 +521,62 @@ export function Landing({ onGetStarted, onSignIn }: Props) {
           </div>
         </section>
 
+        <section className="land-section" id="open-source" data-reveal>
+          <div className="repo-band reveal">
+            <div className="repo-band-copy">
+              <span className="eyebrow">Open source</span>
+              <h2>The whole stack is in one MIT repository.</h2>
+              <p>
+                Desktop app, web portal, admin console, Hono API, LangGraph agent
+                and Go tools. Clone it, run it, change it. Issues, commits and
+                the roadmap are public, and no private service is required.
+              </p>
+              <div className="hero-land-actions">
+                <a
+                  className="button primary large"
+                  href={GITHUB_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Star on GitHub
+                  <Icon name="arrow" size={16} />
+                </a>
+                <a
+                  className="button ghost large"
+                  href={DOCS_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Read the docs
+                </a>
+              </div>
+            </div>
+            <ul className="repo-facts">
+              <li>
+                <strong>MIT</strong>
+                <span>Use, modify and ship it.</span>
+              </li>
+              <li>
+                <strong>1 repo</strong>
+                <span>Every app, tool and contract in one tree.</span>
+              </li>
+              <li>
+                <strong>0 lock-in</strong>
+                <span>Your model key, your SQLite, Docker Compose.</span>
+              </li>
+            </ul>
+          </div>
+        </section>
+
         <section className="land-section" id="pricing" data-reveal>
           <header className="section-head reveal">
             <span className="eyebrow">Plans</span>
-            <h2>Start free. Grow when your team does.</h2>
+            <h2>Free to self-host. Paid when you want it managed.</h2>
+            <p className="section-lede">
+              The MIT core stays free. Hosted and Enterprise plans are early
+              access for teams that want the box managed, with no billing
+              integration yet.
+            </p>
           </header>
           <div className="reveal">
             <Pricing onSelect={onGetStarted} />
@@ -514,19 +603,24 @@ export function Landing({ onGetStarted, onSignIn }: Props) {
 
         <section className="cta-band" data-reveal>
           <div className="cta-band-inner reveal">
-            <span className="eyebrow">Early access</span>
-            <h2>Give your infrastructure a harness.</h2>
+            <span className="eyebrow">Open source</span>
+            <h2>Read the code. Run the agent.</h2>
             <p>
-              Create an account, open a project in the desktop app and watch the
-              first run stream back.
+              Clone the repository, run the stack locally, and open your first
+              project. MIT licensed, no account required to run it.
             </p>
             <div className="hero-land-actions">
-              <button type="button" className="button primary large" onClick={onGetStarted}>
-                Create an account
+              <a
+                className="button primary large"
+                href={GITHUB_URL}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Star on GitHub
                 <Icon name="arrow" size={16} />
-              </button>
-              <button type="button" className="button ghost large" onClick={onSignIn}>
-                Sign in
+              </a>
+              <button type="button" className="button ghost large" onClick={onGetStarted}>
+                Get started
               </button>
             </div>
           </div>
@@ -542,13 +636,18 @@ export function Landing({ onGetStarted, onSignIn }: Props) {
           </span>
         </div>
         <nav aria-label="Footer">
-          {NAV_LINKS.map((link) => (
-            <a key={link.href} href={link.href}>
-              {link.label}
-            </a>
-          ))}
+          <a href={GITHUB_URL} target="_blank" rel="noreferrer">
+            GitHub
+          </a>
+          <a href={DOCS_URL} target="_blank" rel="noreferrer">
+            Docs
+          </a>
+          <a href={LICENSE_URL} target="_blank" rel="noreferrer">
+            License
+          </a>
+          <a href="#pricing">Pricing</a>
         </nav>
-        <span>Rig workspace · projects and agent runs</span>
+        <span>MIT licensed · open source infrastructure agent</span>
       </footer>
     </div>
   )

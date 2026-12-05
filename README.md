@@ -1,8 +1,8 @@
-# Rig — Infrastructure Agent Harness
+# Rig — Open Source Infrastructure Agent Harness
 
-**Open a project, talk to an agent that sees its context, approve what it does.**
+**Open source infrastructure agent. Open a project, talk to an agent that sees its context and calls read-only tools.**
 
-**Live:** <https://rig.dziniar.dev> · **Admin:** <https://admin.rig.dziniar.dev>
+**Live:** <https://rig.dziniar.dev> · **Admin:** <https://admin.rig.dziniar.dev> · **Code:** <https://github.com/DZiniar/rig-infrastructure-agent>
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-5de3ff?style=flat-square)](./LICENSE)
 [![pnpm 10](https://img.shields.io/badge/pnpm-10-5de3ff?style=flat-square)](https://pnpm.io)
@@ -11,11 +11,18 @@
 
 ![Rig web portal](./docs/screenshots/landing.png)
 
-Rig is a working monorepo for infrastructure work with an AI agent: an Electron
-desktop app, a public web portal with a landing page, an admin backoffice, a
-Hono API with real auth and SQLite, a Python agent runtime, and read-only
-workspace tools written in Go. The whole stack runs locally or in Docker on one
-host.
+Rig is an open source, MIT-licensed monorepo for infrastructure work with an AI
+agent: an Electron desktop app, a public web portal with a landing page, an admin
+backoffice, a Hono API with real auth and SQLite, a Python agent runtime, and
+read-only workspace tools written in Go. The whole stack runs locally or in
+Docker on one host.
+
+## Open source
+
+The MIT core is free to self-host and does not depend on any hosted service.
+Clone the repository, run the stack with `make dev` or Docker Compose, and bring
+your own model key. Hosted and Enterprise plans on the portal are early access
+for teams that want the box managed; there is no billing integration yet.
 
 ## Why it is built this way
 
@@ -108,7 +115,7 @@ pnpm typecheck   # tsc for every package
 make tools-test  # go test ./... for rig-fs
 ```
 
-20 unit tests cover the three contracts that matter most: parsing the project
+The suites cover the three contracts that matter most: parsing the project
 permissions file, parsing the NDJSON event stream, and the mock agent's
 ordering, tool calls and cancellation.
 

@@ -14,22 +14,24 @@ const byId = (id: string): Plan => {
 }
 
 describe('pricing plans', () => {
-  it('lists Starter, Pro and Enterprise in order', () => {
+  it('lists Self-hosted, Hosted and Enterprise in order', () => {
     expect(PLANS.map((plan) => plan.id)).toEqual([
-      'starter',
-      'pro',
+      'self-hosted',
+      'hosted',
       'enterprise',
     ])
     expect(PLANS.map((plan) => plan.name)).toEqual([
-      'Starter',
-      'Pro',
+      'Self-hosted',
+      'Hosted',
       'Enterprise',
     ])
   })
 
-  it('marks exactly one plan as featured', () => {
+  it('marks exactly one plan as featured, with Hosted in early access', () => {
     expect(PLANS.filter((plan) => plan.featured)).toHaveLength(1)
-    expect(byId('pro').featured).toBe(true)
+    expect(byId('hosted').featured).toBe(true)
+    expect(byId('hosted').earlyAccess).toBe(true)
+    expect(byId('self-hosted').earlyAccess).toBeUndefined()
   })
 
   it('keeps every plan complete enough to render', () => {
@@ -46,12 +48,12 @@ describe('pricing plans', () => {
     }
   })
 
-  it('keeps the yearly Pro price consistent with the discount', () => {
-    const pro = byId('pro')
-    expect(pro.monthly).not.toBeNull()
-    expect(pro.yearly).not.toBeNull()
-    const fullYear = (pro.monthly ?? 0) * 12
-    const discountedYear = (pro.yearly ?? 0) * 12
+  it('keeps the yearly Hosted price consistent with the discount', () => {
+    const hosted = byId('hosted')
+    expect(hosted.monthly).not.toBeNull()
+    expect(hosted.yearly).not.toBeNull()
+    const fullYear = (hosted.monthly ?? 0) * 12
+    const discountedYear = (hosted.yearly ?? 0) * 12
     const discount = Math.round((1 - discountedYear / fullYear) * 100)
     expect(discount).toBe(YEARLY_DISCOUNT)
   })
@@ -59,13 +61,13 @@ describe('pricing plans', () => {
 
 describe('formatPrice', () => {
   it('formats monthly, yearly and custom prices', () => {
-    const pro = byId('pro')
-    expect(formatPrice(pro, 'monthly')).toBe('$29')
-    expect(formatPrice(pro, 'yearly')).toBe('$24')
+    const hosted = byId('hosted')
+    expect(formatPrice(hosted, 'monthly')).toBe('$29')
+    expect(formatPrice(hosted, 'yearly')).toBe('$24')
 
-    const starter = byId('starter')
-    expect(formatPrice(starter, 'monthly')).toBe('$0')
-    expect(formatPrice(starter, 'yearly')).toBe('$0')
+    const selfHosted = byId('self-hosted')
+    expect(formatPrice(selfHosted, 'monthly')).toBe('$0')
+    expect(formatPrice(selfHosted, 'yearly')).toBe('$0')
 
     const enterprise = byId('enterprise')
     expect(formatPrice(enterprise, 'monthly')).toBe('Custom')

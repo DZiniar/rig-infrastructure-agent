@@ -1,6 +1,6 @@
 # Rig — project notes
 
-Desktop harness for infrastructure: the user opens a project (environment, provider, region) and talks to an agent that sees the project context, calls tools and asks for confirmation before changes. Reference point is t3code, but the focus is infrastructure, not code editing. Electron app; the earlier Go/TUI `rig` is gone, the name and idea stay.
+Open-source desktop harness for infrastructure: the user opens a project (environment, provider, region) and talks to an agent that sees the project context, calls read-only tools and asks for confirmation before changes. Reference point is t3code, but the focus is infrastructure, not code editing. Electron app; the earlier Go/TUI `rig` is gone, the name and idea stay.
 
 ## State
 
@@ -62,6 +62,7 @@ docker-compose.yml   web / admin / api / agent
 - **Styling.** Tailwind 4 tokens as CSS variables in `index.css`, components in-repo and editable. Light and dark from one token set via `light-dark()`; default system, switch System/Light/Dark in the sidebar footer (`localStorage: rig-theme`). Palette from `apps/web/src/styles.css`: Linear neutrals, cyan accent `#5de3ff`, amber warning, coral danger.
 - **The demo target is a Compose stack, not an SSH tool.** `examples/checkout-lab` contains only the application: gateway, catalog, orders, payments, notifications and a logger, all in memory. It is meant to run on a test server; the project deliberately has no upload scripts, keys or host configuration. Secrets are placeholders in `.env.example`, a generated `.env` is git-ignored, and the gateway uses them for internal, admin and webhook checks.
 - **NixOS dev shell** (`shell.nix`) sets `LD_LIBRARY_PATH` for Electron; not needed on macOS/Windows/regular distros.
+- **Open source first.** The MIT core is the product; the landing links the repository, docs and license in the hero, nav and footer, and describes self-hosting before paid plans. Hosted and Enterprise are marked early access because there is no billing integration; the pricing table sells hosting and team controls, not features that do not exist yet.
 - **Names and copy are English**, documentation too.
 
 ## Flow of one message
