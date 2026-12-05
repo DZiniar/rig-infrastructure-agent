@@ -1,7 +1,6 @@
 # Rig — Infrastructure Agent Harness
 
-**An infrastructure harness: open a project, talk to an agent that sees its
-context, approve what it does.**
+**Open a project, talk to an agent that sees its context, approve what it does.**
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-5de3ff?style=flat-square)](./LICENSE)
 [![pnpm 10](https://img.shields.io/badge/pnpm-10-5de3ff?style=flat-square)](https://pnpm.io)
