@@ -10,7 +10,7 @@ SKIP ?=
 
 .DEFAULT_GOAL := help
 
-.PHONY: help install tools env dev nix-dev dev-api dev-agent dev-web dev-backoffice dev-desktop build typecheck docker-up docker-down
+.PHONY: help install tools env dev nix-dev dev-api dev-agent dev-web dev-backoffice dev-desktop build typecheck test test-agent test-go ci docker-up docker-down
 
 help: ## show the command list
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -60,6 +60,22 @@ build: ## build all packages
 
 typecheck: ## type-check
 	$(PNPM) typecheck
+
+test: ## run the TypeScript test suite
+	$(PNPM) test
+
+test-agent: ## run the Python agent tests
+	uv run --directory apps/agent python -m unittest discover -s tests -v
+
+test-go: ## run the Go tool tests
+	$(GO) -C tools test ./...
+
+ci: ## run everything CI runs locally
+	$(MAKE) typecheck
+	$(MAKE) test
+	$(MAKE) test-go
+	$(MAKE) test-agent
+	$(MAKE) build
 
 docker-up: ## start everything in Docker
 	docker compose up --build
