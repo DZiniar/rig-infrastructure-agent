@@ -42,13 +42,6 @@ host.
 | `examples/checkout-lab` | six mock services to try a project against |
 | `docs/screenshots` | UI captures used above and below |
 
-## Screens
-
-The landing above doubles as the desktop preview: projects on the left, the
-agent conversation with tool chips and an approval card on the right.
-
-![Rig backoffice](./docs/screenshots/backoffice.png)
-
 ## Architecture
 
 ```
