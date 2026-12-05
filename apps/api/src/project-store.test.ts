@@ -1,0 +1,341 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+/**
+ * The store talks to one SQLite file per process. Point it at a throwaway file
+ * before importing the module so the suite never touches `data/auth.db`.
+ */
+const databaseDirectory = mkdtempSync(join(tmpdir(), 'rig-api-test-'))
+process.env.AUTH_DB_PATH = join(databaseDirectory, 'auth.db')
+
+const { db } = await import('./db')
+const store = await import('./project-store')
+const { createProject, finishRun, initProjectSchema } = store
+
+const userA = 'user_a'
+const userB = 'user_b'
+
+function project(
+  userId = userA,
+  input: Parameters<typeof createProject>[1] = {
+    name: 'checkout-lab',
+    description: 'Mock checkout stack',
+    environment: 'staging',
+  },
+) {
+  return createProject(userId, input)
+}
+
+function prepareDatabase() {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS user (id TEXT PRIMARY KEY);
+    DELETE FROM run_event;
+    DELETE FROM run;
+    DELETE FROM message;
+    DELETE FROM thread;
+    DELETE FROM project;
+    DELETE FROM user;
+  `)
+  db.prepare('INSERT INTO user (id) VALUES (?)').run(userA)
+  db.prepare('INSERT INTO user (id) VALUES (?)').run(userB)
+}
+
+beforeAll(() => {
+  db.exec('CREATE TABLE IF NOT EXISTS user (id TEXT PRIMARY KEY)')
+  initProjectSchema()
+})
+
+beforeEach(prepareDatabase)
+
+afterAll(() => {
+  db.close()
+  rmSync(databaseDirectory, { recursive: true, force: true })
+})
+
+describe('createProject', () => {
+  it('fills environment defaults and starts a default thread', () => {
+    const created = project(userA, {
+      name: '  checkout-lab  ',
+      description: '   ',
+      environment: 'staging',
+      directory: '  /srv/checkout  ',
+    })
+
+    expect(created).toMatchObject({
+      name: 'checkout-lab',
+      description: 'No description yet.',
+      environment: 'staging',
+      provider: 'GCP',
+      region: 'europe-west4',
+      directory: '/srv/checkout',
+      accessNotes: '',
+      onboardingCompletedAt: null,
+    })
+    expect(created.id).toMatch(/^prj_/)
+
+    const threads = store.listThreads(userA, created.id)
+    expect(threads).toHaveLength(1)
+    expect(threads[0]).toMatchObject({
+      projectId: created.id,
+      title: 'New conversation',
+    })
+  })
+
+  it('uses the production and development defaults', () => {
+    expect(
+      project(userA, {
+        name: 'payments',
+        description: '',
+        environment: 'production',
+      }),
+    ).toMatchObject({ provider: 'AWS', region: 'eu-central-1' })
+
+    expect(
+      project(userA, {
+        name: 'local',
+        description: '',
+        environment: 'development',
+      }),
+    ).toMatchObject({ provider: 'Local', region: 'kind-rig-dev' })
+  })
+
+  it('rejects names outside 2-48 characters', () => {
+    expect(() =>
+      project(userA, { name: 'x', description: '', environment: 'staging' }),
+    ).toThrow(/between 2 and 48/)
+    expect(() =>
+      project(userA, {
+        name: 'x'.repeat(49),
+        description: '',
+        environment: 'staging',
+      }),
+    ).toThrow(/between 2 and 48/)
+  })
+
+  it('rejects a duplicate name for the same user only', () => {
+    project(userA, {
+      name: 'checkout-lab',
+      description: '',
+      environment: 'staging',
+    })
+
+    expect(() =>
+      project(userA, {
+        name: 'checkout-lab',
+        description: '',
+        environment: 'staging',
+      }),
+    ).toThrow(store.ProjectNameConflict)
+
+    expect(() =>
+      project(userB, {
+        name: 'checkout-lab',
+        description: '',
+        environment: 'staging',
+      }),
+    ).not.toThrow()
+  })
+})
+
+describe('project scoping', () => {
+  it('never returns another user\'s projects', () => {
+    const created = project(userA)
+
+    expect(store.listProjects(userA)).toHaveLength(1)
+    expect(store.listProjects(userB)).toEqual([])
+    expect(store.getProject(userB, created.id)).toBeNull()
+    expect(store.updateProject(userB, created.id, { accessNotes: 'x' })).toBeNull()
+  })
+
+  it('updates only the supplied onboarding fields', () => {
+    const created = project(userA)
+
+    const updated = store.updateProject(userA, created.id, {
+      directory: '  /srv/demo  ',
+      accessNotes: '  make up  ',
+      complete: true,
+    })
+
+    expect(updated).toMatchObject({
+      directory: '/srv/demo',
+      accessNotes: 'make up',
+    })
+    expect(updated?.onboardingCompletedAt).toEqual(expect.any(Number))
+
+    const completedAt = updated?.onboardingCompletedAt
+    const later = store.updateProject(userA, created.id, {
+      accessNotes: 'make dev',
+    })
+    expect(later?.accessNotes).toBe('make dev')
+    expect(later?.directory).toBe('/srv/demo')
+    expect(later?.onboardingCompletedAt).toBe(completedAt)
+  })
+
+  it('returns null for an unknown project', () => {
+    expect(store.getProject(userA, 'prj_missing')).toBeNull()
+    expect(store.updateProject(userA, 'prj_missing', { complete: true })).toBeNull()
+  })
+})
+
+describe('threads and runs', () => {
+  it('persists both messages and the running run', () => {
+    const created = project(userA)
+    const thread = store.listThreads(userA, created.id)[0]!
+
+    const detail = store.createRun(userA, created.id, thread.id, {
+      id: 'run_1',
+      userMessageId: 'msg_user',
+      assistantMessageId: 'msg_assistant',
+      message: 'deploy the new release',
+      runtime: 'live',
+      model: 'hy4-flash',
+    })
+
+    expect(detail.thread.title).toBe('deploy the new release')
+    expect(detail.messages.map((message) => message.role)).toEqual([
+      'user',
+      'assistant',
+    ])
+    expect(detail.messages[0]).toMatchObject({
+      id: 'msg_user',
+      content: 'deploy the new release',
+      runId: 'run_1',
+    })
+    expect(detail.messages[1]).toMatchObject({
+      id: 'msg_assistant',
+      content: '',
+      status: 'planning',
+      runId: 'run_1',
+    })
+    expect(detail.runs[0]).toMatchObject({
+      id: 'run_1',
+      status: 'running',
+      runtime: 'live',
+      model: 'hy4-flash',
+      usage: null,
+      finishedAt: null,
+    })
+  })
+
+  it('finalizes a run with content, usage, tools and events', () => {
+    const created = project(userA)
+    const thread = store.listThreads(userA, created.id)[0]!
+    store.createRun(userA, created.id, thread.id, {
+      id: 'run_1',
+      userMessageId: 'msg_user',
+      assistantMessageId: 'msg_assistant',
+      message: 'check the gateway',
+      runtime: 'mock',
+    })
+
+    const finished = finishRun(userA, 'run_1', {
+      status: 'done',
+      content: 'The gateway is healthy.',
+      usage: { inputTokens: 120, outputTokens: 30 },
+      tools: [
+        {
+          id: 'tool_1',
+          name: 'read_file',
+          detail: 'README.md',
+          state: 'done',
+        },
+      ],
+      events: [
+        { type: 'status', status: 'planning' },
+        { type: 'text', delta: 'The gateway is healthy.' },
+        { type: 'done', usage: { inputTokens: 120, outputTokens: 30 } },
+      ],
+    })
+
+    expect(finished).toMatchObject({
+      id: 'run_1',
+      status: 'done',
+      usage: { inputTokens: 120, outputTokens: 30 },
+      error: null,
+    })
+    expect(finished?.finishedAt).toEqual(expect.any(Number))
+
+    const detail = store.getThread(userA, thread.id)!
+    const assistant = detail.messages.find((message) => message.role === 'assistant')
+    expect(assistant).toMatchObject({
+      content: 'The gateway is healthy.',
+      status: 'done',
+      usage: { inputTokens: 120, outputTokens: 30 },
+    })
+    expect(assistant?.tools).toEqual([
+      expect.objectContaining({ name: 'read_file', detail: 'README.md' }),
+    ])
+
+    const events = db
+      .prepare('SELECT seq, type FROM run_event WHERE run_id = ? ORDER BY seq')
+      .all('run_1')
+    expect(events).toEqual([
+      { seq: 1, type: 'status' },
+      { seq: 2, type: 'text' },
+      { seq: 3, type: 'done' },
+    ])
+    expect(store.listRuns(userA, created.id)).toHaveLength(1)
+    expect(store.listRuns(userA, created.id)[0]?.status).toBe('done')
+  })
+
+  it('can finish a run as cancelled or failed', () => {
+    const created = project(userA)
+    const thread = store.listThreads(userA, created.id)[0]!
+    for (const [index, status] of (['cancelled', 'error'] as const).entries()) {
+      store.createRun(userA, created.id, thread.id, {
+        id: `run_${status}`,
+        userMessageId: `msg_user_${index}`,
+        assistantMessageId: `msg_assistant_${index}`,
+        message: `run ${status}`,
+        runtime: 'mock',
+      })
+      const finished = finishRun(userA, `run_${status}`, {
+        status,
+        error: status === 'error' ? 'Agent service unavailable.' : null,
+      })
+      expect(finished).toMatchObject({
+        status,
+        error: status === 'error' ? 'Agent service unavailable.' : null,
+      })
+    }
+  })
+
+  it('rejects a thread that belongs to another project or user', () => {
+    const first = project(userA, {
+      name: 'first',
+      description: '',
+      environment: 'staging',
+    })
+    const second = project(userA, {
+      name: 'second',
+      description: '',
+      environment: 'staging',
+    })
+    const thread = store.listThreads(userA, first.id)[0]!
+
+    expect(() =>
+      store.createRun(userA, second.id, thread.id, {
+        id: 'run_1',
+        userMessageId: 'msg_user',
+        assistantMessageId: 'msg_assistant',
+        message: 'hello',
+        runtime: 'mock',
+      }),
+    ).toThrow(/Thread not found/)
+
+    expect(() => store.getThread(userB, thread.id)).not.toThrow()
+    expect(store.getThread(userB, thread.id)).toBeNull()
+    expect(finishRun(userB, 'run_1', { status: 'done' })).toBeNull()
+  })
+
+  it('recreates the default thread when a project has none', () => {
+    const created = project(userA)
+    db.prepare('DELETE FROM thread WHERE project_id = ?').run(created.id)
+
+    const detail = store.getProjectThread(userA, created.id)
+    expect(detail?.thread.projectId).toBe(created.id)
+    expect(store.listThreads(userA, created.id)).toHaveLength(1)
+  })
+})
