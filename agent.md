@@ -92,12 +92,12 @@ Composer → window.rig.sendChat({ runId, projectId, message, history })
 
 ## Next steps
 
-Tracked in GitHub issues: <https://github.com/DZiniar/rig/issues>.
+Tracked in GitHub issues: <https://github.com/DZiniar/rig-infrastructure-agent/issues>.
 
-1. Sidecar auto-start and reconnect; spawn `uv run` from desktop — [#1](https://github.com/DZiniar/rig/issues/1).
-2. Social sign-in in the desktop — [#2](https://github.com/DZiniar/rig/issues/2).
-3. Multiple threads per project (DB and API ready) — [#3](https://github.com/DZiniar/rig/issues/3).
-4. Backoffice: projects, agent runs, token spend, admin management — [#4](https://github.com/DZiniar/rig/issues/4).
-5. Approvals: tool risk (`read` / `write` / `destructive`), dialog, run log — [#5](https://github.com/DZiniar/rig/issues/5).
-6. More tools: AWS read-only, `terraform plan`, `kubectl get` — [#6](https://github.com/DZiniar/rig/issues/6).
-7. Packaging: electron-builder, icon, signing, sidecar — [#7](https://github.com/DZiniar/rig/issues/7).
+1. Sidecar auto-start and reconnect; spawn `uv run` from desktop — [#1](https://github.com/DZiniar/rig-infrastructure-agent/issues/1).
+2. Social sign-in in the desktop — [#2](https://github.com/DZiniar/rig-infrastructure-agent/issues/2).
+3. Multiple threads per project (DB and API ready) — [#3](https://github.com/DZiniar/rig-infrastructure-agent/issues/3).
+4. Backoffice: projects, agent runs, token spend, admin management — [#4](https://github.com/DZiniar/rig-infrastructure-agent/issues/4).
+5. Approvals: tool risk (`read` / `write` / `destructive`), dialog, run log — [#5](https://github.com/DZiniar/rig-infrastructure-agent/issues/5).
+6. More tools: AWS read-only, `terraform plan`, `kubectl get` — [#6](https://github.com/DZiniar/rig-infrastructure-agent/issues/6).
+7. Packaging: electron-builder, icon, signing, sidecar — [#7](https://github.com/DZiniar/rig-infrastructure-agent/issues/7).

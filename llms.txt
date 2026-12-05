@@ -1,4 +1,4 @@
-# Rig
+# Rig — Infrastructure Agent Harness
 
 > Rig is an infrastructure harness: an Electron desktop app where a user opens a
 > project, talks to an AI agent that sees the project context, and approves what
@@ -6,7 +6,7 @@
 > landing page, an admin backoffice, a Hono + Better Auth + SQLite API, a Python
 > FastAPI + LangGraph agent, and read-only workspace tools in Go.
 
-Canonical repository: https://github.com/DZiniar/rig
+Canonical repository: https://github.com/DZiniar/rig-infrastructure-agent
 
 ## Start here
 

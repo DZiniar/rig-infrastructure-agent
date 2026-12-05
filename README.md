@@ -1,4 +1,4 @@
-# Rig
+# Rig — Infrastructure Agent Harness
 
 **An infrastructure harness: open a project, talk to an agent that sees its
 context, approve what it does.**

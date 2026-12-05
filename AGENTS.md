@@ -2,13 +2,13 @@
 
 Entry point for AI agents and reviewers who need to understand Rig quickly.
 
-**Rig is an infrastructure harness**: an Electron desktop app where a user opens a
+**Rig is an AI infrastructure agent harness**: an Electron desktop app where a user opens a
 project, talks to an agent that sees the project context, and approves what it
 does. Around it: a public landing and user portal, an admin backoffice, a Hono
 API with real auth and SQLite, a Python LangGraph agent, and read-only workspace
 tools in Go. MIT licensed.
 
-- Repository: <https://github.com/DZiniar/rig>
+- Repository: <https://github.com/DZiniar/rig-infrastructure-agent>
 - Read next: [README.md](./README.md) (architecture, screenshots, backend principles)
 - Scope: the full stack is in this repository; nothing is kept private.
 
