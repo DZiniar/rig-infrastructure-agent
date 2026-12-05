@@ -91,10 +91,12 @@ Composer → window.rig.sendChat({ runId, projectId, message, history })
 
 ## Next steps
 
-1. Sidecar auto-start and reconnect; spawn `uv run` from desktop.
-2. Social sign-in in the desktop.
-3. Multiple threads per project (DB and API ready).
-4. Backoffice: projects, agent runs, token spend, admin management.
-5. Approvals: tool risk (`read` / `write` / `destructive`), dialog, run log.
-6. More tools: AWS read-only, `terraform plan`, `kubectl get`.
-7. Packaging: electron-builder, icon, signing, sidecar.
+Tracked in GitHub issues: <https://github.com/DZiniar/rig/issues>.
+
+1. Sidecar auto-start and reconnect; spawn `uv run` from desktop — [#1](https://github.com/DZiniar/rig/issues/1).
+2. Social sign-in in the desktop — [#2](https://github.com/DZiniar/rig/issues/2).
+3. Multiple threads per project (DB and API ready) — [#3](https://github.com/DZiniar/rig/issues/3).
+4. Backoffice: projects, agent runs, token spend, admin management — [#4](https://github.com/DZiniar/rig/issues/4).
+5. Approvals: tool risk (`read` / `write` / `destructive`), dialog, run log — [#5](https://github.com/DZiniar/rig/issues/5).
+6. More tools: AWS read-only, `terraform plan`, `kubectl get` — [#6](https://github.com/DZiniar/rig/issues/6).
+7. Packaging: electron-builder, icon, signing, sidecar — [#7](https://github.com/DZiniar/rig/issues/7).
