@@ -144,6 +144,68 @@ This repository's `.env.example` only covers what the clients need
 (`RIG_API_URL`, `AGENT_SERVICE_URL`, `AGENT_SERVICE_TOKEN`, timeouts). Never put
 `OPENCODE_API_KEY` or `BETTER_AUTH_SECRET` in a client build.
 
+## Backend principles
+
+The server side is small on purpose. It is built around a few rules that keep
+the clients dumb and the data safe.
+
+**One writer, one source of truth.** The API is the only service that writes to
+storage. Sessions, users, projects, threads, messages, runs and run events all
+live in one SQLite database (`better-sqlite3`) with explicit migrations; the
+agent service keeps no state between runs. Anything the desktop shows after a
+restart comes from the API, not from files in the app.
+
+**Rows are owned by a user.** Every project, thread, run and message carries
+`user_id` from the session; queries filter by it, so a guessed id from another
+account returns nothing. The admin routes are the exception and are gated
+separately by `ADMIN_EMAILS`, with every privileged action written to
+`admin_audit`.
+
+**Persist first, stream second, finalize last.** `POST /api/threads/:id/runs`
+creates the user message and a `running` run before the agent is called, so a
+dropped connection cannot lose the prompt. Events are collected while streaming
+and written as one batch with the final status and token usage in
+`PATCH /api/runs/:id`. A run is therefore always either absent, `running`, or
+finished with its full event log — never half-written.
+
+**The protocol is the contract.** The agent returns `status`, `tool`, `text`,
+`done`, `error` over NDJSON; the API stores the same shape and the desktop
+renderer consumes the same `ChatEvent` union from `packages/shared`. Replacing
+the model, the runtime or the mock does not touch the UI or the database schema.
+Unknown event types are ignored rather than fatal.
+
+**The agent is stateless and tool-driven.** LangGraph runs one request at a
+time, receives the project root, the access notes and the permissions file, and
+calls tools as executables with a small JSON CLI (`list`, `read`, `search`).
+Tools enforce their own boundaries: paths must stay inside the workspace unless
+`.rig/permissions.json` allows external reads, symlink escapes are rejected, and
+`.env`, private keys and certificates are refused. Adding a tool means adding a
+binary, not changing the event protocol.
+
+**Secrets stay server-side.** Model keys, the auth secret and the agent token
+exist only in the box's environment and in the API/agent containers. Clients
+never receive them: the desktop gets a 15-minute JWT and an encrypted refresh
+cookie, and a built frontend contains no runtime configuration at all. The agent
+accepts calls only with `x-agent-token` or from loopback; the API is not
+published outside the Docker network.
+
+**Auth is a real session, not a demo flag.** Better Auth email/password with a
+server-side session, refresh and access tokens, and no anonymous plugin. Old
+anonymous sessions are rejected. The shared demo account is created only when
+`DEMO_ACCESS` is on, which is meant for local and staging, not production.
+
+**Same-origin by construction.** Each frontend container proxies `/api` to the
+API, so cookies do not need CORS, `SameSite` works as intended and the API can
+stay on the internal network. The only published ports are the two web
+frontends.
+
+**Independent services, simple operations.** Four containers on one Docker
+network, one named volume, health endpoints on every service, `restart:
+unless-stopped`, configuration through environment variables. Losing the agent
+degrades the desktop to the mock instead of breaking the app; losing the API
+degrades it to in-memory projects. There is no message broker or cache to
+operate, because at this scale SQLite plus HTTP is the whole system.
+
 ## Local development
 
 ```sh
