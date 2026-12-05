@@ -1,4 +1,4 @@
-# Rig frontends — one entry point for development.
+# Rig — a single entry point for development.
 # Run: make dev
 # Skip an app: make dev SKIP=desktop
 # List targets: make help
@@ -10,26 +10,24 @@ SKIP ?=
 
 .DEFAULT_GOAL := help
 
-.PHONY: help install tools tools-test env dev nix-dev dev-web dev-backoffice dev-desktop build typecheck docker-up docker-down
+.PHONY: help install tools env dev nix-dev dev-api dev-agent dev-web dev-backoffice dev-desktop build typecheck docker-up docker-down
 
 help: ## show the command list
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
-install: ## install JS dependencies
+install: ## install JS and Python dependencies
 	$(PNPM) install
+	uv sync --directory apps/agent
 
-tools: ## build the Go workspace tools into bin/ (needs Go 1.25+)
+tools: ## build the Go tools into bin/ (needs Go 1.25+)
 	@command -v $(GO) >/dev/null 2>&1 || { echo "$(GO) not found; install Go to build the workspace tools" >&2; exit 1; }
 	@mkdir -p bin
 	$(GO) -C tools build -trimpath -o ../bin/rig-fs ./fs
 
-tools-test: ## run the Go tool tests
-	$(GO) -C tools test ./...
-
 env: ## create .env from .env.example if .env does not exist yet
-	@test -f .env || (cp .env.example .env && echo "created .env — point it at the API")
+	@test -f .env || (cp .env.example .env && echo "created .env — fill in the secrets")
 
-dev: ## run web, backoffice and desktop
+dev: ## run all apps: api, agent, backoffice, web, desktop
 	@if [ -e /etc/NIXOS ] && [ -z "$$IN_NIX_SHELL" ] && [ -z "$$NO_NIX" ]; then \
 		case ",$(SKIP)," in \
 			*",desktop,"*) : ;; \
@@ -37,10 +35,16 @@ dev: ## run web, backoffice and desktop
 			   exec nix-shell --run 'make dev SKIP="$(SKIP)"' ;; \
 		esac; \
 	fi
-	SKIP="$(SKIP)" $(PNPM) dev
+	SKIP="$(SKIP)" $(PNPM) dev:all
 
 nix-dev: ## run everything in nix-shell if the auto-start did not work
 	nix-shell --run 'make dev SKIP="$(SKIP)"'
+
+dev-api: ## API only (http://localhost:8787)
+	$(PNPM) dev:api
+
+dev-agent: ## agent only (http://127.0.0.1:8788)
+	$(PNPM) dev:agent
 
 dev-web: ## user portal only (http://localhost:5175)
 	$(PNPM) dev:web
@@ -49,7 +53,7 @@ dev-backoffice: ## admin only (http://localhost:5174/admin/)
 	$(PNPM) dev:backoffice
 
 dev-desktop: ## desktop app only (Electron)
-	$(PNPM) dev:desktop
+	$(PNPM) dev
 
 build: ## build all packages
 	$(PNPM) build
@@ -57,7 +61,7 @@ build: ## build all packages
 typecheck: ## type-check
 	$(PNPM) typecheck
 
-docker-up: ## start web and admin in Docker (joins the `rig` network)
+docker-up: ## start everything in Docker
 	docker compose up --build
 
 docker-down: ## stop the Docker stack

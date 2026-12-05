@@ -1,0 +1,322 @@
+"""HTTP surface of the Rig agent service.
+
+`POST /run` streams Rig's existing `ChatEvent` shape as newline-delimited JSON:
+`status`, `tool`, `text`, `done` and `error`, one JSON object per line. The
+Electron main process can forward these unchanged once the mock producer is
+swapped for this service.
+"""
+
+import asyncio
+import hmac
+import ipaddress
+import json
+import logging
+from collections.abc import AsyncIterator
+from typing import Any, Literal
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import StreamingResponse
+from langchain_core.messages import AIMessage, HumanMessage
+from pydantic import BaseModel, Field
+
+from .agents import project_context, system_prompt
+from .config import settings
+from .graph import build_graph, build_model
+from .tools import build_workspace_tools, read_permissions
+
+logger = logging.getLogger("rig_agent")
+
+app = FastAPI(title="Rig agent service", version="0.1.0")
+
+
+class Turn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str
+
+
+class ReadPermissions(BaseModel):
+    workspace: bool = True
+    external: bool = False
+
+
+class PermissionsContext(BaseModel):
+    """Parsed `.rig/permissions.json`; the desktop owns the file."""
+
+    version: int = 1
+    read: ReadPermissions = Field(default_factory=ReadPermissions)
+
+
+class ProjectContext(BaseModel):
+    """The project the chat belongs to; it is part of the agent's context."""
+
+    id: str | None = None
+    name: str | None = None
+    description: str | None = None
+    environment: str | None = None
+    provider: str | None = None
+    region: str | None = None
+    directory: str | None = None
+    accessNotes: str | None = None
+    permissions: PermissionsContext | None = None
+
+
+class RunRequest(BaseModel):
+    runId: str = Field(min_length=1, max_length=120)
+    projectId: str | None = None
+    message: str = Field(min_length=1, max_length=4000)
+    history: list[Turn] = Field(default_factory=list)
+    project: ProjectContext | None = None
+
+
+def encode(event: dict[str, Any]) -> bytes:
+    """One NDJSON line, UTF-8 so non-ASCII answers survive unchanged."""
+    return (json.dumps(event, ensure_ascii=False) + "\n").encode()
+
+
+def _is_loopback(host: str) -> bool:
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return host in {"localhost", "testclient"}
+
+
+def require_agent_auth(request: Request) -> None:
+    """Only the Node API or the Electron main process may start runs.
+
+    With `AGENT_SERVICE_TOKEN` set, every call must carry it in
+    `x-agent-token`. Without it the service accepts loopback callers only,
+    which keeps local development working while a port exposed on a network
+    cannot be used to spend the model key.
+    """
+    if settings.service_token:
+        provided = request.headers.get("x-agent-token", "")
+        if not hmac.compare_digest(provided, settings.service_token):
+            raise HTTPException(status_code=401, detail="Unauthorized agent request.")
+        return
+
+    client = request.client.host if request.client else ""
+    if not _is_loopback(client):
+        raise HTTPException(
+            status_code=401,
+            detail=(
+                "Set AGENT_SERVICE_TOKEN to call the agent service from a "
+                "non-loopback client."
+            ),
+        )
+
+
+def chunk_text(chunk: Any) -> str:
+    """Text of a streamed chunk; reasoning tokens are not part of the answer."""
+    content = getattr(chunk, "content", "")
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for block in content:
+            if isinstance(block, dict) and block.get("type") in (
+                "text",
+                "text_delta",
+            ):
+                parts.append(str(block.get("text", "")))
+        return "".join(parts)
+    return ""
+
+
+def tool_args(event: dict[str, Any]) -> dict[str, Any]:
+    """Arguments of a tool that is starting, across LangGraph event shapes."""
+    data = event.get("data") or {}
+    raw = data.get("input")
+    if isinstance(raw, dict):
+        nested = raw.get("args")
+        return nested if isinstance(nested, dict) else raw
+    if isinstance(raw, list):
+        for item in raw:
+            if isinstance(item, dict) and isinstance(item.get("args"), dict):
+                return item["args"]
+    return {}
+
+
+def chunk_usage(value: Any) -> tuple[int, int] | None:
+    """Input/output token counts reported by the provider, when present."""
+    usage = getattr(value, "usage_metadata", None)
+    if not usage and isinstance(value, dict):
+        usage = value.get("usage_metadata")
+    if not usage:
+        return None
+    return int(usage.get("input_tokens", 0)), int(usage.get("output_tokens", 0))
+
+
+def tool_detail(args: dict[str, Any]) -> str:
+    """A short, safe label for the tool strip."""
+    for key in ("command", "resource", "query", "path", "name"):
+        value = args.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()[:160]
+    return "read-only"
+
+
+async def run_agent(body: RunRequest, request: Request) -> AsyncIterator[bytes]:
+    model = build_model(settings, body.runId)
+
+    project = body.project
+    context = project_context(
+        name=project.name if project else None,
+        environment=project.environment if project else None,
+        provider=project.provider if project else None,
+        region=project.region if project else None,
+        description=project.description if project else None,
+        directory=project.directory if project else None,
+        access_notes=project.accessNotes if project else None,
+    )
+    permissions_payload = (
+        project.permissions.model_dump()
+        if project and project.permissions
+        else None
+    )
+    tools = build_workspace_tools(
+        project.directory if project else None,
+        permissions_payload,
+    )
+    workspace_read, external_read = read_permissions(permissions_payload)
+    prompt = system_prompt(
+        tools_available=bool(tools),
+        workspace_read=workspace_read,
+        external_read=external_read,
+    )
+    if context:
+        prompt = f"{prompt}\n\n{context}"
+
+    graph = build_graph(model, tools, prompt)
+
+    messages = [
+        HumanMessage(content=turn.content)
+        if turn.role == "user"
+        else AIMessage(content=turn.content)
+        for turn in body.history
+    ]
+    messages.append(HumanMessage(content=body.message))
+
+    statuses: set[str] = set()
+    answered = False
+    usage = (0, 0)
+
+    try:
+        async for event in graph.astream_events(
+            {"messages": messages},
+            version="v2",
+            config={"recursion_limit": 16},
+        ):
+            if await request.is_disconnected():
+                return
+
+            kind = event.get("event")
+
+            if kind == "on_chain_start" and event.get("name") == "LangGraph":
+                if "planning" not in statuses:
+                    statuses.add("planning")
+                    yield encode({"type": "status", "status": "planning"})
+                continue
+
+            if kind == "on_chat_model_start":
+                if "thinking" not in statuses:
+                    statuses.add("thinking")
+                    yield encode({"type": "status", "status": "thinking"})
+                continue
+
+            if kind == "on_tool_start":
+                name = str(event.get("name") or "")
+                args = tool_args(event)
+                yield encode(
+                    {
+                        "type": "tool",
+                        "tool": {
+                            "id": str(event.get("run_id") or name),
+                            "name": name,
+                            "detail": tool_detail(args),
+                            "state": "running",
+                        },
+                    }
+                )
+                continue
+
+            if kind == "on_tool_end":
+                name = str(event.get("name") or "")
+                yield encode(
+                    {
+                        "type": "tool",
+                        "tool": {
+                            "id": str(event.get("run_id") or name),
+                            "name": name,
+                            "detail": "done",
+                            "state": "done",
+                        },
+                    }
+                )
+                # The model reads the tool output next; show that it is working
+                # instead of leaving the old tool status on screen.
+                yield encode({"type": "status", "status": "thinking"})
+                continue
+
+            if kind == "on_chat_model_stream":
+                text = chunk_text(event["data"]["chunk"])
+                if text:
+                    if not answered:
+                        answered = True
+                        yield encode({"type": "status", "status": "executing"})
+                    yield encode({"type": "text", "delta": text})
+                continue
+
+            if kind == "on_chat_model_end":
+                reported = chunk_usage(event["data"].get("output"))
+                if reported:
+                    usage = reported
+                continue
+    except asyncio.CancelledError:
+        # The client went away; nothing else to flush.
+        raise
+    except Exception as error:
+        logger.exception("Agent run failed")
+        yield encode(
+            {
+                "type": "error",
+                "message": "The agent run failed. Check the service log.",
+            }
+        )
+        return
+
+    yield encode(
+        {
+            "type": "done",
+            "usage": {
+                "inputTokens": usage[0],
+                "outputTokens": usage[1],
+            },
+        }
+    )
+
+
+@app.get("/health")
+async def health() -> dict[str, Any]:
+    return {
+        "ok": True,
+        "service": "rig-agent",
+        "model": settings.model,
+        "configured": settings.api_key is not None,
+    }
+
+
+@app.post("/run")
+async def run(body: RunRequest, request: Request) -> StreamingResponse:
+    require_agent_auth(request)
+
+    if not settings.api_key:
+        raise HTTPException(
+            status_code=503,
+            detail="OPENCODE_API_KEY is not set for the agent service.",
+        )
+
+    return StreamingResponse(
+        run_agent(body, request),
+        media_type="application/x-ndjson",
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    )

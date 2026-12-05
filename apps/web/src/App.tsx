@@ -79,7 +79,7 @@ export function App() {
     <Welcome
       me={me}
       adminUrl={config?.adminUrl ?? null}
-      agentEnabled={Boolean(config?.agentServiceUrl)}
+      agentEnabled={Boolean(config?.agentEnabled)}
       onSignOut={() => {
         void signOut().finally(() => {
           setView('landing')

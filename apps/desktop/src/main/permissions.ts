@@ -2,6 +2,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import {
   defaultProjectPermissions,
+  parseProjectPermissions,
   permissionsFileName,
   type Project,
   type ProjectPermissions,
@@ -14,43 +15,6 @@ import { isUsableDirectory } from './project-setup'
  * owns it because the renderer has no filesystem access; the API never stores
  * it, so it survives a database reset and can be committed with the project.
  */
-
-function parsePermissions(text: string): ProjectPermissions {
-  let raw: unknown
-  try {
-    raw = JSON.parse(text)
-  } catch {
-    throw new Error('The permissions file is not valid JSON.')
-  }
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    throw new Error('The permissions file must contain a JSON object.')
-  }
-
-  const record = raw as Record<string, unknown>
-  if (record.version !== undefined && record.version !== 1) {
-    throw new Error('Unsupported permissions file version.')
-  }
-
-  const read = record.read
-  if (!read || typeof read !== 'object' || Array.isArray(read)) {
-    throw new Error('The permissions file has no "read" block.')
-  }
-
-  const readRecord = read as Record<string, unknown>
-  return {
-    version: 1,
-    read: {
-      workspace:
-        typeof readRecord.workspace === 'boolean'
-          ? readRecord.workspace
-          : true,
-      external:
-        typeof readRecord.external === 'boolean'
-          ? readRecord.external
-          : false,
-    },
-  }
-}
 
 function missingFolder(project: Project): ProjectPermissionsState {
   return {
@@ -105,7 +69,7 @@ export async function inspectProjectPermissions(
       directory: project.directory,
       path,
       exists: true,
-      config: parsePermissions(text),
+      config: parseProjectPermissions(text),
       error: null,
     }
   } catch (error) {
@@ -135,7 +99,7 @@ export async function saveProjectPermissions(
 
   // Reuse the parser as the validator: the renderer is not trusted, and a bad
   // shape must not end up in a file the agent reads.
-  const config = parsePermissions(JSON.stringify(input))
+  const config = parseProjectPermissions(JSON.stringify(input))
   const path = join(project.directory, permissionsFileName)
 
   await mkdir(dirname(path), { recursive: true })

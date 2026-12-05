@@ -1,23 +1,26 @@
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import type {
-  ChatEvent,
-  ChatRequest,
-  Project,
-  ProjectPermissions,
+import {
+  parseChatEventChunk,
+  type ChatEvent,
+  type ChatRequest,
+  type Project,
+  type ProjectPermissions,
 } from '@rig/shared'
+import { apiAuthorization, apiBaseUrl } from './api-client'
 
 /**
- * Client for the agent service (FastAPI + LangGraph, running on the box).
+ * Client for the agent runtime.
  *
- * The service streams the same `ChatEvent` union as the mock, one JSON object
- * per line. Main uses it when a model key is configured and falls back to the
- * mock when the service is down, so the desktop stays usable without Python.
+ * The desktop never talks to the agent service directly: requests go to the
+ * API's `/api/agent` proxy, authenticated with the session's access token. The
+ * shared agent token and the internal agent URL stay on the server. The proxy
+ * streams the same NDJSON `ChatEvent` lines the mock produces, and the desktop
+ * falls back to the mock when the proxy reports the agent is down.
  */
 
 type AgentConfig = {
-  url: string
-  token: string | null
+  baseUrl: string
   timeoutMs: number
 }
 
@@ -26,8 +29,6 @@ export type AgentStatus = {
   url: string
   model?: string
 }
-
-const eventTypes = new Set(['status', 'tool', 'text', 'done', 'error'])
 
 /**
  * The desktop is started from `apps/desktop`, while `.env` lives at the
@@ -75,23 +76,25 @@ loadEnv()
 
 function config(): AgentConfig {
   return {
-    url: (process.env.AGENT_SERVICE_URL || 'http://127.0.0.1:8788').replace(
-      /\/$/,
-      '',
-    ),
-    token: process.env.AGENT_SERVICE_TOKEN || null,
+    baseUrl: apiBaseUrl(),
     timeoutMs: Number(process.env.AGENT_REQUEST_TIMEOUT || 120) * 1000,
   }
 }
 
-function headers(config: AgentConfig): Record<string, string> {
-  return config.token ? { 'x-agent-token': config.token } : {}
+async function authorization(): Promise<Record<string, string>> {
+  try {
+    return { authorization: await apiAuthorization() }
+  } catch {
+    // Not signed in: the proxy would answer 401 anyway.
+    return {}
+  }
 }
 
 function errorDetail(body: string): string {
   try {
-    const parsed = JSON.parse(body) as { detail?: unknown }
+    const parsed = JSON.parse(body) as { detail?: unknown; error?: unknown }
     if (typeof parsed.detail === 'string') return parsed.detail
+    if (typeof parsed.error === 'string') return parsed.error
   } catch {
     // Not JSON: fall through to the raw body.
   }
@@ -104,11 +107,11 @@ export async function probeAgent(): Promise<AgentStatus> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 1500)
   try {
-    const response = await fetch(`${agent.url}/health`, {
-      headers: headers(agent),
+    const response = await fetch(`${agent.baseUrl}/api/agent/health`, {
+      headers: await authorization(),
       signal: controller.signal,
     })
-    if (!response.ok) return { live: false, url: agent.url }
+    if (!response.ok) return { live: false, url: agent.baseUrl }
     const body = (await response.json()) as {
       ok?: boolean
       configured?: boolean
@@ -116,30 +119,19 @@ export async function probeAgent(): Promise<AgentStatus> {
     }
     return {
       live: Boolean(body.ok) && Boolean(body.configured),
-      url: agent.url,
+      url: agent.baseUrl,
       model: typeof body.model === 'string' ? body.model : undefined,
     }
   } catch {
-    return { live: false, url: agent.url }
+    return { live: false, url: agent.baseUrl }
   } finally {
     clearTimeout(timer)
   }
 }
 
-function parseEvent(line: string): ChatEvent | null {
-  try {
-    const event = JSON.parse(line) as ChatEvent
-    if (!event || typeof event !== 'object') return null
-    if (!eventTypes.has(event.type)) return null
-    return event
-  } catch {
-    return null
-  }
-}
-
 /**
- * `POST /run` with an NDJSON response. Every complete line is yielded as it
- * arrives; the caller forwards the events over IPC unchanged.
+ * `POST /api/agent/run` with an NDJSON response. Every complete line is yielded
+ * as it arrives; the caller forwards the events over IPC unchanged.
  */
 export async function* streamAgentRun(
   request: ChatRequest,
@@ -154,10 +146,10 @@ export async function* streamAgentRun(
   const timer = setTimeout(() => controller.abort(), agent.timeoutMs)
 
   try {
-    const response = await fetch(`${agent.url}/run`, {
+    const response = await fetch(`${agent.baseUrl}/api/agent/run`, {
       method: 'POST',
       headers: {
-        ...headers(agent),
+        ...(await authorization()),
         accept: 'application/x-ndjson',
         'content-type': 'application/json',
       },
@@ -192,31 +184,18 @@ export async function* streamAgentRun(
     const decoder = new TextDecoder()
     let buffer = ''
 
-    const emit = function* (): Generator<ChatEvent> {
-      let index = buffer.indexOf('\n')
-      while (index !== -1) {
-        const line = buffer.slice(0, index).trim()
-        buffer = buffer.slice(index + 1)
-        if (line) {
-          const event = parseEvent(line)
-          if (event) yield event
-        }
-        index = buffer.indexOf('\n')
-      }
-    }
-
     while (true) {
       const { done, value } = await reader.read()
       if (done) break
       buffer += decoder.decode(value, { stream: true })
-      yield* emit()
+      const parsed = parseChatEventChunk(buffer)
+      buffer = parsed.rest
+      for (const event of parsed.events) yield event
     }
 
     buffer += decoder.decode()
-    if (buffer.trim()) {
-      const event = parseEvent(buffer.trim())
-      if (event) yield event
-    }
+    const tail = parseChatEventChunk(`${buffer}\n`)
+    for (const event of tail.events) yield event
   } finally {
     clearTimeout(timer)
     signal.removeEventListener('abort', abort)

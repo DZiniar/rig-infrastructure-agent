@@ -18,7 +18,7 @@ import type {
 } from '@rig/shared'
 
 /**
- * Client for the Rig API (server side, running on the box).
+ * Client for the Rig API (`apps/api`).
  *
  * There are no guest accounts: every API call belongs to a real session. The
  * long-lived session cookie is the refresh credential and is encrypted with
@@ -224,6 +224,17 @@ async function ensureAccessToken(force = false): Promise<string> {
 
   accessToken = null
   return fetchAccessToken()
+}
+
+
+/** Base URL of the Rig API, exposed for the agent proxy client. */
+export function apiBaseUrl(): string {
+  return baseUrl()
+}
+
+/** Bearer header value for data routes, refreshing the token when needed. */
+export async function apiAuthorization(): Promise<string> {
+  return `Bearer ${await ensureAccessToken()}`
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {

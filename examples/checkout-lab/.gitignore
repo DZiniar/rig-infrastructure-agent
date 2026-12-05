@@ -1,0 +1,12 @@
+node_modules/
+coverage/
+
+# Generated secrets
+.env
+.env.*
+!.env.example
+*.pem
+
+# Local state
+*.log
+.DS_Store

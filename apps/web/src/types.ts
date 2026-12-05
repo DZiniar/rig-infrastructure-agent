@@ -1,4 +1,4 @@
-/** Wire types shared with the user-facing API. */
+/** Wire types shared with the user-facing API in `apps/api`. */
 
 export type Me = {
   user: {
@@ -18,7 +18,7 @@ export type RuntimeConfig = {
   /** Absolute link to the separate admin console, when one is configured. */
   adminUrl: string | null
   /** Empty when the Python agent sidecar is not wired up. */
-  agentServiceUrl: string | null
+  agentEnabled: boolean
 }
 
 export type Project = {

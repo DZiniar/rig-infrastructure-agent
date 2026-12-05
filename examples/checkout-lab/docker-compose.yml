@@ -1,0 +1,170 @@
+# checkout-lab: six mocked services behind one gateway.
+#
+# Everything is in memory on purpose. The stack exists to give Rig something
+# realistic to inspect on a test server, not to store real data.
+
+name: checkout-lab
+
+x-service-defaults: &service-defaults
+  restart: unless-stopped
+  networks:
+    - checkout
+  logging:
+    driver: json-file
+    options:
+      max-size: '5m'
+      max-file: '2'
+
+services:
+  gateway:
+    <<: *service-defaults
+    build: ./services/gateway
+    environment:
+      PORT: 8080
+      CATALOG_URL: http://catalog:8084
+      ORDERS_URL: http://orders:8081
+      PAYMENTS_URL: http://payments:8082
+      NOTIFICATIONS_URL: http://notifications:8083
+      LOGGER_URL: http://logger:8085
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:-dev-internal-token}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-dev-admin-token}
+      MOCK_LATENCY_MS: ${MOCK_LATENCY_MS:-0}
+    ports:
+      - '${GATEWAY_PORT:-18080}:8080'
+    depends_on:
+      catalog:
+        condition: service_healthy
+      orders:
+        condition: service_healthy
+      payments:
+        condition: service_healthy
+      notifications:
+        condition: service_healthy
+      logger:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+  catalog:
+    <<: *service-defaults
+    build: ./services/catalog
+    environment:
+      PORT: 8084
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:-dev-internal-token}
+      MOCK_LATENCY_MS: ${MOCK_LATENCY_MS:-0}
+      MOCK_FAILURE_RATE: ${MOCK_FAILURE_RATE:-0}
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:8084/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+  orders:
+    <<: *service-defaults
+    build: ./services/orders
+    environment:
+      PORT: 8081
+      CATALOG_URL: http://catalog:8084
+      PAYMENTS_URL: http://payments:8082
+      NOTIFICATIONS_URL: http://notifications:8083
+      LOGGER_URL: http://logger:8085
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:-dev-internal-token}
+      MOCK_LATENCY_MS: ${MOCK_LATENCY_MS:-0}
+      MOCK_FAILURE_RATE: ${MOCK_FAILURE_RATE:-0}
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:8081/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+  payments:
+    <<: *service-defaults
+    build: ./services/payments
+    environment:
+      PORT: 8082
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:-dev-internal-token}
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-dev-webhook-secret}
+      MOCK_LATENCY_MS: ${MOCK_LATENCY_MS:-0}
+      MOCK_FAILURE_RATE: ${MOCK_FAILURE_RATE:-0}
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:8082/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+  notifications:
+    <<: *service-defaults
+    build: ./services/notifications
+    environment:
+      PORT: 8083
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:-dev-internal-token}
+      MOCK_LATENCY_MS: ${MOCK_LATENCY_MS:-0}
+      MOCK_FAILURE_RATE: ${MOCK_FAILURE_RATE:-0}
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:8083/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+  logger:
+    <<: *service-defaults
+    build: ./services/logger
+    environment:
+      PORT: 8085
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:-dev-internal-token}
+      MOCK_LATENCY_MS: ${MOCK_LATENCY_MS:-0}
+      MOCK_FAILURE_RATE: ${MOCK_FAILURE_RATE:-0}
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:8085/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+networks:
+  checkout:
+    driver: bridge

@@ -556,7 +556,6 @@ async function streamReply(
   let threadId: string | null = null
   try {
     const detail = await loadThread(project.id)
-    const agent = await probeAgent()
     if (!detail.thread.id.startsWith('local_')) {
       threadId = detail.thread.id
       const withRun = await createRunInApi({
@@ -566,7 +565,7 @@ async function streamReply(
         message: request.message,
         userMessageId: request.userMessageId,
         assistantMessageId: request.assistantMessageId,
-        runtime: agent.live ? 'live' : 'mock',
+        runtime: process.env.OPENCODE_API_KEY ? 'live' : 'mock',
         model: process.env.AGENT_MODEL,
       })
       threadCache.set(project.id, withRun)
