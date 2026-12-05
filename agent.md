@@ -33,6 +33,7 @@ apps/desktop/
   src/preload/     contextBridge → typed window.rig
   src/renderer/    App, components (chat, pages, ui, dialogs), lib
 packages/shared/   types.ts, onboarding.ts, projects.ts, mock-agent.ts
+tools/             Go module, fs/main.go is rig-fs (read-only workspace tool)
 scripts/           dev-all.sh, verify-commits.sh
 ```
 

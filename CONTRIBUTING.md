@@ -81,6 +81,7 @@ apps/web/          landing and user portal
 apps/backoffice/   admin console
 apps/desktop/      Electron harness
 packages/shared/   types, event protocol, helpers
+tools/             Go read-only workspace tools (rig-fs)
 scripts/           dev runner and checks
 ```
 

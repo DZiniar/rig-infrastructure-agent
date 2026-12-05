@@ -18,7 +18,8 @@ same host (the box); their source is not in this repository.
 | `apps/desktop` — Electron app | `apps/api` — Hono + Better Auth + SQLite |
 | `apps/web` — landing and user portal | `apps/agent` — FastAPI + LangGraph |
 | `apps/backoffice` — admin console | `examples/checkout-lab` — mock target stack |
-| `packages/shared` — types, events, helpers | `tools/` — Go read-only workspace tools |
+| `packages/shared` — types, events, helpers | |
+| `tools/` — Go read-only workspace tools | |
 | Docker files for the two frontends | model keys, `.env`, SQLite data |
 
 The clients degrade gracefully when the server side is absent: the portal and
@@ -238,6 +239,34 @@ standalone serving; without Docker it is served by the API at `/admin`.
 The desktop is not containerised: `pnpm build`, then package
 `apps/desktop/out` with electron-builder (planned). It needs the API over HTTPS
 and, for live runs, the agent endpoint and token in its environment.
+
+## Workspace tools
+
+The agent's read-only tools are Go binaries in `bin/`, built from `tools/`
+(standard library only, one binary per tool). They are shipped here because
+they are as safe as the clients: no keys, no network, no writes.
+
+```sh
+make tools       # build bin/rig-fs (Go 1.25+)
+make tools-test  # go test ./...
+```
+
+| Command | What it does |
+| --- | --- |
+| `rig-fs list --root DIR [--depth N] [--max N] [PATH]` | entries with type, size and mtime; skips `.git`, `node_modules`, `.venv` and build output |
+| `rig-fs read --root DIR [--offset N] [--limit N] [--allow-workspace=BOOL] [--allow-external] PATH` | UTF-8 text in line ranges; external mode accepts absolute paths outside the root |
+| `rig-fs search --root DIR [--glob GLOB] [--regex] QUERY [PATH]` | matching lines with path and line number |
+
+Paths are relative to the root by default; absolute paths, `..` escapes and
+symlinks leaving the root are rejected unless `.rig/permissions.json` enables
+external reads. `list` and `search` always stay inside the workspace. `.env`,
+private keys and certificate files are refused, while `.env.example` stays
+readable.
+
+The agent service wraps each command as a LangGraph tool (`list_directory`,
+`read_file`, `search_workspace`), so the model sees normal tools and the UI
+shows the existing tool chips. A new tool is a new binary plus a thin Python
+wrapper — the event protocol and the renderer do not change.
 
 ## Design
 

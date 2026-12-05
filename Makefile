@@ -5,17 +5,26 @@
 
 SHELL := /bin/sh
 PNPM ?= pnpm
+GO ?= go
 SKIP ?=
 
 .DEFAULT_GOAL := help
 
-.PHONY: help install env dev nix-dev dev-web dev-backoffice dev-desktop build typecheck docker-up docker-down
+.PHONY: help install tools tools-test env dev nix-dev dev-web dev-backoffice dev-desktop build typecheck docker-up docker-down
 
 help: ## show the command list
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 install: ## install JS dependencies
 	$(PNPM) install
+
+tools: ## build the Go workspace tools into bin/ (needs Go 1.25+)
+	@command -v $(GO) >/dev/null 2>&1 || { echo "$(GO) not found; install Go to build the workspace tools" >&2; exit 1; }
+	@mkdir -p bin
+	$(GO) -C tools build -trimpath -o ../bin/rig-fs ./fs
+
+tools-test: ## run the Go tool tests
+	$(GO) -C tools test ./...
 
 env: ## create .env from .env.example if .env does not exist yet
 	@test -f .env || (cp .env.example .env && echo "created .env — point it at the API")
