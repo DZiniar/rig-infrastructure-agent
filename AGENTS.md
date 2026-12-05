@@ -1,0 +1,78 @@
+# AGENTS.md
+
+Entry point for AI agents and reviewers who need to understand Rig quickly.
+
+**Rig is an infrastructure harness**: an Electron desktop app where a user opens a
+project, talks to an agent that sees the project context, and approves what it
+does. Around it: a public landing and user portal, an admin backoffice, a Hono
+API with real auth and SQLite, a Python LangGraph agent, and read-only workspace
+tools in Go. MIT licensed.
+
+- Repository: <https://github.com/DZiniar/rig>
+- Read next: [README.md](./README.md) (architecture, screenshots, backend principles)
+- Scope: the full stack is in this repository; nothing is kept private.
+
+## Fast path (what to look at)
+
+| Goal | File |
+| --- | --- |
+| Understand the product | [README.md](./README.md), [docs/screenshots/landing.png](./docs/screenshots/landing.png) |
+| Architecture and ports | README → “Architecture”, [docker-compose.yml](./docker-compose.yml) |
+| Backend decisions | README → “Backend principles” |
+| Agent runtime | [apps/agent/rig_agent/app.py](./apps/agent/rig_agent/app.py), [graph.py](./apps/agent/rig_agent/graph.py), [agents.py](./apps/agent/rig_agent/agents.py) |
+| Agent proxy and auth | [apps/api/src/routes/agent.ts](./apps/api/src/routes/agent.ts), [apps/api/src/middleware/session.ts](./apps/api/src/middleware/session.ts) |
+| Data model | [apps/api/src/schema.ts](./apps/api/src/schema.ts), [project-store.ts](./apps/api/src/project-store.ts) |
+| Desktop IPC and agent client | [apps/desktop/src/main/index.ts](./apps/desktop/src/main/index.ts), [agent-client.ts](./apps/desktop/src/main/agent-client.ts), [preload/index.ts](./apps/desktop/src/preload/index.ts) |
+| Shared contracts | [packages/shared/src/types.ts](./packages/shared/src/types.ts), [events.ts](./packages/shared/src/events.ts), [permissions.ts](./packages/shared/src/permissions.ts) |
+| Tool sandbox | [tools/fs/main.go](./tools/fs/main.go) |
+| Tests | [packages/shared/src/*.test.ts](./packages/shared/src), [apps/api/src](./apps/api/src), `tools/fs/main_test.go`, `apps/agent/tests` |
+| History and rules | [CONTRIBUTING.md](./CONTRIBUTING.md), `git log --oneline` |
+
+## Run it
+
+```sh
+pnpm install
+uv sync --directory apps/agent
+make tools
+cp .env.example .env      # BETTER_AUTH_SECRET, OPENCODE_API_KEY
+make dev                  # api + agent + web + backoffice + desktop
+```
+
+Web only: `pnpm dev:web`. Docker: `docker compose up --build`.
+
+## Verify it
+
+```sh
+pnpm typecheck
+pnpm build
+pnpm test        # vitest: shared contracts, API store, desktop, web
+make test-go     # Go tools
+make test-agent  # Python agent helpers
+make ci          # all of the above, the same set GitHub Actions runs
+```
+
+`.github/workflows/ci.yml` runs the workspace, Go tools, Python agent and
+`checkout-lab` checks on every push to `main` and every pull request.
+
+## Invariants worth checking
+
+- Clients never hold the agent token; the desktop calls `/api/agent/*` with a
+  session JWT, and the API proxies NDJSON to the agent.
+- The API is the only writer; SQLite rows are scoped by `user_id`.
+- A run is persisted before streaming and finalized in one batch.
+- The renderer is sandboxed (`contextIsolation`, `sandbox`, no `nodeIntegration`)
+  and talks only through the typed preload bridge.
+- The read tool rejects paths outside the workspace unless
+  `.rig/permissions.json` allows external reads, and always rejects `.env` and
+  private keys.
+- No secrets, build output or binaries in git.
+
+## Rules for agents
+
+See [CONTRIBUTING.md](./CONTRIBUTING.md). Conventional Commits, one meaningful
+change per commit, tests alongside behaviour, and signed commits only (`main`
+rejects unsigned pushes). Do not rewrite published history.
+
+## License
+
+MIT — [LICENSE](./LICENSE).

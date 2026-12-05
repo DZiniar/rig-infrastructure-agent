@@ -10,6 +10,10 @@ context, approve what it does.**
 
 ![Rig web portal](./docs/screenshots/landing.png)
 
+> **AI agents and reviewers:** start with [AGENTS.md](./AGENTS.md) — the
+> five-minute path through the code, the commands to verify it, and the
+> invariants to check. [llms.txt](./llms.txt) is the machine-readable index.
+
 Rig is a working monorepo for infrastructure work with an AI agent: an Electron
 desktop app, a public web portal with a landing page, an admin backoffice, a
 Hono API with real auth and SQLite, a Python agent runtime, and read-only
