@@ -8,6 +8,7 @@ export default defineConfig({
       'apps/api/src/**/*.test.ts',
       'apps/web/src/**/*.test.ts',
       'apps/desktop/src/main/**/*.test.ts',
+      'apps/desktop/src/renderer/src/lib/**/*.test.ts',
     ],
     exclude: ['**/node_modules/**', '**/dist/**', '**/out/**'],
     reporters: 'default',
