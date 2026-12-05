@@ -25,7 +25,7 @@ tools in Go. MIT licensed.
 | Desktop IPC and agent client | [apps/desktop/src/main/index.ts](./apps/desktop/src/main/index.ts), [agent-client.ts](./apps/desktop/src/main/agent-client.ts), [preload/index.ts](./apps/desktop/src/preload/index.ts) |
 | Shared contracts | [packages/shared/src/types.ts](./packages/shared/src/types.ts), [events.ts](./packages/shared/src/events.ts), [permissions.ts](./packages/shared/src/permissions.ts) |
 | Tool sandbox | [tools/fs/main.go](./tools/fs/main.go) |
-| Tests | [packages/shared/src/*.test.ts](./packages/shared/src), [apps/api/src](./apps/api/src), `tools/fs/main_test.go`, `apps/agent/tests` |
+| Tests | [packages/shared/src/*.test.ts](./packages/shared/src), [apps/api/src](./apps/api/src), [apps/web/src](./apps/web/src), [apps/desktop/src](./apps/desktop/src), `tools/fs/main_test.go`, `apps/agent/tests` |
 | History and rules | [CONTRIBUTING.md](./CONTRIBUTING.md), `git log --oneline` |
 
 ## Run it

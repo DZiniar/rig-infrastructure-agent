@@ -42,9 +42,10 @@ SSH key** → *Signing key*. Check a range before pushing:
 ## Tests
 
 - Node: `pnpm test` (vitest). Covers permission file parsing, NDJSON events,
-  the mock agent, project onboarding and permissions on disk, the API project
-  store, and the web pricing page.
-- Python: `make test-agent` (unittest) for the agent helpers.
+  the mock agent, project onboarding and permissions on disk, the API health
+  routes and project store, the web fetch wrapper, desktop formatting and the
+  pricing page.
+- Python: `make test-agent` (unittest) for the agent helpers and HTTP surface.
 - Go: `make test-go`.
 - CI: `.github/workflows/ci.yml` runs all of the above plus the production
   build on pushes and pull requests.
