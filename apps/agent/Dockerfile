@@ -1,3 +1,10 @@
+# The read-only workspace tools the agent calls are a Go binary. Build it in a
+# separate stage so the runtime image carries no Go toolchain.
+FROM golang:1.25-bookworm AS tools
+WORKDIR /src
+COPY tools ./tools
+RUN cd tools && CGO_ENABLED=0 go build -trimpath -o /out/rig-fs ./fs
+
 # uv ships a Python 3.14 interpreter, which `pyproject.toml` requires.
 FROM ghcr.io/astral-sh/uv:python3.14-bookworm-slim AS runner
 
@@ -10,6 +17,8 @@ COPY apps/agent/pyproject.toml apps/agent/uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 
 COPY apps/agent/rig_agent ./rig_agent
+COPY --from=tools /out/rig-fs /app/bin/rig-fs
+RUN chmod 755 /app/bin/rig-fs
 RUN uv sync --frozen --no-dev
 
 EXPOSE 8788
