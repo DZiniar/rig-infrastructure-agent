@@ -14,7 +14,9 @@
 ## Signed commits
 
 Every commit must be signed, so authorship can be verified. `main` has a
-ruleset that rejects unsigned commits.
+ruleset that rejects unsigned commits. Commit as the repository owner,
+`D. Ziniar <138187815+DZiniar@users.noreply.github.com>`, with the owner's SSH
+signing key; never commit under another identity.
 
 ```sh
 git config gpg.format ssh

@@ -85,6 +85,7 @@ Composer → window.rig.sendChat({ runId, projectId, message, history })
 ## Repository rules
 
 - Commit every change; no uncommitted changes after a task.
+- Author every commit as the repository owner (`D. Ziniar <138187815+DZiniar@users.noreply.github.com>`) and sign it with the owner's SSH key; never commit under another identity.
 - Conventional Commits, short and to the point; one commit = one meaningful unit.
 - No secrets, `node_modules`, `dist`, `out`.
 - Check build and linter before committing.
