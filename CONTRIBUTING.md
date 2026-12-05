@@ -8,7 +8,7 @@
 - Short imperative subject, no trailing period. Body when the reason is not
   obvious.
 - Keep the tree green: `pnpm typecheck`, `pnpm build` and `pnpm test` before
-  committing. `make tools-test` for the Go tools.
+  committing. `make test-go` and `make test-agent` cover the other runtimes.
 - Do not rewrite published history; `main` is protected against force-push.
 
 ## Signed commits
@@ -39,9 +39,13 @@ SSH key** → *Signing key*. Check a range before pushing:
 
 ## Tests
 
-- Node: `pnpm test` (vitest). Contracts worth covering: permission file
-  parsing, NDJSON event parsing, the mock agent, API route behaviour.
-- Go: `make tools-test`.
+- Node: `pnpm test` (vitest). Covers permission file parsing, NDJSON events,
+  the mock agent, project onboarding and permissions on disk, the API project
+  store, and the web pricing page.
+- Python: `make test-agent` (unittest) for the agent helpers.
+- Go: `make test-go`.
+- CI: `.github/workflows/ci.yml` runs all of the above plus the production
+  build on pushes and pull requests.
 - Add a test with the change that introduces behaviour worth protecting.
 
 ## What never goes into git

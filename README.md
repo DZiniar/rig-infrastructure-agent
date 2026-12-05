@@ -186,7 +186,7 @@ this scale SQLite plus HTTP is the whole system.
 
 ```sh
 make tools       # build bin/rig-fs
-make tools-test  # go test ./...
+make test-go     # go test ./...
 ```
 
 | Command | What it does |
@@ -242,6 +242,21 @@ make down
 - The desktop renderer runs sandboxed with context isolation and a CSP that
   allows only self and inline styles.
 - History is checked for secrets before publishing; keep `.env` out of git.
+
+## Tests and CI
+
+```sh
+pnpm test          # TypeScript: shared, API store, desktop main, web portal
+make test-agent    # Python agent helpers (unittest)
+make test-go       # Go workspace tools
+make ci            # typecheck + all tests + production build
+```
+
+GitHub Actions (`.github/workflows/ci.yml`) runs four jobs on every push to
+`main` and every pull request: the pnpm workspace (typecheck, tests, build), the
+Go tools (`go vet`, `go test -race`), the Python agent (unittest) and the
+`checkout-lab` services. No secrets are needed; the suites use temporary
+databases and folders.
 
 ## Contributing
 
