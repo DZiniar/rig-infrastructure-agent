@@ -9,6 +9,8 @@ API with real auth and SQLite, a Python LangGraph agent, and read-only workspace
 tools in Go. MIT licensed.
 
 - Repository: <https://github.com/DZiniar/rig-infrastructure-agent>
+- Live: <https://rig.dziniar.dev> · Admin: <https://admin.rig.dziniar.dev>
+- Deployment: [docs/deployment.md](./docs/deployment.md)
 - Read next: [README.md](./README.md) (architecture, screenshots, backend principles)
 - Scope: the full stack is in this repository; nothing is kept private.
 

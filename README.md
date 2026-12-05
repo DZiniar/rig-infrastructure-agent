@@ -2,6 +2,8 @@
 
 **Open a project, talk to an agent that sees its context, approve what it does.**
 
+**Live:** <https://rig.dziniar.dev> · **Admin:** <https://admin.rig.dziniar.dev>
+
 [![License: MIT](https://img.shields.io/badge/license-MIT-5de3ff?style=flat-square)](./LICENSE)
 [![pnpm 10](https://img.shields.io/badge/pnpm-10-5de3ff?style=flat-square)](https://pnpm.io)
 [![Node 20+](https://img.shields.io/badge/node-%E2%89%A520-5de3ff?style=flat-square)](https://nodejs.org)
