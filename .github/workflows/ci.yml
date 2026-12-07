@@ -14,8 +14,50 @@ permissions:
   contents: read
 
 jobs:
+  # Docs-only pushes and PRs must not spend 25 minutes on the workspace, Go,
+  # Python and checkout-lab jobs. The filter list is positive on purpose: a new
+  # path that nobody added here simply skips CI instead of silently passing.
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      workspace: ${{ steps.filter.outputs.workspace }}
+      go-tools: ${{ steps.filter.outputs.go-tools }}
+      agent: ${{ steps.filter.outputs.agent }}
+      demo-target: ${{ steps.filter.outputs.demo-target }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v4
+        id: filter
+        with:
+          filters: |
+            workspace:
+              - 'apps/web/**'
+              - 'apps/api/**'
+              - 'apps/desktop/**'
+              - 'apps/backoffice/**'
+              - 'packages/**'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - 'tsconfig.base.json'
+              - 'vitest.config.ts'
+              - '.github/workflows/**'
+            go-tools:
+              - 'tools/**'
+              - '.github/workflows/**'
+            agent:
+              - 'apps/agent/**'
+              - '.github/workflows/**'
+            demo-target:
+              - 'examples/checkout-lab/**'
+              - '.github/workflows/**'
+
   workspace:
     name: TypeScript, tests and build
+    needs: changes
+    if: needs.changes.outputs.workspace == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -44,6 +86,8 @@ jobs:
 
   go-tools:
     name: Go workspace tools
+    needs: changes
+    if: needs.changes.outputs.go-tools == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -63,6 +107,8 @@ jobs:
 
   agent:
     name: Python agent service
+    needs: changes
+    if: needs.changes.outputs.agent == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -81,6 +127,8 @@ jobs:
 
   demo-target:
     name: checkout-lab services
+    needs: changes
+    if: needs.changes.outputs.demo-target == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

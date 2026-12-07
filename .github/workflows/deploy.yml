@@ -17,11 +17,63 @@ permissions:
   contents: read
 
 jobs:
-  deploy:
-    name: Deploy to production
+  # Docs and other non-runtime commits do not touch production, so they must
+  # not spend runner minutes on SSH and on the host. Only a change to something
+  # that actually ships (or to this workflow) unlocks the deploy below.
+  changes:
+    name: Detect deployable changes
     if: >-
       github.event_name == 'workflow_dispatch' ||
       github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      deploy: ${{ steps.filter.outputs.deploy }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Deploy must look at the exact commit CI passed, not at main's tip.
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 2
+
+      # A workflow_run event carries no file list, so diff the deployed commit
+      # against its parent. main takes one squashed commit per change, which
+      # makes that the whole change. The action needs real SHAs, not `HEAD^`.
+      - name: Resolve the change range
+        id: range
+        run: |
+          # A root commit has no parent; the empty tree is the correct base.
+          base="$(git rev-parse HEAD^ 2>/dev/null || git hash-object -t tree /dev/null)"
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - uses: dorny/paths-filter@v4
+        id: filter
+        with:
+          base: ${{ steps.range.outputs.base }}
+          ref: ${{ steps.range.outputs.head }}
+          filters: |
+            deploy:
+              - 'apps/**'
+              - 'packages/**'
+              - 'tools/**'
+              - 'examples/checkout-lab/**'
+              - 'scripts/**'
+              - 'bin/**'
+              - 'docker-compose.yml'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - 'tsconfig.base.json'
+              - 'Makefile'
+              - '.github/workflows/**'
+
+  deploy:
+    name: Deploy to production
+    needs: changes
+    if: >-
+      needs.changes.outputs.deploy == 'true' ||
+      github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     environment:
