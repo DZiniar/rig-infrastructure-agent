@@ -8,7 +8,7 @@ export function seedProjects(): Project[] {
       id: 'prj_checkout_lab',
       name: 'checkout-lab',
       description:
-        'Mock checkout microservices on a test VPS: gateway, catalog, orders, payments, notifications and a log sink.',
+        'Mock checkout microservices on a test VPS: gateway, catalog, orders, payments, notifications, a log sink and a tiny random-log generator.',
       environment: 'staging',
       health: 'healthy',
       provider: 'Hetzner',

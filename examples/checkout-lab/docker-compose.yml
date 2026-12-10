@@ -1,4 +1,5 @@
-# checkout-lab: six mocked services behind one gateway.
+# checkout-lab: seven mocked services. Six sit behind one gateway; the seventh
+# is a tiny log generator that keeps the stack visibly alive.
 #
 # Everything is in memory on purpose. The stack exists to give Rig something
 # realistic to inspect on a test server, not to store real data.
@@ -163,6 +164,26 @@ services:
       interval: 10s
       timeout: 3s
       retries: 5
+      start_period: 5s
+
+  noise:
+    <<: *service-defaults
+    build: ./services/noise
+    environment:
+      HEALTH_PORT: 8090
+      LOGGER_URL: http://logger:8085
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:-dev-internal-token}
+      NOISE_MIN_MS: ${NOISE_MIN_MS:-800}
+      NOISE_MAX_MS: ${NOISE_MAX_MS:-4000}
+      NOISE_SEED: ${NOISE_SEED:-0}
+    depends_on:
+      logger:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', '/noise', '-check']
+      interval: 15s
+      timeout: 3s
+      retries: 3
       start_period: 5s
 
 networks:

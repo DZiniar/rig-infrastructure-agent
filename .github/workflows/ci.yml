@@ -123,6 +123,15 @@ jobs:
         with:
           node-version: 22
 
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: examples/checkout-lab/services/noise/go.mod
+          cache: false
+
       - name: Test
         working-directory: examples/checkout-lab
         run: npm test
+
+      - name: Test noise service
+        working-directory: examples/checkout-lab/services/noise
+        run: go test ./...
