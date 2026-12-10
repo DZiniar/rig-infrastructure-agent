@@ -31,6 +31,7 @@ import {
   type UpdateProjectInput,
 } from '@rig/shared'
 import { probeAgent, streamAgentRun } from './agent-client'
+import { AgentSidecar } from './agent-sidecar'
 import {
   createProject as createProjectInApi,
   createRun as createRunInApi,
@@ -56,6 +57,8 @@ import {
 } from './permissions'
 
 const runs = new Map<string, AbortController>()
+/** Owns the local Python agent service; a remote URL is left alone. */
+const agentSidecar = new AgentSidecar()
 
 /** Last known projects. API-backed, seeded with the demo set when unavailable. */
 let projects: Project[] = []
@@ -659,12 +662,24 @@ async function streamReply(
 
 app.whenReady().then(() => {
   app.setName('Rig')
+  // Start the local agent in the background: the window opens immediately and
+  // the runtime badge stays on mock until `/health` answers.
+  void agentSidecar.start()
   registerIpc()
   createWindow()
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
+})
+
+let quitting = false
+app.on('before-quit', (event) => {
+  if (quitting) return
+  quitting = true
+  // Stop the child before the process exits; never leave an orphan uvicorn.
+  event.preventDefault()
+  void agentSidecar.stop().finally(() => app.quit())
 })
 
 app.on('window-all-closed', () => {

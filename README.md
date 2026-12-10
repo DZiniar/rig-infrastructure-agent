@@ -93,6 +93,11 @@ cp .env.example .env             # set BETTER_AUTH_SECRET and OPENCODE_API_KEY
 make dev                         # api, agent, web, admin, desktop
 ```
 
+The desktop starts the local Python agent itself when `AGENT_SERVICE_URL`
+points at loopback (the default). `make dev` and `pnpm dev:all` still start it
+explicitly; the desktop adopts an already healthy service instead of spawning a
+second one. Set `AGENT_SERVICE_URL` to a non-loopback URL to disable that.
+
 Individual apps:
 
 ```sh

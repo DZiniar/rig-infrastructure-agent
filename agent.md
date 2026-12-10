@@ -80,7 +80,7 @@ Composer → window.rig.sendChat({ runId, projectId, message, history })
 1. `pnpm install`; install Node 20+, `uv` and Go 1.25+.
 2. `make tools` builds `bin/rig-fs`; without it the agent runs without workspace tools.
 3. `cp .env.example .env`, set `BETTER_AUTH_SECRET` and `OPENCODE_API_KEY`.
-4. `pnpm dev:all` starts API, agent, backoffice, portal and desktop (`SKIP="desktop"` to skip the app); `pnpm dev` starts only the desktop.
+4. `pnpm dev` starts the desktop and its local Python sidecar; `pnpm dev:all` starts API, agent, backoffice, portal and desktop (`SKIP="desktop"` to skip the app).
 5. `pnpm build` and typecheck/lint before committing.
 
 ## Repository rules
@@ -95,7 +95,7 @@ Composer → window.rig.sendChat({ runId, projectId, message, history })
 
 Tracked in GitHub issues: <https://github.com/DZiniar/rig-infrastructure-agent/issues>.
 
-1. Sidecar auto-start and reconnect; spawn `uv run` from desktop — [#1](https://github.com/DZiniar/rig-infrastructure-agent/issues/1).
+1. ~~Sidecar auto-start and reconnect; spawn `uv run` from desktop~~ — done, [#1](https://github.com/DZiniar/rig-infrastructure-agent/issues/1).
 2. Social sign-in in the desktop — [#2](https://github.com/DZiniar/rig-infrastructure-agent/issues/2).
 3. Multiple threads per project (DB and API ready) — [#3](https://github.com/DZiniar/rig-infrastructure-agent/issues/3).
 4. Backoffice: projects, agent runs, token spend, admin management — [#4](https://github.com/DZiniar/rig-infrastructure-agent/issues/4).
