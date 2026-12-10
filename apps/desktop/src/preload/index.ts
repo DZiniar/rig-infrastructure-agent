@@ -9,6 +9,7 @@ import type {
   OnboardingStatus,
   PickedDirectory,
   Project,
+  ProjectChart,
   ProjectPermissions,
   ProjectPermissionsState,
   RigApi,
@@ -69,6 +70,8 @@ const api: RigApi = {
   },
   getThread: (projectId: string): Promise<ThreadDetail> =>
     ipcRenderer.invoke('threads:get', projectId),
+  getProjectCharts: (projectId: string): Promise<ProjectChart[]> =>
+    ipcRenderer.invoke('projects:charts', projectId),
   sendChat: (request: ChatRequest): Promise<void> =>
     ipcRenderer.invoke('chat:send', request),
   cancelChat: (runId: string): Promise<void> =>

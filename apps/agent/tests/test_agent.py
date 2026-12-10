@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from rig_agent.agents import (
+    RIG_CHART_PROMPT,
     RIG_EXTERNAL_ONLY_PROMPT,
     RIG_EXTERNAL_READ_PROMPT,
     RIG_NO_TOOLS_PROMPT,
@@ -150,6 +151,14 @@ class PromptTests(unittest.TestCase):
         )
         self.assertIn("infra_overview", prompt)
         self.assertIn("docker_containers", prompt)
+
+    def test_chart_prompt_with_and_without_workspace_tools(self) -> None:
+        prompt = system_prompt(tools_available=True, charts=True)
+        self.assertIn(RIG_CHART_PROMPT, prompt)
+
+        no_folder = system_prompt(tools_available=False, charts=True)
+        self.assertIn(RIG_CHART_PROMPT, no_folder)
+        self.assertIn(RIG_NO_TOOLS_PROMPT, no_folder)
 
     def test_context_without_name_is_empty(self) -> None:
         self.assertEqual(

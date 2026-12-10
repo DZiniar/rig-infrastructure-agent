@@ -104,6 +104,15 @@ RIG_DOCKER_PROMPT = (
     "personal data, so quote only the lines needed to answer."
 )
 
+RIG_CHART_PROMPT = (
+    "You can draw charts in the reply with render_chart. Call it when the "
+    "answer compares numbers, for example spend by service, CPU over time or "
+    "replicas per pool. Values must come from tool output, the user's message "
+    "or the project context; never invent data. Use bar for categories and "
+    "line for an ordered series, and keep the chart to the useful points. The "
+    "chart also appears on the project Overview page."
+)
+
 RIG_NO_TOOLS_PROMPT = (
     "No workspace tools are available for this project yet: it has no folder, "
     "the tool binary is not built, or the permissions file disables all tools. "
@@ -122,13 +131,16 @@ def system_prompt(
     ssh_target: dict[str, Any] | None = None,
     infra_enabled: bool = False,
     docker_enabled: bool = False,
+    charts: bool = False,
 ) -> str:
     """The full system prompt for one run."""
     commands = exec_commands or []
-    if not tools_available:
+    if not tools_available and not charts:
         return f"{RIG_SYSTEM_PROMPT}\n\n{RIG_NO_TOOLS_PROMPT}"
 
     parts: list[str] = []
+    if not tools_available:
+        parts.append(RIG_NO_TOOLS_PROMPT)
     if workspace_read:
         parts.append(RIG_TOOLS_PROMPT)
         if external_read:
@@ -165,6 +177,8 @@ def system_prompt(
         parts.append(RIG_INFRA_PROMPT)
     if docker_enabled:
         parts.append(RIG_DOCKER_PROMPT)
+    if charts:
+        parts.append(RIG_CHART_PROMPT)
 
     if not parts:
         parts.append(RIG_NO_TOOLS_PROMPT)

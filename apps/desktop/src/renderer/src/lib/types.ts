@@ -1,6 +1,7 @@
 import type {
   ApprovalRequest,
   ApprovalResult,
+  ChartSpec,
   ChatStatus,
   RunArtifact,
   TokenUsage,
@@ -19,6 +20,7 @@ export type UiMessage = {
   createdAt: number
   tools?: ToolCall[]
   artifacts?: RunArtifact[]
+  charts?: ChartSpec[]
   approvals?: PendingApproval[]
   status?: ChatStatus
   streaming?: boolean

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -7,7 +7,8 @@ import {
   Gauge,
   Server,
 } from 'lucide-react'
-import type { Project } from '@rig/shared'
+import type { Project, ProjectChart } from '@rig/shared'
+import { ChartCard } from '@/components/charts/ChartCard'
 import { ProjectEmptyState } from '@/components/ProjectEmptyState'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
@@ -74,6 +75,29 @@ export function OverviewPage({
   project: Project | null
   onCreateProject?: () => void
 }) {
+  const [charts, setCharts] = useState<ProjectChart[]>([])
+
+  // Charts are read from the persisted run log, so they survive a restart and
+  // show up here after the agent draws them in chat.
+  useEffect(() => {
+    if (!project) {
+      setCharts([])
+      return
+    }
+    let cancelled = false
+    void window.rig
+      .getProjectCharts(project.id)
+      .then((list) => {
+        if (!cancelled) setCharts(list)
+      })
+      .catch((error: unknown) => {
+        console.error('Could not load the project charts', error)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [project?.id])
+
   if (!project) {
     return (
       <PageShell title="Overview" project={null}>
@@ -147,6 +171,34 @@ export function OverviewPage({
             trend="up"
           />
         </div>
+
+        <section>
+          <div className="mb-2.5 flex items-center justify-between">
+            <h2 className="text-[13px] leading-5 font-semibold">
+              Charts from the agent
+            </h2>
+            <span className="font-mono text-[11px] text-muted-2">
+              {charts.length > 0 ? `${charts.length} saved` : 'no charts yet'}
+            </span>
+          </div>
+          {charts.length > 0 ? (
+            <div className="grid gap-3 lg:grid-cols-2">
+              {charts.map((entry) => (
+                <ChartCard
+                  key={`${entry.runId}-${entry.createdAt}-${entry.chart.title}`}
+                  chart={entry.chart}
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="rounded-xl border border-dashed border-border/70 bg-card/40 px-4 py-5">
+              <p className="text-[12px] leading-5 text-muted-foreground">
+                Ask the agent for a chart, for example spend by service or CPU
+                over time. Charts it renders in the chat are saved here.
+              </p>
+            </div>
+          )}
+        </section>
 
         <section>
           <div className="mb-2.5 flex items-center justify-between">

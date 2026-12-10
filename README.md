@@ -47,7 +47,7 @@ for teams that want the box managed; there is no billing integration yet.
 | `apps/api` | Hono + Better Auth + SQLite: sessions, control plane, agent proxy |
 | `apps/agent` | FastAPI + LangGraph: NDJSON `/run`, `/health` |
 | `packages/shared` | types, event protocol, permission parser, mock agent |
-| `tools/` | Go workspace and infrastructure tools (`rig-fs`, `rig-exec`, `rig-ssh`, `rig-infra`, `rig-docker`) |
+| `tools/` | Go workspace and infrastructure tools (`rig-fs`, `rig-exec`, `rig-ssh`, `rig-infra`, `rig-docker`); the chart tool is pure Python |
 | `examples/checkout-lab` | seven mock services to try a project against |
 | `docs/screenshots` | UI captures used above and below |
 
@@ -237,6 +237,13 @@ plus a thin Python wrapper; the wire protocol and the renderer do not change.
 Host inventory is opt-in with `infra.enabled`; Docker state needs both
 `infra.enabled` and `infra.docker`. Both are read-only, so they never pause for
 an approval.
+
+The agent can also draw charts with `render_chart`. It is a pure Python tool
+because it reads no files and talks to no host: the model supplies a title,
+unit, kind and up to 24 label/value points, and the tool emits a `chart` event.
+The desktop renders it in the chat and the Overview page lists the saved charts
+from the project's run log. Charts never need an approval and stay available
+even when the project has no folder yet.
 
 An SSH target lives in the same project file. Add the host key first
 (`ssh-keyscan -H deploy.example.com >> ~/.ssh/known_hosts`), then enable it from

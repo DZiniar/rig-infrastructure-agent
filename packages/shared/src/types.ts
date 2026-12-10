@@ -148,6 +148,30 @@ export type ToolCall = {
   output?: string
 }
 
+export type ChartKind = 'bar' | 'line'
+
+export type ChartPoint = {
+  label: string
+  value: number
+}
+
+/** A chart the agent drew; values are data, never markup. */
+export type ChartSpec = {
+  title: string
+  unit: string
+  kind: ChartKind
+  points: ChartPoint[]
+  description?: string
+}
+
+/** A persisted chart on the project Overview. */
+export type ProjectChart = {
+  runId: string
+  chart: ChartSpec
+  /** Unix milliseconds. */
+  createdAt: number
+}
+
 export type RunArtifact = {
   id: string
   runId: string
@@ -176,6 +200,7 @@ export type ChatEvent =
   | { type: 'artifact'; artifact: RunArtifact }
   | { type: 'approval'; approval: ApprovalRequest }
   | { type: 'approval_result'; result: ApprovalResult }
+  | { type: 'chart'; chart: ChartSpec }
   | { type: 'text'; delta: string }
   | { type: 'done'; usage?: TokenUsage }
   | { type: 'error'; message: string }
@@ -281,6 +306,8 @@ export type RigApi = {
   disconnectSsh: (projectId: string) => Promise<SshSession>
   onSshSession: (listener: (session: SshSession) => void) => () => void
   getThread: (projectId: string) => Promise<ThreadDetail>
+  /** Charts the agent rendered in this project, newest first. */
+  getProjectCharts: (projectId: string) => Promise<ProjectChart[]>
   sendChat: (request: ChatRequest) => Promise<void>
   cancelChat: (runId: string) => Promise<void>
   respondToApproval: (
