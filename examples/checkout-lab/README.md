@@ -1,6 +1,6 @@
 # checkout-lab
 
-A small mock checkout platform for the Rig demo. Six services, one public
+A small mock checkout platform for the Rig demo. Seven services, one public
 gateway, no database and no external providers. Everything runs in memory on a
 test server and resets on restart.
 
@@ -17,6 +17,7 @@ Compose; access to the host is outside the project.
 | `notifications` | 8083 | email/SMS capture and an HTML inbox |
 | `logger` | 8085 | bounded structured log sink for the stack |
 | `catalog` | 8084 | product list and prices |
+| `noise` | 8090 | internal health only; random log generator |
 
 ```
 client
@@ -26,7 +27,9 @@ gateway :8080
   ├── catalog        :8084
   ├── orders         :8081 ──► payments :8082
   │                       └──► notifications :8083
-  └── logger         :8085  ◄── orders, gateway
+  └── logger         :8085  ◄── orders, gateway, noise
+
+noise (health :8090) ──► logger
 ```
 
 Only the gateway is published. The other services are reachable only inside the
@@ -64,12 +67,33 @@ curl -sS -X POST http://localhost:18080/api/orders \
 
 Use the declined test card by adding `"card":"4000 0000 0000 0002"`.
 
-## Tests
+## Noise
 
-Unit and service-level integration tests use only `node:test`, no Docker:
+`noise` keeps the stack alive without a client: every 0.8–4 seconds it invents a
+plausible checkout event (request completed, cache lookup, payment retry, worker
+heartbeat, upstream timeout), prints it as one JSON line and posts it to the
+logger. Levels, messages, metadata and the delay are random.
+
+It is built as a static Go binary on `scratch`, so the container is a few
+megabytes instead of the ~244 MB Node images. Read its output either way:
 
 ```bash
-npm test        # or make test
+docker logs -f checkout-lab-noise-1
+curl -sS 'http://localhost:18080/api/logs?service=noise&limit=5'
+```
+
+Because the logger buffer is bounded, noise is eventually evicted by newer
+events; that is the point. Set `NOISE_SEED` to a non-zero value to replay the
+same sequence across restarts.
+
+## Tests
+
+Unit and service-level integration tests use only `node:test` plus the Go
+standard library, no Docker:
+
+```bash
+npm test        # Node services only, no extra toolchain
+make test       # Node services + noise unit tests (needs Go 1.25+)
 ```
 
 The smoke test needs the stack to be running:
@@ -80,7 +104,7 @@ make smoke
 ```
 
 It checks aggregated health, a successful order, a declined card, notification
-capture, logger ingestion and the admin reset.
+capture, logger ingestion, a noise event and the admin reset.
 
 ## Secrets
 
@@ -111,6 +135,9 @@ committing it.
 | `MOCK_LATENCY_MS` | `15` | artificial latency added by each service |
 | `MOCK_FAILURE_RATE` | `0` | random `503` injection, `0`..`1` |
 | `SEED_ORDERS` | `true` | start orders with one sample order |
+| `NOISE_MIN_MS` | `800` | shortest delay between two noise events |
+| `NOISE_MAX_MS` | `4000` | longest delay between two noise events |
+| `NOISE_SEED` | `0` | random seed; a fixed non-zero value replays a sequence |
 
 Set `MOCK_FAILURE_RATE=0.1` to make the demo visibly degrade and give Rig
 something to investigate.
@@ -130,7 +157,7 @@ curl -sS -X POST http://localhost:18080/admin/reset \
 
 ```
 checkout-lab/
-  docker-compose.yml          six services on one bridge network
+  docker-compose.yml          seven services on one bridge network
   Makefile                    up / down / test / smoke / reset
   .env.example                placeholders, no real secrets
   scripts/gen-secrets.sh      generates .env with random values
@@ -142,4 +169,5 @@ checkout-lab/
     payments/                  charges, declined card, webhook
     notifications/            message capture, HTML inbox
     logger/                   structured log ingestion and query
+    noise/                    random log generator (static Go on scratch)
 ```

@@ -210,7 +210,7 @@ function HeroDemo() {
 
             <div className="demo-line demo-answer" style={{ '--i': 2 } as CSSProperties}>
               <p>
-                Six services in <strong>checkout-lab</strong>.
+                Seven services in <strong>checkout-lab</strong>.
               </p>
               <p className="demo-plan">
                 <span className="ok">gateway</span>

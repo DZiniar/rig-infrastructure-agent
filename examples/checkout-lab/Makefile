@@ -8,8 +8,9 @@ help: ## show the command list
 secrets: ## create .env with random demo secrets if it does not exist
 	./scripts/gen-secrets.sh
 
-test: ## run unit and integration tests (no Docker needed)
+test: ## run unit tests (no Docker needed)
 	npm test
+	cd services/noise && go test ./...
 
 up: secrets ## build and start the stack
 	docker compose up -d --build

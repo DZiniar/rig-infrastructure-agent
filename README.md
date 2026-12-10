@@ -48,7 +48,7 @@ for teams that want the box managed; there is no billing integration yet.
 | `apps/agent` | FastAPI + LangGraph: NDJSON `/run`, `/health` |
 | `packages/shared` | types, event protocol, permission parser, mock agent |
 | `tools/` | Go workspace and infrastructure tools (`rig-fs`, `rig-exec`, `rig-ssh`, `rig-infra`, `rig-docker`) |
-| `examples/checkout-lab` | six mock services to try a project against |
+| `examples/checkout-lab` | seven mock services to try a project against |
 | `docs/screenshots` | UI captures used above and below |
 
 ## Architecture
@@ -287,7 +287,8 @@ proxy.
 
 `examples/checkout-lab` is a self-contained mock platform for trying the project
 view against something that looks real: gateway, catalog, orders, payments,
-notifications and a logger, with health checks, tokens and webhook verification.
+notifications, a logger and a tiny random-log generator, with health checks,
+tokens and webhook verification.
 
 ```sh
 cd examples/checkout-lab

@@ -70,6 +70,17 @@ case "$logs" in
   *) fail "no order logs found: $logs" ;;
 esac
 
+noise=""
+for _ in $(seq 1 20); do
+  noise="$(request "$BASE_URL/api/logs?service=noise&limit=1")"
+  case "$noise" in *'"service":"noise"'*) break ;; esac
+  sleep 1
+done
+case "$noise" in
+  *'"service":"noise"'*) pass 'noise generated log events' ;;
+  *) fail "no noise logs found: $noise" ;;
+esac
+
 request -X POST "$BASE_URL/admin/reset" -H "x-admin-token: $ADMIN_TOKEN" >/dev/null
 pass 'admin reset worked'
 
