@@ -253,6 +253,12 @@ export default function App() {
               artifacts: [...(message.artifacts ?? []), event.artifact],
             }))
             break
+          case 'chart':
+            patch((message) => ({
+              ...message,
+              charts: [...(message.charts ?? []), event.chart],
+            }))
+            break
           case 'text':
             patch((message) => ({
               ...message,

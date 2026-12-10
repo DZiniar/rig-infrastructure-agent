@@ -1,0 +1,97 @@
+"""Tests for the chart tool and its event contract."""
+
+import unittest
+
+from pydantic import ValidationError
+
+from rig_agent.charts import (
+    CHART_TOOL_NAME,
+    RenderChartInput,
+    build_chart_tool,
+    chart_spec,
+    chart_summary,
+)
+
+
+class ChartSpecTests(unittest.TestCase):
+    def test_keeps_points_and_trims_text(self) -> None:
+        spec = chart_spec(
+            RenderChartInput(
+                title="  Spend by service ",
+                unit=" USD ",
+                kind="bar",
+                points=[
+                    {"label": " compute ", "value": 412.8},
+                    {"label": "storage", "value": 88.1},
+                ],
+            )
+        )
+
+        self.assertEqual(spec["title"], "Spend by service")
+        self.assertEqual(spec["unit"], "USD")
+        self.assertEqual(
+            spec["points"],
+            [
+                {"label": "compute", "value": 412.8},
+                {"label": "storage", "value": 88.1},
+            ],
+        )
+        self.assertNotIn("description", spec)
+
+    def test_rejects_an_empty_or_oversized_chart(self) -> None:
+        with self.assertRaises(ValidationError):
+            RenderChartInput(title="x", unit="y", points=[])
+        with self.assertRaises(ValidationError):
+            RenderChartInput(
+                title="x",
+                unit="y",
+                points=[{"label": str(index), "value": index} for index in range(25)],
+            )
+
+    def test_rejects_blank_labels_and_non_finite_values(self) -> None:
+        with self.assertRaises(ValidationError):
+            RenderChartInput(
+                title="x", unit="y", points=[{"label": "  ", "value": 1}]
+            )
+        with self.assertRaises(ValidationError):
+            RenderChartInput(
+                title="x", unit="y", points=[{"label": "a", "value": float("inf")}]
+            )
+
+    def test_summary_names_the_chart(self) -> None:
+        summary = chart_summary(
+            {
+                "title": "CPU",
+                "unit": "%",
+                "kind": "line",
+                "points": [{"label": "a", "value": 1}],
+            }
+        )
+
+        self.assertIn('line chart "CPU"', summary)
+        self.assertIn("1 point.", summary)
+
+
+class ChartToolTests(unittest.IsolatedAsyncioTestCase):
+    async def test_emits_one_chart_event_and_returns_a_summary(self) -> None:
+        events: list[dict] = []
+        tool = build_chart_tool(events.append)
+
+        result = await tool.ainvoke(
+            {
+                "title": "Spend by service",
+                "unit": "USD",
+                "kind": "bar",
+                "points": [
+                    {"label": "compute", "value": 412.8},
+                    {"label": "storage", "value": 88.1},
+                ],
+            }
+        )
+
+        self.assertEqual(tool.name, CHART_TOOL_NAME)
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["type"], "chart")
+        self.assertEqual(events[0]["chart"]["title"], "Spend by service")
+        self.assertEqual(len(events[0]["chart"]["points"]), 2)
+        self.assertIn("Spend by service", result)

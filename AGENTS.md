@@ -69,6 +69,11 @@ still blocks deploy.
 - A run is persisted before streaming and finalized in one batch.
 - The renderer is sandboxed (`contextIsolation`, `sandbox`, no `nodeIntegration`)
   and talks only through the typed preload bridge.
+- `render_chart` is a pure Python tool: it validates a title, unit, kind and up
+  to 24 points, then emits a `chart` event. The desktop draws the spec itself;
+  never accept SVG or markup from the model. Saved charts live in `run_event`
+  and are read back through `GET /api/projects/:projectId/charts`, which the
+  Overview page loads.
 - The read tool rejects paths outside the workspace unless
   `.rig/permissions.json` allows external reads, and always rejects `.env` and
   private keys. `write_file` exists only with `write.workspace`, stays inside

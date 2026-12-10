@@ -1,4 +1,4 @@
-import type { ChatEvent } from './types'
+import type { ChartSpec, ChatEvent } from './types'
 
 /**
  * The wire format between the agent service and its clients is NDJSON: one
@@ -13,6 +13,7 @@ const eventTypes = new Set([
   'artifact',
   'approval',
   'approval_result',
+  'chart',
   'text',
   'done',
   'error',
@@ -47,6 +48,40 @@ function validApprovalResult(value: unknown): boolean {
   )
 }
 
+/** Check the chart spec shared by the agent tool, the run log and the UI. */
+export function isChartSpec(value: unknown): value is ChartSpec {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const chart = value as Record<string, unknown>
+  if (
+    typeof chart.title !== 'string' ||
+    !chart.title.trim() ||
+    typeof chart.unit !== 'string' ||
+    !chart.unit.trim() ||
+    (chart.kind !== 'bar' && chart.kind !== 'line') ||
+    !Array.isArray(chart.points) ||
+    chart.points.length < 1 ||
+    chart.points.length > 24
+  ) {
+    return false
+  }
+  if (
+    chart.description !== undefined &&
+    (typeof chart.description !== 'string' || chart.description.length > 500)
+  ) {
+    return false
+  }
+  return chart.points.every((point) => {
+    if (!point || typeof point !== 'object' || Array.isArray(point)) return false
+    const entry = point as Record<string, unknown>
+    return (
+      typeof entry.label === 'string' &&
+      entry.label.trim().length > 0 &&
+      typeof entry.value === 'number' &&
+      Number.isFinite(entry.value)
+    )
+  })
+}
+
 /** Parse one NDJSON line. Unknown types and malformed JSON are ignored. */
 export function parseChatEventLine(line: string): ChatEvent | null {
   const trimmed = line.trim()
@@ -58,12 +93,18 @@ export function parseChatEventLine(line: string): ChatEvent | null {
     return null
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
-  const event = parsed as { type?: unknown; approval?: unknown; result?: unknown }
+  const event = parsed as {
+    type?: unknown
+    approval?: unknown
+    result?: unknown
+    chart?: unknown
+  }
   if (typeof event.type !== 'string' || !eventTypes.has(event.type)) return null
   if (event.type === 'approval' && !validApproval(event.approval)) return null
   if (event.type === 'approval_result' && !validApprovalResult(event.result)) {
     return null
   }
+  if (event.type === 'chart' && !isChartSpec(event.chart)) return null
   return parsed as ChatEvent
 }
 

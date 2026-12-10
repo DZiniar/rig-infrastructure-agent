@@ -40,6 +40,37 @@ describe('parseChatEventLine', () => {
       type: 'approval_result',
       result: { id: 'a1', decision: 'allow' },
     })
+    expect(
+      parseChatEventLine(
+        '{"type":"chart","chart":{"title":"Spend","unit":"USD","kind":"bar","points":[{"label":"compute","value":412.8}]}}',
+      ),
+    ).toMatchObject({
+      type: 'chart',
+      chart: { title: 'Spend', kind: 'bar' },
+    })
+  })
+
+  it('drops chart events without a usable spec', () => {
+    expect(
+      parseChatEventLine(
+        '{"type":"chart","chart":{"title":"","unit":"USD","kind":"bar","points":[{"label":"a","value":1}]}}',
+      ),
+    ).toBeNull()
+    expect(
+      parseChatEventLine(
+        '{"type":"chart","chart":{"title":"Spend","unit":"USD","kind":"pie","points":[{"label":"a","value":1}]}}',
+      ),
+    ).toBeNull()
+    expect(
+      parseChatEventLine(
+        '{"type":"chart","chart":{"title":"Spend","unit":"USD","kind":"bar","points":[]}}',
+      ),
+    ).toBeNull()
+    expect(
+      parseChatEventLine(
+        '{"type":"chart","chart":{"title":"Spend","unit":"USD","kind":"bar","points":[{"label":"a","value":"1"}]}}',
+      ),
+    ).toBeNull()
   })
 
   it('drops approval events without a usable shape', () => {

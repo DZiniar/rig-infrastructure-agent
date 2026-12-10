@@ -8,6 +8,7 @@ import type {
   ChatEvent,
   CreateProjectInput,
   Project,
+  ProjectChart,
   RunStatus,
   SignInInput,
   SignUpInput,
@@ -361,6 +362,16 @@ export async function getProjectThread(
   return request<ThreadDetail>(
     `/api/projects/${encodeURIComponent(projectId)}/thread`,
   )
+}
+
+/** Charts the agent drew in one project, newest first. */
+export async function listProjectCharts(
+  projectId: string,
+): Promise<ProjectChart[]> {
+  const body = await request<{ charts: ProjectChart[] }>(
+    `/api/projects/${encodeURIComponent(projectId)}/charts`,
+  )
+  return body.charts
 }
 
 export async function createRun(input: {

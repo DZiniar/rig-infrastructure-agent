@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field
 
 from .agents import project_context, system_prompt
 from .approvals import ApprovalBroker, approval_policy
+from .charts import build_chart_tool
 from .config import settings
 from .graph import build_graph, build_model
 from .tools import (
@@ -217,7 +218,7 @@ def chunk_usage(value: Any) -> tuple[int, int] | None:
 
 def tool_detail(args: dict[str, Any]) -> str:
     """A short, safe label for the tool strip."""
-    for key in ("command", "resource", "query", "path", "name"):
+    for key in ("command", "resource", "query", "path", "name", "title"):
         value = args.get(key)
         if isinstance(value, str) and value.strip():
             return value.strip()[:160]
@@ -390,6 +391,11 @@ async def run_agent(body: RunRequest, request: Request) -> AsyncIterator[bytes]:
         run_id=body.runId,
         approve=broker.request,
     )
+    chart_tool = build_chart_tool(emit)
+    tools = [chart_tool, *(spec.tool for spec in specs)]
+    risks = {spec.tool.name: spec.risk for spec in specs} | {
+        chart_tool.name: "read"
+    }
     workspace_read, external_read = read_permissions(permissions_payload)
     workspace_write = write_permissions(permissions_payload)
     commands = exec_commands(permissions_payload)
@@ -406,11 +412,12 @@ async def run_agent(body: RunRequest, request: Request) -> AsyncIterator[bytes]:
         ssh_target=remote,
         infra_enabled=infra_enabled,
         docker_enabled=docker_enabled,
+        charts=True,
     )
     if context:
         prompt = f"{prompt}\n\n{context}"
 
-    graph = build_graph(model, [spec.tool for spec in specs], prompt)
+    graph = build_graph(model, tools, prompt)
 
     messages = [
         HumanMessage(content=turn.content)
@@ -425,7 +432,7 @@ async def run_agent(body: RunRequest, request: Request) -> AsyncIterator[bytes]:
             graph,
             messages,
             queue,
-            {spec.tool.name: spec.risk for spec in specs},
+            risks,
         )
     )
     try:

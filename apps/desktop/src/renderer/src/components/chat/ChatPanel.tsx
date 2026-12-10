@@ -39,6 +39,7 @@ import type {
   ToolCall,
 } from '@rig/shared'
 import { ApprovalCard } from '@/components/chat/ApprovalCard'
+import { ChartCard } from '@/components/charts/ChartCard'
 import { ProjectEmptyState } from '@/components/ProjectEmptyState'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -252,6 +253,13 @@ function AssistantMessage({
           <ToolOutput tools={message.tools} />
         )}
         <ArtifactStrip artifacts={message.artifacts} />
+        {message.charts && message.charts.length > 0 ? (
+          <div className="mb-4 space-y-2.5">
+            {message.charts.map((chart, index) => (
+              <ChartCard key={`${chart.title}-${index}`} chart={chart} />
+            ))}
+          </div>
+        ) : null}
 
         {waiting ? <StatusLine label="Waiting for your approval" /> : null}
         {working && !waiting ? (

@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import { db } from './db'
+import { isChartSpec } from '@rig/shared'
 import type {
   AgentRun,
   ChatEvent,
   CreateProjectInput,
   Project,
+  ProjectChart,
   RunEvent,
   RunStatus,
   Thread,
@@ -686,4 +688,46 @@ export function listRunEvents(userId: string, runId: string): RunEvent[] {
     }
   }
   return events
+}
+
+/**
+ * Charts the agent rendered in one project, newest first. They live in the run
+ * log, so the Overview page reads the same events the chat produced and a
+ * restart loses nothing.
+ */
+export function listProjectCharts(
+  userId: string,
+  projectId: string,
+  limit = 12,
+): ProjectChart[] {
+  const rows = db
+    .prepare(
+      `SELECT re.run_id, re.payload, re.created_at
+       FROM run_event re
+       JOIN run r ON r.id = re.run_id
+       WHERE r.project_id = ? AND r.user_id = ? AND re.type = 'chart'
+       ORDER BY re.created_at DESC, re.seq DESC
+       LIMIT ?`,
+    )
+    .all(projectId, userId, Math.max(1, Math.min(limit, 50))) as {
+    run_id: string
+    payload: string
+    created_at: number
+  }[]
+
+  const charts: ProjectChart[] = []
+  for (const row of rows) {
+    try {
+      const payload = JSON.parse(row.payload) as { chart?: unknown }
+      if (!isChartSpec(payload.chart)) continue
+      charts.push({
+        runId: row.run_id,
+        chart: payload.chart,
+        createdAt: row.created_at,
+      })
+    } catch {
+      // A corrupt row must not hide the charts around it.
+    }
+  }
+  return charts
 }

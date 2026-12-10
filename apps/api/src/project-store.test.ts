@@ -335,6 +335,58 @@ describe('threads and runs', () => {
     expect(store.listRunEvents(userB, 'run_log')).toEqual([])
   })
 
+  it('lists the charts the agent rendered, newest first and per user', () => {
+    const created = project(userA)
+    const other = project(userA, {
+      name: 'payments',
+      description: '',
+      environment: 'production',
+    })
+    const thread = store.listThreads(userA, created.id)[0]!
+
+    store.createRun(userA, created.id, thread.id, {
+      id: 'run_chart',
+      userMessageId: 'msg_user_chart',
+      assistantMessageId: 'msg_assistant_chart',
+      message: 'chart spend by service',
+      runtime: 'live',
+    })
+    finishRun(userA, 'run_chart', {
+      status: 'done',
+      events: [
+        {
+          type: 'chart',
+          chart: {
+            title: 'Spend by service',
+            unit: 'USD',
+            kind: 'bar',
+            points: [
+              { label: 'compute', value: 412.8 },
+              { label: 'storage', value: 88.1 },
+            ],
+          },
+        },
+        { type: 'done' },
+      ],
+    })
+
+    const charts = store.listProjectCharts(userA, created.id)
+    expect(charts).toHaveLength(1)
+    expect(charts[0]).toMatchObject({
+      runId: 'run_chart',
+      chart: {
+        title: 'Spend by service',
+        unit: 'USD',
+        kind: 'bar',
+      },
+    })
+    expect(charts[0]?.chart.points).toHaveLength(2)
+    expect(charts[0]?.createdAt).toEqual(expect.any(Number))
+
+    expect(store.listProjectCharts(userB, created.id)).toEqual([])
+    expect(store.listProjectCharts(userA, other.id)).toEqual([])
+  })
+
   it('can finish a run as cancelled or failed', () => {
     const created = project(userA)
     const thread = store.listThreads(userA, created.id)[0]!

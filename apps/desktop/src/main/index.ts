@@ -23,6 +23,7 @@ import {
   type OnboardingStatus,
   type PickedDirectory,
   type Project,
+  type ProjectChart,
   type ProjectPermissions,
   type ProjectPermissionsState,
   type SignInInput,
@@ -45,6 +46,7 @@ import {
   getAccount as getAccountFromApi,
   getAuthConfig as getAuthConfigFromApi,
   getProjectThread,
+  listProjectCharts,
   listProjects as listProjectsFromApi,
   signIn as signInToApi,
   signOut as signOutOfApi,
@@ -582,6 +584,16 @@ function registerIpc(): void {
     'threads:get',
     (_event, projectId: string): Promise<ThreadDetail> =>
       loadThread(projectId),
+  )
+
+  ipcMain.handle(
+    'projects:charts',
+    async (_event, projectId: string): Promise<ProjectChart[]> => {
+      if (typeof projectId !== 'string') {
+        throw new Error('A project is required.')
+      }
+      return listProjectCharts(projectId)
+    },
   )
 
   ipcMain.handle(
