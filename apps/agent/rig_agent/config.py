@@ -28,6 +28,7 @@ class Settings:
     model: str
     org_id: str | None
     request_timeout: float
+    approval_timeout: float
     service_token: str | None
 
 
@@ -50,6 +51,7 @@ settings = Settings(
     model=os.getenv("AGENT_MODEL", "hy4-flash"),
     org_id=os.getenv("OPENCODE_ORG_ID") or None,
     request_timeout=_float_env("AGENT_REQUEST_TIMEOUT", 120.0),
+    approval_timeout=_float_env("RIG_APPROVAL_TIMEOUT", 120.0),
     # Shared secret between the Node API and this service. Without it the
     # service accepts loopback callers only; set it whenever the two run on
     # different hosts.

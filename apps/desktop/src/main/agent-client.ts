@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import {
   parseChatEventChunk,
+  type ApprovalDecision,
+  type ApprovalScope,
   type ChatEvent,
   type ChatRequest,
   type Project,
@@ -77,7 +79,9 @@ loadEnv()
 function config(): AgentConfig {
   return {
     baseUrl: apiBaseUrl(),
-    timeoutMs: Number(process.env.AGENT_REQUEST_TIMEOUT || 120) * 1000,
+    // A run may wait for a person's approval; reset this timer on every event
+    // so only a truly silent stream is treated as dead.
+    timeoutMs: Number(process.env.AGENT_REQUEST_TIMEOUT || 600) * 1000,
   }
 }
 
@@ -143,7 +147,11 @@ export async function* streamAgentRun(
   const controller = new AbortController()
   const abort = () => controller.abort()
   signal.addEventListener('abort', abort, { once: true })
-  const timer = setTimeout(() => controller.abort(), agent.timeoutMs)
+  let timer = setTimeout(() => controller.abort(), agent.timeoutMs)
+  const resetTimer = () => {
+    clearTimeout(timer)
+    timer = setTimeout(() => controller.abort(), agent.timeoutMs)
+  }
 
   try {
     const response = await fetch(`${agent.baseUrl}/api/agent/run`, {
@@ -187,10 +195,14 @@ export async function* streamAgentRun(
     while (true) {
       const { done, value } = await reader.read()
       if (done) break
+      resetTimer()
       buffer += decoder.decode(value, { stream: true })
       const parsed = parseChatEventChunk(buffer)
       buffer = parsed.rest
-      for (const event of parsed.events) yield event
+      for (const event of parsed.events) {
+        resetTimer()
+        yield event
+      }
     }
 
     buffer += decoder.decode()
@@ -199,5 +211,39 @@ export async function* streamAgentRun(
   } finally {
     clearTimeout(timer)
     signal.removeEventListener('abort', abort)
+  }
+}
+
+/**
+ * Send one approval decision. Only the IDs and the decision travel back; the
+ * frozen tool arguments stay on the agent.
+ */
+export async function respondToApproval(
+  runId: string,
+  approvalId: string,
+  decision: ApprovalDecision,
+  scope: ApprovalScope,
+): Promise<void> {
+  const agent = config()
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 10_000)
+  try {
+    const response = await fetch(
+      `${agent.baseUrl}/api/agent/runs/${encodeURIComponent(runId)}/approvals/${encodeURIComponent(approvalId)}`,
+      {
+        method: 'POST',
+        headers: {
+          ...(await authorization()),
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ decision, scope }),
+        signal: controller.signal,
+      },
+    )
+    if (!response.ok) {
+      throw new Error(errorDetail(await response.text()))
+    }
+  } finally {
+    clearTimeout(timer)
   }
 }

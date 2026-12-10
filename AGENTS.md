@@ -68,7 +68,11 @@ make ci          # all of the above, the same set GitHub Actions runs
   and talks only through the typed preload bridge.
 - The read tool rejects paths outside the workspace unless
   `.rig/permissions.json` allows external reads, and always rejects `.env` and
-  private keys.
+  private keys. `write_file` exists only with `write.workspace`, stays inside
+  the root and refuses secrets, `.git` and symlinks.
+- Every `write_file` and `run_command` call pauses for an approval and fails
+  closed on deny, timeout, cancel or disconnect; only the approval ID and the
+  decision travel back, never the frozen arguments.
 - `run_command` exists only with `exec.enabled` and a non-empty command list;
   it never uses a shell, inherits no stdin, and refuses paths, sudo, shells,
   env and xargs on both the desktop and agent sides.

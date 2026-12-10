@@ -10,19 +10,22 @@ without a folder, or a checkout without a built binary, simply gets no tools.
 from __future__ import annotations
 
 import asyncio
+import difflib
 import json
 import os
 import re
 import shutil
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from langchain_core.tools import BaseTool, StructuredTool
+from langchain_core.tools import BaseTool, StructuredTool, ToolException
 from pydantic import BaseModel, Field
 
+from .approvals import ToolRisk
 from .config import PROJECT_DIR
 
 TOOL_NAME = "rig-fs"
@@ -32,6 +35,19 @@ MAX_OUTPUT_CHARS = 24_000
 MAX_ARTIFACT_CHARS = 256_000
 MAX_COMMAND_CHARS = 512
 MAX_ARGV = 32
+MAX_WRITE_CHARS = 200_000
+
+ApprovalGate = Callable[..., Awaitable[dict[str, Any]]]
+
+
+@dataclass(frozen=True)
+class ToolSpec:
+    """A tool plus the metadata the approval layer needs."""
+
+    tool: BaseTool
+    risk: ToolRisk
+    summary: Callable[[dict[str, Any]], str]
+    preview: Callable[[dict[str, Any]], dict[str, Any] | None]
 
 FORBIDDEN_COMMANDS = {
     "ash",
@@ -135,6 +151,23 @@ class RunCommandInput(BaseModel):
     )
 
 
+class WriteFileInput(BaseModel):
+    """Arguments of the workspace write tool."""
+
+    path: str = Field(
+        min_length=1,
+        max_length=512,
+        description=(
+            "File path relative to the project root. Parent folders must "
+            "already exist; escaping the root is refused."
+        ),
+    )
+    content: str = Field(
+        max_length=MAX_WRITE_CHARS,
+        description="Complete UTF-8 content of the file, replacing what is there.",
+    )
+
+
 def find_binary(name: str = TOOL_NAME) -> Path | None:
     """Locate a Rig tool binary in the repository checkout or on PATH."""
     env_name = "RIG_EXEC_BINARY" if name == EXEC_NAME else "RIG_FS_BINARY"
@@ -200,6 +233,53 @@ async def _run(
             f"Error: {command} timed out after {_timeout():g}s. "
             "Narrow the path or the search."
         )
+
+    if process.returncode != 0:
+        detail = stderr.decode("utf-8", "replace").strip()
+        return None, f"Error: {detail or f'{TOOL_NAME} exited with code {process.returncode}'}"
+
+    try:
+        return json.loads(stdout.decode("utf-8")), None
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        return None, f"Error: {TOOL_NAME} returned invalid output ({error})."
+
+
+async def _run_write(
+    binary: Path,
+    root: str,
+    path: str,
+    content: str,
+) -> tuple[dict[str, Any] | None, str | None]:
+    """Write one file through rig-fs; stdin carries the content."""
+    argv = [
+        str(binary),
+        "write",
+        "--root",
+        root,
+        "--max-bytes",
+        str(MAX_WRITE_CHARS),
+        path,
+    ]
+    try:
+        process = await asyncio.create_subprocess_exec(
+            *argv,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            cwd=root,
+        )
+    except OSError as error:
+        return None, f"Error: could not start {TOOL_NAME}: {error}"
+
+    try:
+        stdout, stderr = await asyncio.wait_for(
+            process.communicate(content.encode("utf-8")),
+            timeout=_timeout(),
+        )
+    except asyncio.TimeoutError:
+        process.kill()
+        await process.wait()
+        return None, f"Error: write timed out after {_timeout():g}s."
 
     if process.returncode != 0:
         detail = stderr.decode("utf-8", "replace").strip()
@@ -317,6 +397,49 @@ def command_summary(argv: list[str]) -> str:
     return " ".join(argv)[:160]
 
 
+SECRET_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".jks", ".keystore")
+
+
+def is_secret_path(path: str) -> bool:
+    name = os.path.basename(path).lower()
+    if name == ".env":
+        return True
+    if name.startswith(".env.") and not name.endswith(".example"):
+        return True
+    if name in ("id_rsa", "id_ed25519", "id_ecdsa"):
+        return True
+    return name.endswith(SECRET_SUFFIXES)
+
+
+def _write_preview(
+    path: str,
+    content: str,
+    existing: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """A text block for a new file, or a unified diff for a replacement."""
+    clean = path.strip() or "?"
+    if existing and isinstance(existing.get("content"), str):
+        before = existing["content"]
+        diff = difflib.unified_diff(
+            before.splitlines(keepends=True),
+            content.splitlines(keepends=True),
+            fromfile=f"a/{clean}",
+            tofile=f"b/{clean}",
+        )
+        patch = "".join(diff)
+        if patch:
+            return {
+                "kind": "diff",
+                "title": f"1 file changed · {clean}",
+                "patch": patch,
+            }
+    return {
+        "kind": "text",
+        "title": f"Write {clean}",
+        "body": content,
+    }
+
+
 def _clip_artifact(text: str) -> tuple[str, bool]:
     if len(text) <= MAX_ARTIFACT_CHARS:
         return text, False
@@ -328,18 +451,21 @@ def build_workspace_tools(
     permissions: dict[str, Any] | None = None,
     emit: Callable[[dict[str, Any]], None] | None = None,
     run_id: str | None = None,
-) -> list[BaseTool]:
+    approve: ApprovalGate | None = None,
+) -> list[ToolSpec]:
     """Create the tools bound to one project folder.
 
     `permissions` is the parsed `.rig/permissions.json`. Read tools follow the
-    read block; `run_command` exists only when `exec.enabled` is true, the
-    command list is valid and `bin/rig-exec` is built. Returns an empty list
-    when the project has no usable folder or no tool binary is available.
+    read block, `write_file` exists only with `write.workspace`, and
+    `run_command` only when `exec.enabled` is true with a valid command list.
+    Returns an empty list when the project has no usable folder or no tool
+    binary is available. `approve` gates every write and destructive call.
     """
     if not directory:
         return []
 
     workspace_read, external_read = read_permissions(permissions)
+    workspace_write = write_permissions(permissions)
     commands = exec_commands(permissions)
 
     root = os.path.realpath(os.path.expanduser(directory))
@@ -351,7 +477,36 @@ def build_workspace_tools(
     if fs_binary is None and exec_binary is None:
         return []
 
-    tools: list[BaseTool] = []
+    specs: list[ToolSpec] = []
+
+    async def gate(
+        tool: str,
+        risk: ToolRisk,
+        args: dict[str, Any],
+        summary: str,
+        preview: dict[str, Any] | None,
+    ) -> None:
+        if risk == "read" or approve is None:
+            return
+        result = await approve(
+            tool=tool,
+            risk=risk,
+            summary=summary,
+            args=args,
+            preview=preview,
+        )
+        if result.get("decision") != "allow":
+            raise ToolException("The user denied this action.")
+
+    def add(
+        tool: BaseTool,
+        risk: ToolRisk,
+        summary: Callable[[dict[str, Any]], str],
+        preview: Callable[[dict[str, Any]], dict[str, Any] | None],
+    ) -> None:
+        specs.append(
+            ToolSpec(tool=tool, risk=risk, summary=summary, preview=preview)
+        )
 
     if fs_binary is not None:
 
@@ -400,8 +555,54 @@ def build_workspace_tools(
             )
             return error or _clip(_format_search(data or {}))
 
+        async def write_file(path: str, content: str) -> str:
+            """Create or replace one UTF-8 file inside the workspace."""
+            if len(content) > MAX_WRITE_CHARS:
+                return f"Error: content is limited to {MAX_WRITE_CHARS} characters."
+            if "\x00" in content:
+                return "Error: content may not contain NUL bytes."
+            if is_secret_path(path):
+                return f"Error: {path} looks like a secret; refusing to write it."
+            clean = os.path.normpath(path)
+            if os.path.isabs(clean) or clean == ".." or clean.startswith(".." + os.sep):
+                return "Error: the path must stay inside the project workspace."
+
+            existing: dict[str, Any] | None = None
+            if workspace_read:
+                existing, _ = await _run(
+                    fs_binary,
+                    root,
+                    "read",
+                    [
+                        "--offset",
+                        "1",
+                        "--limit",
+                        "2000",
+                        "--allow-workspace=true",
+                    ],
+                    [path],
+                )
+            preview = _write_preview(path, content, existing)
+            await gate(
+                "write_file",
+                "write",
+                {"path": path, "content": content},
+                f"write_file {path}",
+                preview,
+            )
+
+            data, error = await _run_write(fs_binary, root, path, content)
+            if error:
+                return error
+            result = data or {}
+            action = "Created" if result.get("created") else "Updated"
+            return (
+                f"{action} {result.get('path', path)} "
+                f"({result.get('bytes', len(content.encode('utf-8')))} bytes)."
+            )
+
         if workspace_read:
-            tools.append(
+            add(
                 StructuredTool.from_function(
                     coroutine=list_directory,
                     name="list_directory",
@@ -412,7 +613,10 @@ def build_workspace_tools(
                         "read-only."
                     ),
                     args_schema=ListDirectoryInput,
-                )
+                ),
+                "read",
+                lambda args: "list_directory",
+                lambda args: None,
             )
 
         if workspace_read or external_read:
@@ -427,17 +631,20 @@ def build_workspace_tools(
                 )
             elif not workspace_read:
                 description += " Only absolute paths outside the project work."
-            tools.append(
+            add(
                 StructuredTool.from_function(
                     coroutine=read_file,
                     name="read_file",
                     description=description,
                     args_schema=ReadFileInput,
-                )
+                ),
+                "read",
+                lambda args: f"read_file {args.get('path', '?')}",
+                lambda args: None,
             )
 
         if workspace_read:
-            tools.append(
+            add(
                 StructuredTool.from_function(
                     coroutine=search_workspace,
                     name="search_workspace",
@@ -446,7 +653,32 @@ def build_workspace_tools(
                         "matching lines with paths and line numbers. Read-only."
                     ),
                     args_schema=SearchWorkspaceInput,
-                )
+                ),
+                "read",
+                lambda args: f"search_workspace {args.get('query', '?')}",
+                lambda args: None,
+            )
+
+        if workspace_write:
+            add(
+                StructuredTool.from_function(
+                    coroutine=write_file,
+                    name="write_file",
+                    description=(
+                        "Create or replace one UTF-8 file inside the project "
+                        "workspace. The user approves each write before it "
+                        "runs. Parent folders must exist, and secret files or "
+                        "paths outside the project are refused."
+                    ),
+                    args_schema=WriteFileInput,
+                ),
+                "write",
+                lambda args: f"write_file {args.get('path', '?')}",
+                lambda args: _write_preview(
+                    str(args.get("path", "?")),
+                    str(args.get("content", "")),
+                    None,
+                ),
             )
 
     if exec_binary is not None and commands:
@@ -458,6 +690,18 @@ def build_workspace_tools(
             problem = validate_argv(argv, commands)
             if problem:
                 return problem
+
+            await gate(
+                "run_command",
+                "destructive",
+                {"argv": argv, "timeout_seconds": timeout_seconds},
+                f"run_command {command_summary(argv)}",
+                {
+                    "kind": "text",
+                    "title": "Command",
+                    "body": f"$ {command_summary(argv)}",
+                },
+            )
 
             artifact_id = str(uuid.uuid4())
             stdout_parts: list[str] = []
@@ -585,7 +829,7 @@ def build_workspace_tools(
                 body.append("(no output)")
             return "\n".join(header + body)
 
-        tools.append(
+        add(
             StructuredTool.from_function(
                 coroutine=run_command,
                 name="run_command",
@@ -593,15 +837,34 @@ def build_workspace_tools(
                     "Run one command from the project's allowlist. Pass argv "
                     "as separate strings, never a shell line. There is no "
                     "shell, no stdin and no PTY; the working directory is the "
-                    "project root. The output is streamed and saved as a run "
+                    "project root. The user approves each command before it "
+                    "runs, and the output is streamed and saved as a run "
                     "artifact. Use it for git status, docker ps, kubectl get, "
                     "terraform plan and similar checks."
                 ),
                 args_schema=RunCommandInput,
-            )
+            ),
+            "destructive",
+            lambda args: f"run_command {command_summary([str(item) for item in args.get('argv', [])])}",
+            lambda args: {
+                "kind": "text",
+                "title": "Command",
+                "body": "$ "
+                + command_summary([str(item) for item in args.get("argv", [])]),
+            },
         )
 
-    return tools
+    return specs
+
+
+def write_permissions(permissions: dict[str, Any] | None) -> bool:
+    """Whether the project opted in to workspace writes; default false."""
+    if not isinstance(permissions, dict):
+        return False
+    block = permissions.get("write")
+    if not isinstance(block, dict):
+        return False
+    return block.get("workspace") is True
 
 
 def read_permissions(

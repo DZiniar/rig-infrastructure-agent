@@ -167,6 +167,52 @@ export default function App() {
               }
             })
             break
+          case 'approval':
+            patch((message) => ({
+              ...message,
+              approvals: [
+                ...(message.approvals ?? []),
+                { request: event.approval },
+              ],
+              tools: (message.tools ?? []).map((tool) =>
+                tool.name === event.approval.tool && tool.state === 'running'
+                  ? { ...tool, state: 'waiting' as const }
+                  : tool,
+              ),
+            }))
+            break
+          case 'approval_result':
+            patch((message) => {
+              const approvals = message.approvals ?? []
+              const entry = approvals.find(
+                (item) => item.request.id === event.result.id,
+              )
+              return {
+                ...message,
+                approvals: approvals.map((item) =>
+                  item.request.id === event.result.id
+                    ? { ...item, result: event.result }
+                    : item,
+                ),
+                tools: entry
+                  ? (message.tools ?? []).map((tool) =>
+                      tool.name === entry.request.tool &&
+                      tool.state === 'waiting'
+                        ? { ...tool, state: 'running' as const }
+                        : tool,
+                    )
+                  : message.tools,
+              }
+            })
+            window.setTimeout(() => {
+              patch((message) => ({
+                ...message,
+                approvals: (message.approvals ?? []).filter(
+                  (entry) => entry.request.id !== event.result.id,
+                ),
+              }))
+            }, 4000)
+            break
           case 'artifact':
             patch((message) => ({
               ...message,
@@ -252,6 +298,7 @@ export default function App() {
       content: '',
       createdAt: Date.now(),
       tools: [],
+      approvals: [],
       status: 'planning',
       streaming: true,
     }
@@ -327,12 +374,26 @@ export default function App() {
         ...previous,
         [projectId]: list.map((message) =>
           message.id === assistantId
-            ? { ...message, streaming: false, status: 'done' }
+            ? {
+                ...message,
+                streaming: false,
+                status: 'done',
+                approvals: [],
+              }
             : message,
         ),
       }
     })
     setRun(null)
+  }
+
+  const respondToApproval = async (
+    approvalId: string,
+    decision: 'allow' | 'deny',
+    scope: 'once' | 'run',
+  ) => {
+    if (!run) throw new Error('There is no active run to approve.')
+    await window.rig.respondToApproval(run.runId, approvalId, decision, scope)
   }
 
   const createProject = async (input: CreateProjectInput) => {
@@ -438,6 +499,7 @@ export default function App() {
             busyElsewhere={run !== null && run.projectId !== activeProject?.id}
             onSend={(text) => void sendMessage(text)}
             onCancel={cancelRun}
+            onApproval={respondToApproval}
             onCreateProject={() => setDialogOpen(true)}
           />
         </div>

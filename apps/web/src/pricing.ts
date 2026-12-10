@@ -43,7 +43,7 @@ export const PLANS: Plan[] = [
     href: 'https://github.com/DZiniar/rig-infrastructure-agent',
     features: [
       'Desktop app and web portal',
-      'Agent runtime with read-only tools',
+      'Agent runtime with approval-gated tools',
       'Bring your own model key',
       'SQLite on your own disk',
       'Docker Compose or local dev',

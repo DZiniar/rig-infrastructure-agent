@@ -1,9 +1,11 @@
-// Command rig-fs is Rig's read-only workspace tool.
+// Command rig-fs is Rig's workspace tool.
 //
 // It is a small, dependency-free CLI that the agent service runs against one
 // project folder. Every command takes the folder as `--root` (or
 // `RIG_WORKSPACE`) and only accepts paths inside it. Output is JSON so the
-// caller can format it for the model or for a person.
+// caller can format it for the model or for a person. Read commands never
+// touch the disk; `write` creates or replaces one file and refuses secrets,
+// `.git` and symlinks.
 package main
 
 import (
@@ -25,14 +27,15 @@ import (
 )
 
 const (
-	version     = "0.1.0"
-	maxList     = 500
-	maxReadSize = 4 << 20
-	maxReadLine = 2000
-	maxReadOut  = 256 << 10
-	maxSearch   = 500
-	maxFileSize = 2 << 20
-	matchWidth  = 300
+	version      = "0.2.0"
+	maxList      = 500
+	maxReadSize  = 4 << 20
+	maxReadLine  = 2000
+	maxReadOut   = 256 << 10
+	maxSearch    = 500
+	maxFileSize  = 2 << 20
+	maxWriteSize = 256 << 10
+	matchWidth   = 300
 )
 
 var ignoredDirs = map[string]bool{
@@ -88,6 +91,13 @@ type searchResult struct {
 	Truncated bool    `json:"truncated"`
 }
 
+type writeResult struct {
+	Root    string `json:"root"`
+	Path    string `json:"path"`
+	Bytes   int    `json:"bytes"`
+	Created bool   `json:"created"`
+}
+
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
@@ -111,6 +121,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runRead(args[1:], stdout, stderr)
 	case "search":
 		return runSearch(args[1:], stdout, stderr)
+	case "write":
+		return runWrite(args[1:], os.Stdin, stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "rig-fs: unknown command %q\n\n", args[0])
 		usage(stderr)
@@ -119,16 +131,17 @@ func run(args []string, stdout, stderr io.Writer) int {
 }
 
 func usage(w io.Writer) {
-	fmt.Fprint(w, `rig-fs — read-only access to one workspace folder.
+	fmt.Fprint(w, `rig-fs — read and write one workspace folder.
 
 Usage:
   rig-fs list   [--root DIR] [--depth N] [--max N] [PATH]
   rig-fs read   [--root DIR] [--offset N] [--limit N] [--allow-workspace=BOOL] [--allow-external] PATH
   rig-fs search [--root DIR] [--glob GLOB] [--regex] [--case-sensitive] [--max N] QUERY [PATH]
+  rig-fs write  [--root DIR] [--max-bytes N] PATH < CONTENT
 
 The root defaults to $RIG_WORKSPACE, then the current directory. PATH is
 relative to the root; absolute paths and paths escaping the root are rejected
-unless the project permissions allow it. The commands never write to disk.
+unless the project permissions allow it. Read commands never write to disk.
 
   list    one level by default; --depth walks deeper, skipping .git,
           node_modules, .venv and build output
@@ -136,6 +149,8 @@ unless the project permissions allow it. The commands never write to disk.
           root are on by default; --allow-workspace=false turns them off and
           --allow-external accepts absolute paths and paths outside the root.
   search  literal text by default, --regex for a regular expression
+  write   create or replace one UTF-8 file inside the root with stdin as the
+          content. Secrets, .git and symlinks are refused.
 `)
 }
 
@@ -500,6 +515,108 @@ func searchFile(root, file string, matcher func(string) bool, max int, result *s
 		return err
 	}
 	return nil
+}
+
+func runWrite(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("write", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	rootFlag := flags.String("root", "", "workspace root (default $RIG_WORKSPACE or cwd)")
+	maxBytes := flags.Int("max-bytes", maxWriteSize, "maximum content size")
+	if err := flags.Parse(args); err != nil {
+		return 2
+	}
+	if flags.NArg() != 1 {
+		return fail(stderr, errors.New("write needs exactly one path"))
+	}
+	if *maxBytes < 1 {
+		*maxBytes = 1
+	}
+	if *maxBytes > maxWriteSize {
+		*maxBytes = maxWriteSize
+	}
+
+	root, err := resolveRoot(*rootFlag)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	target, rel, exists, err := resolveWritePath(root, flags.Arg(0))
+	if err != nil {
+		return fail(stderr, err)
+	}
+
+	content, err := io.ReadAll(io.LimitReader(stdin, int64(*maxBytes)+1))
+	if err != nil {
+		return fail(stderr, err)
+	}
+	if len(content) > *maxBytes {
+		return fail(stderr, fmt.Errorf("content is larger than %d bytes", *maxBytes))
+	}
+	if !utf8.Valid(content) || bytes.IndexByte(content, 0) >= 0 {
+		return fail(stderr, errors.New("content is not UTF-8 text"))
+	}
+
+	if err := os.WriteFile(target, content, 0o644); err != nil {
+		return fail(stderr, err)
+	}
+	return writeJSON(stdout, stderr, writeResult{
+		Root:    root,
+		Path:    rel,
+		Bytes:   len(content),
+		Created: !exists,
+	})
+}
+
+// resolveWritePath applies the write boundary to one new or replaced file.
+// The path must stay inside the root, the existing parent chain must not be a
+// symlink that leaves it, and secret or .git paths are rejected.
+func resolveWritePath(root, raw string) (string, string, bool, error) {
+	if strings.TrimSpace(raw) == "" || strings.TrimSpace(raw) == "." {
+		return "", "", false, errors.New("write needs a file path")
+	}
+	if filepath.IsAbs(raw) {
+		return "", "", false, errors.New("path must be relative to the workspace root")
+	}
+
+	clean := filepath.Clean(raw)
+	if clean == ".." || strings.HasPrefix(clean, ".."+string(os.PathSeparator)) {
+		return "", "", false, fmt.Errorf("path %q escapes the workspace root", raw)
+	}
+	if isSecretFile(clean) {
+		return "", "", false, fmt.Errorf("%s looks like a secret; refusing to write it", clean)
+	}
+	for _, part := range strings.Split(filepath.ToSlash(clean), "/") {
+		if part == ".git" {
+			return "", "", false, errors.New("refusing to write inside .git")
+		}
+	}
+
+	parent, err := filepath.EvalSymlinks(filepath.Dir(filepath.Join(root, clean)))
+	if err != nil {
+		return "", "", false, err
+	}
+	if !within(root, parent) {
+		return "", "", false, fmt.Errorf("path %q escapes the workspace root", raw)
+	}
+	target := filepath.Join(parent, filepath.Base(clean))
+
+	info, err := os.Lstat(target)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "", "", false, err
+	}
+	exists := err == nil
+	if exists {
+		if info.Mode()&os.ModeSymlink != 0 {
+			return "", "", false, fmt.Errorf("%s is a symlink; refusing to write through it", clean)
+		}
+		if info.IsDir() {
+			return "", "", false, fmt.Errorf("%s is a directory", clean)
+		}
+	}
+	rel, err := filepath.Rel(root, target)
+	if err != nil {
+		return "", "", false, err
+	}
+	return target, filepath.ToSlash(rel), exists, nil
 }
 
 func resolveRoot(raw string) (string, error) {

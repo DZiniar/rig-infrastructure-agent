@@ -16,6 +16,13 @@ func runTool(t *testing.T, args ...string) (string, string, int) {
 	return stdout.String(), stderr.String(), code
 }
 
+func runWriteTool(t *testing.T, input string, args ...string) (string, string, int) {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	code := runWrite(args, strings.NewReader(input), &stdout, &stderr)
+	return stdout.String(), stderr.String(), code
+}
+
 func workspace(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
@@ -277,5 +284,68 @@ func TestReadExternalStillRejectsSecrets(t *testing.T) {
 	}
 	if !strings.Contains(stderr, "secret") {
 		t.Fatalf("unexpected error %q", stderr)
+	}
+}
+
+func TestWriteCreatesAndReplacesAFile(t *testing.T) {
+	root := workspace(t)
+
+	out, stderr, code := runWriteTool(t, "first\n", "--root", root, "src/new.txt")
+	if code != 0 {
+		t.Fatalf("write failed: %s", stderr)
+	}
+	var created writeResult
+	if err := json.Unmarshal([]byte(out), &created); err != nil {
+		t.Fatal(err)
+	}
+	if created.Path != "src/new.txt" || !created.Created || created.Bytes != 6 {
+		t.Fatalf("unexpected result %#v", created)
+	}
+
+	out, _, code = runWriteTool(t, "second\n", "--root", root, "src/new.txt")
+	if code != 0 {
+		t.Fatal("replace failed")
+	}
+	var replaced writeResult
+	if err := json.Unmarshal([]byte(out), &replaced); err != nil {
+		t.Fatal(err)
+	}
+	if replaced.Created {
+		t.Fatal("an existing file should not be reported as created")
+	}
+	data, err := os.ReadFile(filepath.Join(root, "src", "new.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "second\n" {
+		t.Fatalf("unexpected content %q", data)
+	}
+}
+
+func TestWriteRefusesEscapesSecretsAndSymlinks(t *testing.T) {
+	root := workspace(t)
+	outside := t.TempDir()
+	mustWrite(t, filepath.Join(root, ".env"), "TOKEN=secret\n")
+	if err := os.Symlink(filepath.Join(outside, "escape.txt"), filepath.Join(root, "link.txt")); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, target := range []string{"../escape.txt", "/tmp/escape.txt", ".env", "link.txt"} {
+		if _, stderr, code := runWriteTool(t, "x", "--root", root, target); code == 0 {
+			t.Fatalf("%s should be rejected", target)
+		} else if stderr == "" {
+			t.Fatalf("%s should explain the rejection", target)
+		}
+	}
+}
+
+func TestWriteRejectsOversizedAndBinaryContent(t *testing.T) {
+	root := workspace(t)
+
+	if _, _, code := runWriteTool(t, strings.Repeat("x", 20), "--root", root, "--max-bytes", "10", "big.txt"); code == 0 {
+		t.Fatal("oversized content should be rejected")
+	}
+	if _, _, code := runWriteTool(t, "a\x00b", "--root", root, "binary.txt"); code == 0 {
+		t.Fatal("binary content should be rejected")
 	}
 }

@@ -29,10 +29,13 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type {
   AppInfo,
+  ApprovalDecision,
+  ApprovalScope,
   Project,
   RunArtifact,
   ToolCall,
 } from '@rig/shared'
+import { ApprovalCard } from '@/components/chat/ApprovalCard'
 import { ProjectEmptyState } from '@/components/ProjectEmptyState'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -54,6 +57,11 @@ type ChatPanelProps = {
   busyElsewhere: boolean
   onSend: (text: string) => void
   onCancel: () => void
+  onApproval: (
+    approvalId: string,
+    decision: ApprovalDecision,
+    scope: ApprovalScope,
+  ) => Promise<void>
   onCreateProject?: () => void
 }
 
@@ -126,6 +134,11 @@ function ToolStrip({ tools }: { tools: ToolCall[] }) {
             )}
             {tool.state === 'running' ? (
               <Loader2 className="size-3 shrink-0 animate-spin text-ring" />
+            ) : tool.state === 'waiting' ? (
+              <span className="flex shrink-0 items-center gap-1 text-[10px] text-warn">
+                <Loader2 className="size-3 animate-spin" />
+                waiting
+              </span>
             ) : tool.state === 'error' ? (
               <AlertTriangle className="size-3 shrink-0 text-destructive" />
             ) : (
@@ -191,12 +204,20 @@ function AssistantMessage({
   message,
   runtime,
   model,
+  onApproval,
 }: {
   message: UiMessage
   runtime: AppInfo['runtime']
   model?: string
+  onApproval: (
+    approvalId: string,
+    decision: ApprovalDecision,
+    scope: ApprovalScope,
+  ) => Promise<void>
 }) {
   const working = message.streaming && !message.content
+  const approvals = message.approvals ?? []
+  const waiting = approvals.some((entry) => !entry.result)
 
   return (
     <div className="flex gap-3">
@@ -211,6 +232,13 @@ function AssistantMessage({
           </span>
         </div>
 
+        {approvals.map((entry) => (
+          <ApprovalCard
+            key={entry.request.id}
+            entry={entry}
+            onDecision={onApproval}
+          />
+        ))}
         {message.tools && message.tools.length > 0 && (
           <ToolStrip tools={message.tools} />
         )}
@@ -219,22 +247,25 @@ function AssistantMessage({
         )}
         <ArtifactStrip artifacts={message.artifacts} />
 
-        {working ? (
+        {waiting ? <StatusLine label="Waiting for your approval" /> : null}
+        {working && !waiting ? (
           <StatusLine status={message.status} />
         ) : (
-          <div className="chat-markdown">
-            <ReactMarkdown
-              remarkPlugins={[remarkGfm]}
-              components={{
-                a: (props) => (
-                  <a {...props} target="_blank" rel="noreferrer" />
-                ),
-              }}
-            >
-              {message.content}
-            </ReactMarkdown>
-            {message.streaming && <span className="stream-cursor" />}
-          </div>
+          message.content && (
+            <div className="chat-markdown">
+              <ReactMarkdown
+                remarkPlugins={[remarkGfm]}
+                components={{
+                  a: (props) => (
+                    <a {...props} target="_blank" rel="noreferrer" />
+                  ),
+                }}
+              >
+                {message.content}
+              </ReactMarkdown>
+              {message.streaming && <span className="stream-cursor" />}
+            </div>
+          )
         )}
 
         {!message.streaming && message.usage && (
@@ -250,8 +281,14 @@ function AssistantMessage({
   )
 }
 
-function StatusLine({ status }: { status?: UiMessage['status'] }) {
-  const label = status ? STATUS_LABEL[status] : 'Thinking'
+function StatusLine({
+  status,
+  label,
+}: {
+  status?: UiMessage['status']
+  label?: string
+}) {
+  const text = label ?? (status ? STATUS_LABEL[status] : 'Thinking')
   return (
     <div className="flex h-5 items-center gap-2.5 text-[13px] text-muted-foreground">
       <span className="flex items-end gap-1">
@@ -263,7 +300,7 @@ function StatusLine({ status }: { status?: UiMessage['status'] }) {
           />
         ))}
       </span>
-      {label}…
+      {text}…
     </div>
   )
 }
@@ -325,7 +362,7 @@ function EmptyState({
       <div className="mt-6 flex items-center gap-1.5 text-[12px] text-muted-foreground">
         <Sparkles className="size-3.5" />
         {runtime === 'live'
-          ? `Live ${model ?? 'model'} via OpenCode Go — tools stay read-only`
+          ? `Live ${model ?? 'model'} via OpenCode Go — writes and commands ask first`
           : 'Running on the local mock — nothing will be changed'}
       </div>
     </div>
@@ -341,6 +378,7 @@ export function ChatPanel({
   busyElsewhere,
   onSend,
   onCancel,
+  onApproval,
   onCreateProject,
 }: ChatPanelProps) {
   const [draft, setDraft] = useState('')
@@ -507,6 +545,7 @@ export function ChatPanel({
                     message={message}
                     runtime={runtime}
                     model={model}
+                    onApproval={onApproval}
                   />
                 ),
               )}
@@ -556,7 +595,7 @@ export function ChatPanel({
                     ? 'Waiting for the active run to finish'
                     : runtime === 'live'
                       ? `Live run · ${model ?? 'OpenCode Go'}`
-                      : 'Mock run · tools stay read-only'}
+                      : 'Mock run · no tools, nothing changes'}
                 </span>
               </div>
 

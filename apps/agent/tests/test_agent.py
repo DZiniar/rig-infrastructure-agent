@@ -28,7 +28,9 @@ from rig_agent.tools import (
     exec_commands,
     read_permissions,
     validate_argv,
+    write_permissions,
 )
+from langchain_core.tools import ToolException
 
 
 class EncodeTests(unittest.TestCase):
@@ -186,6 +188,12 @@ class PermissionsTests(unittest.TestCase):
         )
         self.assertEqual(read_permissions({"read": {"external": "yes"}}), (True, False))
 
+    def test_write_is_off_unless_explicitly_enabled(self) -> None:
+        self.assertFalse(write_permissions(None))
+        self.assertFalse(write_permissions({"write": {"workspace": False}}))
+        self.assertFalse(write_permissions({"write": {"workspace": "yes"}}))
+        self.assertTrue(write_permissions({"write": {"workspace": True}}))
+
 
 class ExecPermissionTests(unittest.TestCase):
     def test_exec_is_off_by_default(self) -> None:
@@ -232,6 +240,13 @@ class ExecPermissionTests(unittest.TestCase):
         )
         self.assertIn("git", prompt)
         self.assertIn("run_command", prompt)
+        self.assertIn("approval", prompt)
+
+    def test_write_prompt(self) -> None:
+        prompt = system_prompt(
+            tools_available=True, workspace_read=True, write_workspace=True
+        )
+        self.assertIn("write_file", prompt)
 
 
 class ExecToolTests(unittest.IsolatedAsyncioTestCase):
@@ -257,7 +272,9 @@ class ExecToolTests(unittest.IsolatedAsyncioTestCase):
                     run_id="run_1",
                 )
 
-            tool = next(tool for tool in tools if tool.name == "run_command")
+            tool = next(
+                spec.tool for spec in tools if spec.tool.name == "run_command"
+            )
             result = await tool.ainvoke(
                 {"argv": ["fake", "hello"], "timeout_seconds": 5}
             )
@@ -282,10 +299,74 @@ class ExecToolTests(unittest.IsolatedAsyncioTestCase):
                     root,
                     {"exec": {"enabled": True, "commands": ["git"]}},
                 )
-            tool = next(tool for tool in tools if tool.name == "run_command")
+            tool = next(
+                spec.tool for spec in tools if spec.tool.name == "run_command"
+            )
             result = await tool.ainvoke({"argv": ["rm", "-rf", "/"]})
 
             self.assertIn("allowlist", result)
+
+
+class WriteToolTests(unittest.IsolatedAsyncioTestCase):
+    def fake_binary(self, directory: str) -> str:
+        binary = os.path.join(directory, "rig-fs")
+        with open(binary, "w", encoding="utf-8") as handle:
+            handle.write(
+                "#!/usr/bin/env python3\n"
+                "import json, os, sys\n"
+                "args = sys.argv[1:]\n"
+                "if args[0] != 'write':\n"
+                "    sys.stderr.write('not found')\n"
+                "    sys.exit(2)\n"
+                "content = sys.stdin.read()\n"
+                "target = args[-1]\n"
+                "open(os.path.join(args[args.index('--root') + 1], target), 'w').write(content)\n"
+                "print(json.dumps({'path': target, 'bytes': len(content), 'created': True}))\n"
+            )
+        os.chmod(binary, 0o755)
+        return binary
+
+    async def test_write_is_absent_without_permission(self) -> None:
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as bin_dir:
+            with patch.dict(os.environ, {"RIG_FS_BINARY": self.fake_binary(bin_dir)}):
+                specs = build_workspace_tools(root, {"write": {"workspace": False}})
+            self.assertFalse(any(spec.tool.name == "write_file" for spec in specs))
+
+    async def test_allowed_write_runs_and_denied_write_raises(self) -> None:
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as bin_dir:
+            requests: list[dict] = []
+
+            async def approve(**request):
+                requests.append(request)
+                return {"decision": "allow", "scope": "once"}
+
+            with patch.dict(os.environ, {"RIG_FS_BINARY": self.fake_binary(bin_dir)}):
+                specs = build_workspace_tools(
+                    root,
+                    {"write": {"workspace": True}, "read": {"workspace": True}},
+                    approve=approve,
+                )
+            spec = next(spec for spec in specs if spec.tool.name == "write_file")
+            result = await spec.tool.ainvoke({"path": "notes.txt", "content": "hi\n"})
+
+            self.assertIn("notes.txt", result)
+            self.assertEqual(requests[0]["risk"], "write")
+            with open(os.path.join(root, "notes.txt"), encoding="utf-8") as handle:
+                self.assertEqual(handle.read(), "hi\n")
+
+            async def deny(**request):
+                return {"decision": "deny", "scope": "once"}
+
+            with patch.dict(os.environ, {"RIG_FS_BINARY": self.fake_binary(bin_dir)}):
+                specs = build_workspace_tools(
+                    root,
+                    {"write": {"workspace": True}, "read": {"workspace": True}},
+                    approve=deny,
+                )
+            spec = next(spec for spec in specs if spec.tool.name == "write_file")
+            with self.assertRaises(ToolException):
+                await spec.tool.ainvoke({"path": "blocked.txt", "content": "no"})
+            self.assertFalse(os.path.exists(os.path.join(root, "blocked.txt")))
 
 
 if __name__ == "__main__":

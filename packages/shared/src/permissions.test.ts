@@ -15,6 +15,7 @@ describe('parseProjectPermissions', () => {
           read: { workspace: true, external: true },
           write: { workspace: true },
           exec: { enabled: true, commands: ['git', 'docker'] },
+          approvals: { read: 'auto', write: 'ask', destructive: 'ask' },
         }),
       ),
     ).toEqual({
@@ -22,6 +23,7 @@ describe('parseProjectPermissions', () => {
       read: { workspace: true, external: true },
       write: { workspace: true },
       exec: { enabled: true, commands: ['git', 'docker'] },
+      approvals: { read: 'auto', write: 'ask', destructive: 'ask' },
     })
   })
 
@@ -113,6 +115,28 @@ describe('command allowlist', () => {
       '{"read":{},"exec":{"enabled":false,"commands":["git"]}}',
     )
     expect(parsed.exec).toEqual({ enabled: false, commands: ['git'] })
+  })
+
+  it('never auto-approves destructive tools', () => {
+    const parsed = parseProjectPermissions(
+      '{"read":{},"approvals":{"read":"auto","write":"auto","destructive":"auto"}}',
+    )
+    expect(parsed.approvals).toEqual({
+      read: 'auto',
+      write: 'auto',
+      destructive: 'ask',
+    })
+  })
+
+  it('falls back per risk for malformed approval values', () => {
+    const parsed = parseProjectPermissions(
+      '{"read":{},"approvals":{"read":"nope","write":"ask"}}',
+    )
+    expect(parsed.approvals).toEqual({
+      read: 'auto',
+      write: 'ask',
+      destructive: 'ask',
+    })
   })
 
   it('ignores a non-array command list', () => {

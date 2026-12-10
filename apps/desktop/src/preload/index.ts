@@ -60,6 +60,13 @@ const api: RigApi = {
     ipcRenderer.invoke('chat:send', request),
   cancelChat: (runId: string): Promise<void> =>
     ipcRenderer.invoke('chat:cancel', runId),
+  respondToApproval: (
+    runId: string,
+    approvalId: string,
+    decision: 'allow' | 'deny',
+    scope: 'once' | 'run',
+  ): Promise<void> =>
+    ipcRenderer.invoke('chat:approve', runId, approvalId, decision, scope),
   onChatEvent: (listener: (payload: ChatEventEnvelope) => void): (() => void) => {
     const handler = (_event: Electron.IpcRendererEvent, payload: ChatEventEnvelope) =>
       listener(payload)

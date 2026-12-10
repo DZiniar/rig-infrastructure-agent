@@ -67,7 +67,7 @@ def build_graph(
     graph.add_edge(START, "answer")
 
     if tools:
-        graph.add_node("tools", ToolNode(tools))
+        graph.add_node("tools", ToolNode(tools, handle_tool_errors=True))
         graph.add_conditional_edges(
             "answer", tools_condition, {"tools": "tools", END: END}
         )

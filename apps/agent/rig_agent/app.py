@@ -13,6 +13,7 @@ import ipaddress
 import json
 import logging
 from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, Request
@@ -21,9 +22,15 @@ from langchain_core.messages import AIMessage, HumanMessage
 from pydantic import BaseModel, Field
 
 from .agents import project_context, system_prompt
+from .approvals import ApprovalBroker, approval_policy
 from .config import settings
 from .graph import build_graph, build_model
-from .tools import build_workspace_tools, exec_commands, read_permissions
+from .tools import (
+    build_workspace_tools,
+    exec_commands,
+    read_permissions,
+    write_permissions,
+)
 
 logger = logging.getLogger("rig_agent")
 
@@ -49,6 +56,12 @@ class ExecPermissions(BaseModel):
     commands: list[str] = Field(default_factory=list)
 
 
+class ApprovalPermissions(BaseModel):
+    read: Literal["auto", "ask"] = "auto"
+    write: Literal["auto", "ask"] = "ask"
+    destructive: Literal["auto", "ask"] = "ask"
+
+
 class PermissionsContext(BaseModel):
     """Parsed `.rig/permissions.json`; the desktop owns the file."""
 
@@ -56,6 +69,7 @@ class PermissionsContext(BaseModel):
     read: ReadPermissions = Field(default_factory=ReadPermissions)
     write: WritePermissions = Field(default_factory=WritePermissions)
     exec: ExecPermissions = Field(default_factory=ExecPermissions)
+    approvals: ApprovalPermissions = Field(default_factory=ApprovalPermissions)
 
 
 class ProjectContext(BaseModel):
@@ -78,6 +92,21 @@ class RunRequest(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     history: list[Turn] = Field(default_factory=list)
     project: ProjectContext | None = None
+
+
+class ApprovalDecision(BaseModel):
+    decision: Literal["allow", "deny"]
+    scope: Literal["once", "run"] = "once"
+
+
+@dataclass
+class RunState:
+    run_id: str
+    queue: asyncio.Queue[bytes | None]
+    broker: ApprovalBroker
+
+
+runs: dict[str, RunState] = {}
 
 
 def encode(event: dict[str, Any]) -> bytes:
@@ -171,6 +200,7 @@ async def pump_graph(
     graph: Any,
     messages: list[Any],
     queue: asyncio.Queue[bytes | None],
+    risks: dict[str, str] | None = None,
 ) -> None:
     """Turn LangGraph events into ChatEvent lines on the run queue.
 
@@ -208,38 +238,44 @@ async def pump_graph(
             if kind == "on_tool_start":
                 name = str(event.get("name") or "")
                 args = tool_args(event)
-                queue.put_nowait(
-                    encode(
-                        {
-                            "type": "tool",
-                            "tool": {
-                                "id": str(event.get("run_id") or name),
-                                "name": name,
-                                "detail": tool_detail(args),
-                                "state": "running",
-                            },
-                        }
-                    )
-                )
+                tool = {
+                    "id": str(event.get("run_id") or name),
+                    "name": name,
+                    "detail": tool_detail(args),
+                    "state": "running",
+                }
+                if risks and name in risks:
+                    tool["risk"] = risks[name]
+                queue.put_nowait(encode({"type": "tool", "tool": tool}))
                 continue
 
             if kind == "on_tool_end":
                 name = str(event.get("name") or "")
-                queue.put_nowait(
-                    encode(
-                        {
-                            "type": "tool",
-                            "tool": {
-                                "id": str(event.get("run_id") or name),
-                                "name": name,
-                                "detail": "done",
-                                "state": "done",
-                            },
-                        }
-                    )
-                )
+                tool = {
+                    "id": str(event.get("run_id") or name),
+                    "name": name,
+                    "detail": "done",
+                    "state": "done",
+                }
+                if risks and name in risks:
+                    tool["risk"] = risks[name]
+                queue.put_nowait(encode({"type": "tool", "tool": tool}))
                 # The model reads the tool output next; show that it is working
                 # instead of leaving the old tool status on screen.
+                queue.put_nowait(encode({"type": "status", "status": "thinking"}))
+                continue
+
+            if kind == "on_tool_error":
+                name = str(event.get("name") or "")
+                tool = {
+                    "id": str(event.get("run_id") or name),
+                    "name": name,
+                    "detail": "denied or failed",
+                    "state": "error",
+                }
+                if risks and name in risks:
+                    tool["risk"] = risks[name]
+                queue.put_nowait(encode({"type": "tool", "tool": tool}))
                 queue.put_nowait(encode({"type": "status", "status": "thinking"}))
                 continue
 
@@ -310,24 +346,36 @@ async def run_agent(body: RunRequest, request: Request) -> AsyncIterator[bytes]:
         if project and project.permissions
         else None
     )
-    tools = build_workspace_tools(
+    broker = ApprovalBroker(
+        body.runId,
+        emit,
+        approval_policy(permissions_payload),
+        settings.approval_timeout,
+    )
+    run = RunState(run_id=body.runId, queue=queue, broker=broker)
+    runs[body.runId] = run
+
+    specs = build_workspace_tools(
         project.directory if project else None,
         permissions_payload,
         emit=emit,
         run_id=body.runId,
+        approve=broker.request,
     )
     workspace_read, external_read = read_permissions(permissions_payload)
+    workspace_write = write_permissions(permissions_payload)
     commands = exec_commands(permissions_payload)
     prompt = system_prompt(
-        tools_available=bool(tools),
+        tools_available=bool(specs),
         workspace_read=workspace_read,
         external_read=external_read,
+        write_workspace=workspace_write,
         exec_commands=commands,
     )
     if context:
         prompt = f"{prompt}\n\n{context}"
 
-    graph = build_graph(model, tools, prompt)
+    graph = build_graph(model, [spec.tool for spec in specs], prompt)
 
     messages = [
         HumanMessage(content=turn.content)
@@ -337,7 +385,14 @@ async def run_agent(body: RunRequest, request: Request) -> AsyncIterator[bytes]:
     ]
     messages.append(HumanMessage(content=body.message))
 
-    pump = asyncio.create_task(pump_graph(graph, messages, queue))
+    pump = asyncio.create_task(
+        pump_graph(
+            graph,
+            messages,
+            queue,
+            {spec.tool.name: spec.risk for spec in specs},
+        )
+    )
     try:
         while True:
             item = await queue.get()
@@ -348,6 +403,8 @@ async def run_agent(body: RunRequest, request: Request) -> AsyncIterator[bytes]:
             yield item
     finally:
         pump.cancel()
+        broker.deny_all("run-cancelled")
+        runs.pop(body.runId, None)
         with contextlib.suppress(asyncio.CancelledError):
             await pump
 
@@ -362,6 +419,27 @@ async def health() -> dict[str, Any]:
     }
 
 
+@app.post("/runs/{run_id}/approvals/{approval_id}")
+async def decide(
+    run_id: str,
+    approval_id: str,
+    body: ApprovalDecision,
+    request: Request,
+) -> dict[str, bool]:
+    """Resolve one paused tool call over a second HTTP request."""
+    require_agent_auth(request)
+    run = runs.get(run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Unknown run.")
+    try:
+        run.broker.resolve(approval_id, body.decision, body.scope)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Unknown approval.")
+    except ValueError:
+        raise HTTPException(status_code=409, detail="Approval already decided.")
+    return {"ok": True}
+
+
 @app.post("/run")
 async def run(body: RunRequest, request: Request) -> StreamingResponse:
     require_agent_auth(request)
@@ -371,6 +449,8 @@ async def run(body: RunRequest, request: Request) -> StreamingResponse:
             status_code=503,
             detail="OPENCODE_API_KEY is not set for the agent service.",
         )
+    if body.runId in runs:
+        raise HTTPException(status_code=409, detail="Run already in progress.")
 
     return StreamingResponse(
         run_agent(body, request),

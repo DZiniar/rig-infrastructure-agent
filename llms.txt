@@ -2,10 +2,10 @@
 
 > Rig is an open source infrastructure harness: an Electron desktop app where a
 > user opens a project, talks to an AI agent that sees the project context, and
-> watches it call read-only tools. One MIT-licensed monorepo with the desktop
-> app, a web portal and landing page, an admin backoffice, a Hono + Better Auth +
-> SQLite API, a Python FastAPI + LangGraph agent, and read-only workspace tools
-> in Go. Free to self-host; hosted plans are early access and optional.
+> approves writes and commands before they run. One MIT-licensed monorepo with
+> the desktop app, a web portal and landing page, an admin backoffice, a Hono +
+> Better Auth + SQLite API, a Python FastAPI + LangGraph agent, and workspace
+> tools in Go. Free to self-host; hosted plans are early access and optional.
 
 Canonical repository: https://github.com/DZiniar/rig-infrastructure-agent
 

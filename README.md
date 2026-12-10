@@ -1,6 +1,6 @@
 # Rig — Open Source Infrastructure Agent Harness
 
-**Open source infrastructure agent. Open a project, talk to an agent that sees its context, reads the workspace and runs the commands you allowlist.**
+**Open source infrastructure agent. Open a project, talk to an agent that sees its context, reads the workspace, proposes writes and runs the commands you allowlist — each side effect waits for your approval.**
 
 **Live:** <https://rig.dziniar.dev> · **Admin:** <https://admin.rig.dziniar.dev> · **Code:** <https://github.com/DZiniar/rig-infrastructure-agent>
 
@@ -14,8 +14,8 @@
 Rig is an open source, MIT-licensed monorepo for infrastructure work with an AI
 agent: an Electron desktop app, a public web portal with a landing page, an admin
 backoffice, a Hono API with real auth and SQLite, a Python agent runtime, and
-workspace tools written in Go, read-only by default with an opt-in command
-allowlist. The whole stack runs locally or in
+workspace tools written in Go, read-only by default with opt-in writes and a
+command allowlist. The whole stack runs locally or in
 Docker on one host.
 
 ## Open source
@@ -158,10 +158,10 @@ privileged action is written to `admin_audit`.
 before the agent is called. A run is therefore never half-written: absent,
 `running`, or finished with its full event log.
 
-**The protocol is the contract.** The agent returns `status`, `tool`, `text`,
-`done`, `error` over NDJSON; the API stores that shape and the desktop consumes
-the same `ChatEvent` union from `packages/shared`. Unknown event types are
-ignored rather than fatal.
+**The protocol is the contract.** The agent returns `status`, `tool`,
+`approval`, `approval_result`, `text`, `done`, `error` over NDJSON; the API
+stores that shape and the desktop consumes the same `ChatEvent` union from
+`packages/shared`. Unknown event types are ignored rather than fatal.
 
 **The agent is not reachable from clients.** `POST /api/agent/run` and
 `GET /api/agent/health` are authenticated proxies. The internal agent URL and
@@ -174,6 +174,12 @@ access notes and permissions, and calls Go binaries with a JSON CLI. Tools
 enforce their own boundaries: paths stay inside the workspace unless
 `.rig/permissions.json` allows external reads, symlink escapes are rejected, and
 `.env`, private keys and certificates are refused.
+
+**Side effects need a person.** `write_file` exists only with
+`write.workspace`, and every write and command pauses the stream with an
+approval card showing the tool, target and preview. The decision goes back over
+a second authenticated route; deny, timeout, stop and disconnect all fail
+closed. Read tools never prompt.
 
 **Secrets stay server-side.** Model keys, the auth secret and the agent token
 exist only in the box's environment. Clients get a 15-minute JWT and an

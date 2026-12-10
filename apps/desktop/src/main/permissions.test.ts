@@ -83,6 +83,7 @@ describe('saveProjectPermissions', () => {
       read: { workspace: true, external: true },
       write: { workspace: true },
       exec: { enabled: true, commands: ['git', 'docker'] },
+      approvals: { read: 'auto', write: 'ask', destructive: 'ask' },
     })
 
     expect(saved).toMatchObject({ exists: true, error: null })
@@ -99,6 +100,7 @@ describe('saveProjectPermissions', () => {
       read: { workspace: true, external: true },
       write: { workspace: true },
       exec: { enabled: true, commands: ['git', 'docker'] },
+      approvals: { read: 'auto', write: 'ask', destructive: 'ask' },
     })
     expect(raw.endsWith('\n')).toBe(true)
   })

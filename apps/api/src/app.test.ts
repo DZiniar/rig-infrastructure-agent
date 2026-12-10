@@ -61,3 +61,15 @@ describe('unknown routes', () => {
     expect(await response.json()).toEqual({ error: 'Not found' })
   })
 })
+
+describe('approval decisions', () => {
+  it('requires a session before reaching the agent proxy', async () => {
+    const response = await app.request('/api/agent/runs/run_1/approvals/a1', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ decision: 'allow', scope: 'once' }),
+    })
+
+    expect(response.status).toBe(401)
+  })
+})

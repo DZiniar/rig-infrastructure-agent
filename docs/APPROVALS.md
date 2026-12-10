@@ -4,7 +4,8 @@ Implementation plan for the approval layer: a tool with side effects must stop,
 show the user exactly what it is about to do, and continue only after an explicit
 decision. Tracks issue [#5](https://github.com/DZiniar/rig-infrastructure-agent/issues/5).
 
-Status: design. Nothing here is built yet.
+Status: shipped. `write_file` is the first write tool and `run_command` is the
+destructive tool behind this layer; both pause for a decision.
 
 ## Goal
 
@@ -21,8 +22,8 @@ Status: design. Nothing here is built yet.
 
 ## Non-goals
 
-- No write tool in this change. `run_command` ships separately behind the
-  project command allowlist and plugs into this layer afterwards.
+- No `apply_patch` yet. `write_file` is the first write tool; a patch tool can
+  reuse the same layer later.
 - No host-level sandbox. The Go binaries and the OS account remain the boundary;
   approvals are a user confirmation layer, not a security boundary on their own.
 - No "always allow" persistence in v1. Scope is `once` or the current run.
@@ -30,20 +31,22 @@ Status: design. Nothing here is built yet.
 
 ## Current state
 
-- The agent streams one `ChatEvent` per NDJSON line: `status`, `tool`, `text`,
-  `done`, `error` (`packages/shared/src/types.ts`).
-- `POST /run` is a one-way stream. The API proxies it byte-for-byte and hides the
-  agent token (`apps/api/src/routes/agent.ts`).
-- Tools are `StructuredTool` wrappers around `bin/rig-fs` (workspace reads) and
-  `bin/rig-exec` (one allowlisted command, opt-in via `exec.enabled`)
-  (`apps/agent/rig_agent/tools.py`). `run_command` is not yet approval-gated.
-- The graph is a single `answer -> tools -> answer` loop
-  (`apps/agent/rig_agent/graph.py`).
-- The desktop forwards events over IPC and persists the run when it finishes
+- The agent streams one `ChatEvent` per NDJSON line: `status`, `tool`,
+  `approval`, `approval_result`, `text`, `done`, `error`
+  (`packages/shared/src/types.ts`).
+- `POST /run` is the stream. The API proxies it byte-for-byte and hides the
+  agent token (`apps/api/src/routes/agent.ts`). The decision travels back over
+  `POST /api/agent/runs/:runId/approvals/:approvalId`.
+- Tools are `StructuredTool` wrappers around `bin/rig-fs` (workspace reads and
+  `write_file`) and `bin/rig-exec` (one allowlisted command, opt-in via
+  `exec.enabled`) (`apps/agent/rig_agent/tools.py`). `write_file` and
+  `run_command` are approval-gated; reads are not.
+- The graph is a single `answer -> tools -> answer` loop with
+  `ToolNode(handle_tool_errors=True)`, so a denial reaches the model as an
+  error (`apps/agent/rig_agent/graph.py`).
+- The desktop forwards events over IPC, tracks pending approvals per run,
+  responds through the API proxy, and persists the run when it finishes
   (`apps/desktop/src/main/index.ts`).
-
-The missing piece is a return path: the stream is server-to-client only, so the
-decision needs its own HTTP request.
 
 ## Concepts
 
@@ -468,14 +471,13 @@ run-scope and timeout.
 
 ## Rollout
 
-1. Shared types, parser, permissions and tests. No behavior change.
-2. Agent broker, registry, queue merge and endpoint behind the existing tools
-   (all `read`, so nothing asks). Tests prove the path with a fake write tool.
-3. API proxy and ownership check.
-4. Desktop IPC, preload, approval card.
-5. Audit pass: confirm `run_event` rows for allow, deny and timeout.
-6. Only then add `write_file` / `apply_patch` as the first real `write` tool,
-   followed by `run_command` as `destructive`.
+1. ~~Shared types, parser, permissions and tests.~~
+2. ~~Agent broker, registry, queue merge and endpoint.~~
+3. ~~API proxy and ownership check.~~
+4. ~~Desktop IPC, preload, approval card.~~
+5. ~~Audit pass: `run_event` rows for allow, deny and timeout.~~
+6. ~~`write_file` behind `write.workspace`, followed by `run_command` as
+   `destructive`.~~
 
 Each step keeps `make ci` green and is its own Conventional Commit.
 

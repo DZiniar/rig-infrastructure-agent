@@ -1,9 +1,16 @@
 import type {
+  ApprovalRequest,
+  ApprovalResult,
   ChatStatus,
   RunArtifact,
   TokenUsage,
   ToolCall,
 } from '@rig/shared'
+
+export type PendingApproval = {
+  request: ApprovalRequest
+  result?: ApprovalResult
+}
 
 export type UiMessage = {
   id: string
@@ -12,6 +19,7 @@ export type UiMessage = {
   createdAt: number
   tools?: ToolCall[]
   artifacts?: RunArtifact[]
+  approvals?: PendingApproval[]
   status?: ChatStatus
   streaming?: boolean
   usage?: TokenUsage

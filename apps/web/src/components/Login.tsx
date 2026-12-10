@@ -136,8 +136,8 @@ export function Login({ config, initialMode = 'signin', onBack, onSignedIn }: Pr
             </h1>
             <p>
               Rig is the open source harness where an agent works inside your
-              projects: it reads the context and calls read-only tools. Run it
-              yourself, or use this hosted workspace.
+              projects: it reads the context, proposes changes and waits for
+              your approval. Run it yourself, or use this hosted workspace.
             </p>
             <ul className="auth-points">
               {POINTS.map((point) => (

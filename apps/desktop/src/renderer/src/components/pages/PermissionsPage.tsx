@@ -461,7 +461,7 @@ export function PermissionsPage({
                     Write access
                   </h2>
                   <p className="mt-0.5 text-[11px] leading-4 text-muted-2">
-                    No write tool ships yet; this is the setting it will use
+                    write_file creates or replaces files; every write asks first
                   </p>
                 </div>
               </div>
@@ -471,14 +471,60 @@ export function PermissionsPage({
                   title="Project folder"
                   description={
                     writeEnabled
-                      ? 'Future file tools may create and replace files inside the project folder.'
-                      : 'Write tools stay off until you turn this on.'
+                      ? 'write_file may create and replace files inside the project folder. Each call pauses for approval.'
+                      : 'write_file is off. Turn this on to let the agent propose changes inside the project folder.'
                   }
                   checked={writeEnabled}
                   warning={writeEnabled}
                   disabled={saving}
                   onChange={setWrite}
                 />
+              </div>
+            </section>
+
+            <section className="rounded-xl border border-border/70 bg-card p-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h2 className="flex items-center gap-2 text-[13px] leading-5 font-semibold">
+                    <ShieldCheck className="size-3.5 text-muted-foreground" />
+                    Approvals
+                  </h2>
+                  <p className="mt-0.5 text-[11px] leading-4 text-muted-2">
+                    Which tool risks stop for a decision
+                  </p>
+                </div>
+                <Badge variant="outline" className="shrink-0">
+                  Read-only
+                </Badge>
+              </div>
+
+              <div className="mt-3 divide-y divide-border/60">
+                {[
+                  ['read', 'Automatic', 'Listing, reading and searching never prompt.'],
+                  ['write', 'Asks first', 'write_file pauses with a diff before it runs.'],
+                  [
+                    'destructive',
+                    'Always asks',
+                    'run_command pauses with the exact argv; this cannot be turned off.',
+                  ],
+                ].map(([risk, mode, description]) => (
+                  <div
+                    key={risk}
+                    className="flex items-start justify-between gap-4 py-3 first:pt-0 last:pb-0"
+                  >
+                    <div className="min-w-0">
+                      <span className="font-mono text-[12px] font-medium">
+                        {risk}
+                      </span>
+                      <p className="mt-1 text-[11px] leading-4 text-muted-2">
+                        {description}
+                      </p>
+                    </div>
+                    <span className="shrink-0 text-[11px] text-muted-foreground">
+                      {mode}
+                    </span>
+                  </div>
+                ))}
               </div>
             </section>
 
@@ -539,9 +585,9 @@ export function PermissionsPage({
               {execEnabled ? (
                 <p className="mt-3 flex items-start gap-2 rounded-md border border-warn/35 bg-warn/5 px-3 py-2 text-[11px] leading-4 text-muted-foreground">
                   <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warn" />
-                  Allowlisted commands run without a per-call confirmation until
-                  the approvals layer ships. Keep this list small and read-only
-                  where possible.
+                  Allowlisted commands run only after a per-call confirmation in
+                  the chat. The list still decides which binaries are possible,
+                  so keep it small and read-only where you can.
                 </p>
               ) : null}
             </section>
@@ -566,7 +612,8 @@ export function PermissionsPage({
 
         <p className="text-[11px] leading-4 text-muted-2">
           The file is checked on every run. A malformed file falls back to the
-          safe defaults (project reads on, external reads off).
+          safe defaults (project reads on, external reads off), and write and
+          destructive tools still ask for approval.
         </p>
       </div>
     </PageShell>

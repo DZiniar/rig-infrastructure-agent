@@ -27,6 +27,42 @@ describe('parseChatEventLine', () => {
         '{"type":"artifact","artifact":{"id":"a1","runId":"r1","kind":"command_output","title":"git status","content":"ok","truncated":false,"createdAt":1}}',
       ),
     ).toMatchObject({ type: 'artifact', artifact: { id: 'a1' } })
+    expect(
+      parseChatEventLine(
+        '{"type":"approval","approval":{"id":"a1","runId":"r1","tool":"write_file","risk":"write","summary":"write_file a.txt","args":{},"expiresAt":1}}',
+      ),
+    ).toMatchObject({ type: 'approval', approval: { id: 'a1', risk: 'write' } })
+    expect(
+      parseChatEventLine(
+        '{"type":"approval_result","result":{"id":"a1","decision":"allow","scope":"once"}}',
+      ),
+    ).toMatchObject({
+      type: 'approval_result',
+      result: { id: 'a1', decision: 'allow' },
+    })
+  })
+
+  it('drops approval events without a usable shape', () => {
+    expect(
+      parseChatEventLine(
+        '{"type":"approval","approval":{"id":"a1","runId":"r1","tool":"x","risk":"nope","summary":"x","expiresAt":1}}',
+      ),
+    ).toBeNull()
+    expect(
+      parseChatEventLine(
+        '{"type":"approval","approval":{"runId":"r1","tool":"x","risk":"write","summary":"x","expiresAt":1}}',
+      ),
+    ).toBeNull()
+    expect(
+      parseChatEventLine(
+        '{"type":"approval_result","result":{"decision":"allow"}}',
+      ),
+    ).toBeNull()
+    expect(
+      parseChatEventLine(
+        '{"type":"approval_result","result":{"id":"a1","decision":"maybe"}}',
+      ),
+    ).toBeNull()
   })
 
   it('ignores empty lines, whitespace and unknown types', () => {

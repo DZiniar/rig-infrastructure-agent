@@ -15,9 +15,9 @@ export type ReadPermission = {
   external: boolean
 }
 
-/** What the file tools may change. No write tool ships yet. */
+/** What the file tools may change. */
 export type WritePermission = {
-  /** Create or replace files inside the project folder. */
+  /** Create or replace files inside the project folder. Still approval-gated. */
   workspace: boolean
 }
 
@@ -29,11 +29,22 @@ export type ExecPermission = {
   commands: string[]
 }
 
+/** Whether a tool of one risk level runs directly or asks the user first. */
+export type ApprovalMode = 'auto' | 'ask'
+
+/** Which risks need a decision. `destructive` is always `ask` in v1. */
+export type ApprovalPolicy = {
+  read: ApprovalMode
+  write: ApprovalMode
+  destructive: 'ask'
+}
+
 export type ProjectPermissions = {
   version: 1
   read: ReadPermission
   write: WritePermission
   exec: ExecPermission
+  approvals: ApprovalPolicy
 }
 
 /** State of the permissions file on disk, as shown in the panel. */
@@ -79,6 +90,7 @@ export function defaultProjectPermissions(): ProjectPermissions {
     read: { workspace: true, external: false },
     write: { workspace: false },
     exec: { enabled: false, commands: [] },
+    approvals: { read: 'auto', write: 'ask', destructive: 'ask' },
   }
 }
 
@@ -145,6 +157,15 @@ export function parseProjectPermissions(text: string): ProjectPermissions {
     record.exec && typeof record.exec === 'object' && !Array.isArray(record.exec)
       ? (record.exec as Record<string, unknown>)
       : {}
+  const approvals =
+    record.approvals &&
+    typeof record.approvals === 'object' &&
+    !Array.isArray(record.approvals)
+      ? (record.approvals as Record<string, unknown>)
+      : {}
+
+  const mode = (value: unknown, fallback: ApprovalMode): ApprovalMode =>
+    value === 'auto' || value === 'ask' ? value : fallback
 
   return {
     version: 1,
@@ -164,6 +185,12 @@ export function parseProjectPermissions(text: string): ProjectPermissions {
     exec: {
       enabled: exec.enabled === true,
       commands: parseCommands(exec.commands),
+    },
+    approvals: {
+      read: mode(approvals.read, 'auto'),
+      write: mode(approvals.write, 'ask'),
+      // Never auto-approve a destructive tool, even if the file says so.
+      destructive: 'ask',
     },
   }
 }

@@ -11,10 +11,41 @@ const eventTypes = new Set([
   'tool',
   'tool_output',
   'artifact',
+  'approval',
+  'approval_result',
   'text',
   'done',
   'error',
 ])
+
+const risks = new Set(['read', 'write', 'destructive'])
+const decisions = new Set(['allow', 'deny', 'timeout'])
+
+function validApproval(value: unknown): boolean {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const approval = value as Record<string, unknown>
+  return (
+    typeof approval.id === 'string' &&
+    approval.id.length > 0 &&
+    typeof approval.runId === 'string' &&
+    typeof approval.tool === 'string' &&
+    typeof approval.risk === 'string' &&
+    risks.has(approval.risk) &&
+    typeof approval.summary === 'string' &&
+    typeof approval.expiresAt === 'number'
+  )
+}
+
+function validApprovalResult(value: unknown): boolean {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const result = value as Record<string, unknown>
+  return (
+    typeof result.id === 'string' &&
+    result.id.length > 0 &&
+    typeof result.decision === 'string' &&
+    decisions.has(result.decision)
+  )
+}
 
 /** Parse one NDJSON line. Unknown types and malformed JSON are ignored. */
 export function parseChatEventLine(line: string): ChatEvent | null {
@@ -27,8 +58,12 @@ export function parseChatEventLine(line: string): ChatEvent | null {
     return null
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
-  const event = parsed as { type?: unknown }
+  const event = parsed as { type?: unknown; approval?: unknown; result?: unknown }
   if (typeof event.type !== 'string' || !eventTypes.has(event.type)) return null
+  if (event.type === 'approval' && !validApproval(event.approval)) return null
+  if (event.type === 'approval_result' && !validApprovalResult(event.result)) {
+    return null
+  }
   return parsed as ChatEvent
 }
 

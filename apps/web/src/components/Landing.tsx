@@ -431,9 +431,10 @@ export function Landing({ onGetStarted, onSignIn }: Props) {
               </h1>
               <p>
                 Rig is a desktop harness where an AI agent works inside your
-                projects: it reads the context, calls read-only tools and
-                proposes a plan. Run it on your machine, bring your own model key
-                and keep every run in your own SQLite.
+                projects: it reads the context, proposes writes and commands,
+                and waits for your approval before anything changes. Run it on
+                your machine, bring your own model key and keep every run in
+                your own SQLite.
               </p>
               <div className="hero-land-actions">
                 <a

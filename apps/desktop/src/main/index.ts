@@ -30,7 +30,11 @@ import {
   type ToolCall,
   type UpdateProjectInput,
 } from '@rig/shared'
-import { probeAgent, streamAgentRun } from './agent-client'
+import {
+  probeAgent,
+  respondToApproval,
+  streamAgentRun,
+} from './agent-client'
 import { AgentSidecar } from './agent-sidecar'
 import {
   createProject as createProjectInApi,
@@ -57,6 +61,8 @@ import {
 } from './permissions'
 
 const runs = new Map<string, AbortController>()
+/** Approval IDs seen per run, so cancel and errors fail closed. */
+const pendingApprovals = new Map<string, Set<string>>()
 /** Owns the local Python agent service; a remote URL is left alone. */
 const agentSidecar = new AgentSidecar()
 
@@ -94,6 +100,7 @@ function replaceProject(updated: Project): Project {
 function resetWorkspaceState(): void {
   for (const controller of runs.values()) controller.abort()
   runs.clear()
+  pendingApprovals.clear()
   projects = []
   threadCache.clear()
   apiAvailable = null
@@ -526,10 +533,37 @@ function registerIpc(): void {
     },
   )
 
-  ipcMain.handle('chat:cancel', (_event, runId: string): void => {
+  ipcMain.handle('chat:cancel', async (_event, runId: string): Promise<void> => {
+    const approvals = [...(pendingApprovals.get(runId) ?? [])]
+    await Promise.allSettled(
+      approvals.map((approvalId) =>
+        respondToApproval(runId, approvalId, 'deny', 'once'),
+      ),
+    )
+    pendingApprovals.delete(runId)
     runs.get(runId)?.abort()
     runs.delete(runId)
   })
+
+  ipcMain.handle(
+    'chat:approve',
+    async (
+      _event,
+      runId: string,
+      approvalId: string,
+      decision: 'allow' | 'deny',
+      scope: 'once' | 'run',
+    ): Promise<void> => {
+      if (typeof runId !== 'string' || typeof approvalId !== 'string') {
+        throw new Error('An approval decision needs a run and approval ID.')
+      }
+      if (decision !== 'allow' && decision !== 'deny') {
+        throw new Error('Unknown approval decision.')
+      }
+      const safeScope = decision === 'deny' || scope !== 'run' ? 'once' : 'run'
+      await respondToApproval(runId, approvalId, decision, safeScope)
+    },
+  )
 }
 
 async function streamReply(
@@ -548,6 +582,14 @@ async function streamReply(
     events.push(event)
     if (event.type === 'text') content += event.delta
     if (event.type === 'tool') tools.set(event.tool.id, event.tool)
+    if (event.type === 'approval') {
+      const seen = pendingApprovals.get(request.runId) ?? new Set<string>()
+      seen.add(event.approval.id)
+      pendingApprovals.set(request.runId, seen)
+    }
+    if (event.type === 'approval_result') {
+      pendingApprovals.get(request.runId)?.delete(event.result.id)
+    }
     if (event.type === 'tool_output') {
       for (const [id, tool] of [...tools.entries()].reverse()) {
         if (tool.name !== event.name || tool.state !== 'running') continue
@@ -639,6 +681,17 @@ async function streamReply(
       send({ type: 'error', message: errorMessage })
     }
   } finally {
+    const approvals = [...(pendingApprovals.get(request.runId) ?? [])]
+    pendingApprovals.delete(request.runId)
+    if (approvals.length > 0) {
+      // Fail closed: a stream that ended with a pending card must not leave
+      // the tool waiting on the agent.
+      void Promise.allSettled(
+        approvals.map((approvalId) =>
+          respondToApproval(request.runId, approvalId, 'deny', 'once'),
+        ),
+      )
+    }
     runs.delete(request.runId)
   }
 
