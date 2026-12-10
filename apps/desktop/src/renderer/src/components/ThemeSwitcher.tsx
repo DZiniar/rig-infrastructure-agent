@@ -11,51 +11,41 @@ const options: Array<{
   label: string
   icon: typeof Sun
 }> = [
-  { value: 'system', label: 'System theme', icon: Monitor },
-  { value: 'light', label: 'Light theme', icon: Sun },
-  { value: 'dark', label: 'Dark theme', icon: Moon },
+  { value: 'system', label: 'System', icon: Monitor },
+  { value: 'light', label: 'Light', icon: Sun },
+  { value: 'dark', label: 'Dark', icon: Moon },
 ]
 
 const focusRing =
   'outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
 
-/** Three-state appearance switch: follow the OS, force light or force dark. */
+/** Single appearance toggle: click to cycle system → light → dark. */
 export function ThemeSwitcher() {
   const { preference } = useTheme()
+  const index = options.findIndex((option) => option.value === preference)
+  const current = options[index === -1 ? 0 : index]!
+  const next = options[((index === -1 ? 0 : index) + 1) % options.length]!
 
   return (
-    <div className="flex items-center justify-between px-2 py-1">
-      <span className="text-[12px] text-muted-foreground">Theme</span>
-      <div
-        role="group"
-        aria-label="Theme"
-        className="flex items-center gap-0.5 rounded-md border border-border/60 bg-background/40 p-0.5"
-      >
-        {options.map((option) => {
-          const active = preference === option.value
-          return (
-            <button
-              key={option.value}
-              type="button"
-              onClick={(event) =>
-                setThemePreferenceFrom(event.currentTarget, option.value)
-              }
-              aria-label={option.label}
-              aria-pressed={active}
-              title={option.label}
-              className={cn(
-                'grid size-6 place-items-center rounded-sm transition-colors',
-                focusRing,
-                active
-                  ? 'bg-sidebar-accent text-sidebar-foreground'
-                  : 'text-muted-foreground hover:text-foreground',
-              )}
-            >
-              <option.icon className="size-3.5" aria-hidden />
-            </button>
-          )
-        })}
-      </div>
-    </div>
+    <button
+      type="button"
+      onClick={(event) =>
+        setThemePreferenceFrom(event.currentTarget, next.value)
+      }
+      aria-label={`Theme: ${current.label}. Switch to ${next.label}.`}
+      title={`Switch to ${next.label} theme`}
+      className={cn(
+        'group flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-[13px] leading-5 font-medium transition-colors',
+        focusRing,
+        'text-sidebar-foreground/75 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground',
+      )}
+    >
+      <current.icon
+        className="size-4 shrink-0 text-muted-foreground group-hover:text-foreground"
+        aria-hidden
+      />
+      <span className="min-w-0 flex-1 truncate">Theme</span>
+      <span className="text-[11px] text-muted-2">{current.label}</span>
+    </button>
   )
 }
