@@ -11,6 +11,7 @@ from rig_agent.agents import (
     RIG_EXTERNAL_ONLY_PROMPT,
     RIG_EXTERNAL_READ_PROMPT,
     RIG_NO_TOOLS_PROMPT,
+    RIG_SSH_PROMPT,
     RIG_TOOLS_PROMPT,
     project_context,
     system_prompt,
@@ -27,6 +28,7 @@ from rig_agent.tools import (
     build_workspace_tools,
     exec_commands,
     read_permissions,
+    ssh_target,
     validate_argv,
     write_permissions,
 )
@@ -247,6 +249,107 @@ class ExecPermissionTests(unittest.TestCase):
             tools_available=True, workspace_read=True, write_workspace=True
         )
         self.assertIn("write_file", prompt)
+
+    def test_ssh_prompt(self) -> None:
+        prompt = system_prompt(
+            tools_available=True,
+            workspace_read=False,
+            ssh_target={
+                "user": "rig",
+                "host": "deploy.example.com",
+                "port": 22,
+                "workspace": "/srv/app",
+                "write": True,
+                "exec": True,
+            },
+            exec_commands=["git"],
+        )
+        self.assertIn(RIG_SSH_PROMPT.format(
+            user="rig", host="deploy.example.com", port=22, workspace="/srv/app"
+        ), prompt)
+        self.assertIn("ssh_write_file", prompt)
+        self.assertIn("ssh_run_command", prompt)
+
+
+class SshTargetTests(unittest.TestCase):
+    def target(self, **overrides):
+        value = {
+            "enabled": True,
+            "host": "deploy.example.com",
+            "port": 2222,
+            "user": "rig",
+            "workspace": "/srv/app",
+            "identityFile": "~/.ssh/rig",
+            "knownHosts": "/home/rig/.ssh/known_hosts",
+            "write": True,
+            "exec": True,
+        }
+        value.update(overrides)
+        return {"ssh": value}
+
+    def test_accepts_a_complete_target(self) -> None:
+        self.assertEqual(
+            ssh_target(self.target()),
+            {
+                "host": "deploy.example.com",
+                "port": 2222,
+                "user": "rig",
+                "workspace": "/srv/app",
+                "identity": "~/.ssh/rig",
+                "known_hosts": "/home/rig/.ssh/known_hosts",
+                "write": True,
+                "exec": True,
+            },
+        )
+
+    def test_drops_a_disabled_or_partial_target(self) -> None:
+        self.assertIsNone(ssh_target(None))
+        self.assertIsNone(ssh_target({}))
+        self.assertIsNone(ssh_target(self.target(enabled=False)))
+        self.assertIsNone(ssh_target(self.target(host="user@host")))
+        self.assertIsNone(ssh_target(self.target(user="rig;rm")))
+        self.assertIsNone(ssh_target(self.target(workspace="relative")))
+
+    def test_normalizes_unsafe_optional_values(self) -> None:
+        target = ssh_target(
+            self.target(port=70000, identityFile="id_rsa", knownHosts="a\nb")
+        )
+        self.assertEqual(target["port"], 22)
+        self.assertEqual(target["identity"], "")
+        self.assertEqual(target["known_hosts"], "")
+
+
+class SshToolTests(unittest.IsolatedAsyncioTestCase):
+    async def test_lists_a_remote_workspace_with_the_fake_binary(self) -> None:
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as bin_dir:
+            binary = os.path.join(bin_dir, "rig-ssh")
+            with open(binary, "w", encoding="utf-8") as handle:
+                handle.write(
+                    "#!/usr/bin/env python3\n"
+                    "import json\n"
+                    "print(json.dumps({'path':'.','entries':[{'name':'README.md','path':'README.md','type':'file','size':5}]}))\n"
+                )
+            os.chmod(binary, 0o755)
+            permissions = {
+                "ssh": {
+                    "enabled": True,
+                    "host": "deploy.example.com",
+                    "port": 22,
+                    "user": "rig",
+                    "workspace": "/srv/app",
+                }
+            }
+            with patch.dict(os.environ, {"RIG_SSH_BINARY": binary}):
+                specs = build_workspace_tools(root, permissions)
+            names = {spec.tool.name for spec in specs}
+            self.assertIn("ssh_list_directory", names)
+            self.assertNotIn("ssh_write_file", names)
+            self.assertNotIn("ssh_run_command", names)
+            tool = next(
+                spec.tool for spec in specs if spec.tool.name == "ssh_list_directory"
+            )
+            result = await tool.ainvoke({"path": "."})
+            self.assertIn("README.md", result)
 
 
 class ExecToolTests(unittest.IsolatedAsyncioTestCase):

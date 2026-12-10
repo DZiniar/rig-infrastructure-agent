@@ -38,9 +38,10 @@ destructive tool behind this layer; both pause for a decision.
   agent token (`apps/api/src/routes/agent.ts`). The decision travels back over
   `POST /api/agent/runs/:runId/approvals/:approvalId`.
 - Tools are `StructuredTool` wrappers around `bin/rig-fs` (workspace reads and
-  `write_file`) and `bin/rig-exec` (one allowlisted command, opt-in via
-  `exec.enabled`) (`apps/agent/rig_agent/tools.py`). `write_file` and
-  `run_command` are approval-gated; reads are not.
+  `write_file`), `bin/rig-exec` (one allowlisted command, opt-in via
+  `exec.enabled`) and `bin/rig-ssh` (the same tools on one remote host over
+  SFTP; opt-in through the `ssh` block) (`apps/agent/rig_agent/tools.py`).
+  Writes and commands are approval-gated; reads are not.
 - The graph is a single `answer -> tools -> answer` loop with
   `ToolNode(handle_tool_errors=True)`, so a denial reaches the model as an
   error (`apps/agent/rig_agent/graph.py`).

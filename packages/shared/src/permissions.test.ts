@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   defaultProjectPermissions,
+  isSshConfigured,
   normalizeCommand,
   parseProjectPermissions,
   permissionsFileName,
@@ -15,6 +16,17 @@ describe('parseProjectPermissions', () => {
           read: { workspace: true, external: true },
           write: { workspace: true },
           exec: { enabled: true, commands: ['git', 'docker'] },
+          ssh: {
+            enabled: true,
+            host: 'deploy.example.com',
+            port: 2222,
+            user: 'rig',
+            workspace: '/srv/app',
+            identityFile: '~/.ssh/rig',
+            knownHosts: '/home/rig/.ssh/known_hosts',
+            write: true,
+            exec: true,
+          },
           approvals: { read: 'auto', write: 'ask', destructive: 'ask' },
         }),
       ),
@@ -23,6 +35,17 @@ describe('parseProjectPermissions', () => {
       read: { workspace: true, external: true },
       write: { workspace: true },
       exec: { enabled: true, commands: ['git', 'docker'] },
+      ssh: {
+        enabled: true,
+        host: 'deploy.example.com',
+        port: 2222,
+        user: 'rig',
+        workspace: '/srv/app',
+        identityFile: '~/.ssh/rig',
+        knownHosts: '/home/rig/.ssh/known_hosts',
+        write: true,
+        exec: true,
+      },
       approvals: { read: 'auto', write: 'ask', destructive: 'ask' },
     })
   })
@@ -144,5 +167,85 @@ describe('command allowlist', () => {
       '{"read":{},"exec":{"enabled":true,"commands":"git"}}',
     )
     expect(parsed.exec).toEqual({ enabled: true, commands: [] })
+  })
+})
+
+describe('ssh target', () => {
+  it('is off by default', () => {
+    expect(defaultProjectPermissions().ssh.enabled).toBe(false)
+    expect(defaultProjectPermissions().ssh.port).toBe(22)
+  })
+
+  it('keeps a complete target', () => {
+    const parsed = parseProjectPermissions(
+      JSON.stringify({
+        read: {},
+        ssh: {
+          enabled: true,
+          host: 'deploy.example.com',
+          port: 2222,
+          user: 'rig',
+          workspace: '/srv/app',
+          identityFile: '~/.ssh/rig',
+          knownHosts: '/home/rig/.ssh/known_hosts',
+          write: true,
+          exec: true,
+        },
+      }),
+    )
+    expect(parsed.ssh).toEqual({
+      enabled: true,
+      host: 'deploy.example.com',
+      port: 2222,
+      user: 'rig',
+      workspace: '/srv/app',
+      identityFile: '~/.ssh/rig',
+      knownHosts: '/home/rig/.ssh/known_hosts',
+      write: true,
+      exec: true,
+    })
+  })
+
+  it('drops unsafe hosts, users, paths and ports', () => {
+    const parsed = parseProjectPermissions(
+      JSON.stringify({
+        read: {},
+        ssh: {
+          enabled: true,
+          host: 'user@host -oProxyCommand=x',
+          port: 70000,
+          user: 'rig;rm',
+          workspace: 'relative/path',
+          identityFile: 'id_ed25519',
+          knownHosts: 'known_hosts\nProxyCommand=x',
+          write: 'yes',
+          exec: 1,
+        },
+      }),
+    )
+    expect(parsed.ssh).toEqual({
+      enabled: true,
+      host: '',
+      port: 22,
+      user: '',
+      workspace: '',
+      identityFile: '',
+      knownHosts: '',
+      write: false,
+      exec: false,
+    })
+  })
+
+  it('reports whether a target can be used', () => {
+    const ssh = { ...defaultProjectPermissions().ssh, enabled: true }
+    expect(isSshConfigured(ssh)).toBe(false)
+    expect(
+      isSshConfigured({
+        ...ssh,
+        host: 'deploy.example.com',
+        user: 'rig',
+        workspace: '/srv/app',
+      }),
+    ).toBe(true)
   })
 })

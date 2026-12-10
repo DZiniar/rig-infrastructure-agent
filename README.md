@@ -1,6 +1,6 @@
 # Rig — Open Source Infrastructure Agent Harness
 
-**Open source infrastructure agent. Open a project, talk to an agent that sees its context, reads the workspace, proposes writes and runs the commands you allowlist — each side effect waits for your approval.**
+**Open source infrastructure agent. Open a project, talk to an agent that sees its context, reads the workspace or one remote host over SSH, proposes writes and runs the commands you allowlist — each side effect waits for your approval.**
 
 **Live:** <https://rig.dziniar.dev> · **Admin:** <https://admin.rig.dziniar.dev> · **Code:** <https://github.com/DZiniar/rig-infrastructure-agent>
 
@@ -14,8 +14,8 @@
 Rig is an open source, MIT-licensed monorepo for infrastructure work with an AI
 agent: an Electron desktop app, a public web portal with a landing page, an admin
 backoffice, a Hono API with real auth and SQLite, a Python agent runtime, and
-workspace tools written in Go, read-only by default with opt-in writes and a
-command allowlist. The whole stack runs locally or in
+workspace tools written in Go, read-only by default with opt-in writes, a
+command allowlist and an opt-in SSH target. The whole stack runs locally or in
 Docker on one host.
 
 ## Open source
@@ -47,7 +47,7 @@ for teams that want the box managed; there is no billing integration yet.
 | `apps/api` | Hono + Better Auth + SQLite: sessions, control plane, agent proxy |
 | `apps/agent` | FastAPI + LangGraph: NDJSON `/run`, `/health` |
 | `packages/shared` | types, event protocol, permission parser, mock agent |
-| `tools/` | Go workspace tools (`rig-fs`, `rig-exec`) |
+| `tools/` | Go workspace tools (`rig-fs`, `rig-exec`, `rig-ssh`) |
 | `examples/checkout-lab` | six mock services to try a project against |
 | `docs/screenshots` | UI captures used above and below |
 
@@ -89,7 +89,7 @@ Health: `/healthz` (frontends), `/api/health` (API), `/health` (agent).
 ```sh
 pnpm install
 uv sync --directory apps/agent   # Python runtime
-make tools                       # bin/rig-fs (Go 1.25+)
+make tools                       # bin/rig-fs, rig-exec, rig-ssh (Go 1.25+)
 cp .env.example .env             # set BETTER_AUTH_SECRET and OPENCODE_API_KEY
 make dev                         # api, agent, web, admin, desktop
 ```
@@ -118,7 +118,7 @@ On NixOS `make dev` restarts itself in `nix-shell` for the Electron libraries
 ```sh
 pnpm test        # vitest: shared contracts, API store, desktop, web
 pnpm typecheck   # tsc for every package
-make test-go     # go test ./... for rig-fs and rig-exec
+make test-go     # go test ./... for rig-fs, rig-exec and rig-ssh
 ```
 
 The vitest suites cover the shared contracts (permissions parser, NDJSON event
@@ -175,6 +175,12 @@ enforce their own boundaries: paths stay inside the workspace unless
 `.rig/permissions.json` allows external reads, symlink escapes are rejected, and
 `.env`, private keys and certificates are refused.
 
+**Remote access is explicit.** The optional `ssh` block names one host, user
+and remote workspace. `rig-ssh` uses SFTP for file tools and never leaves that
+workspace; host keys are checked against `known_hosts`, passwords are not
+supported, and remote writes and commands are separate switches that still pass
+through the approval cards.
+
 **Side effects need a person.** `write_file` exists only with
 `write.workspace`, and every write and command pauses the stream with an
 approval card showing the tool, target and preview. The decision goes back over
@@ -199,7 +205,7 @@ this scale SQLite plus HTTP is the whole system.
 ## Workspace tools
 
 ```sh
-make tools       # build bin/rig-fs
+make tools       # build bin/rig-fs, bin/rig-exec, bin/rig-ssh
 make test-go     # go test ./...
 ```
 
@@ -208,10 +214,37 @@ make test-go     # go test ./...
 | `rig-fs list --root DIR [--depth N] [--max N] [PATH]` | entries with type, size and mtime; skips `.git`, `node_modules`, build output |
 | `rig-fs read --root DIR [--offset N] [--limit N] [--allow-workspace=BOOL] [--allow-external] PATH` | UTF-8 text in line ranges |
 | `rig-fs search --root DIR [--glob GLOB] [--regex] QUERY [PATH]` | matching lines with path and line number |
+| `rig-ssh list --host H --user U --workspace DIR [--depth N] [PATH]` | same listing on a remote host over SFTP |
+| `rig-ssh read --host H --user U --workspace DIR PATH` | UTF-8 text from the remote workspace |
+| `rig-ssh search --host H --user U --workspace DIR QUERY [PATH]` | matching remote lines |
+| `rig-ssh write --host H --user U --workspace DIR PATH` | replace one remote file; parents must exist |
+| `rig-ssh run --host H --user U --workspace DIR --allow LIST -- CMD` | one allowlisted command through the remote login shell; arguments are quoted |
 
 The agent wraps each command as a LangGraph tool (`list_directory`, `read_file`,
-`search_workspace`). A new tool is a new binary plus a thin Python wrapper; the
-wire protocol and the renderer do not change.
+`search_workspace`, `write_file`, `run_command`, plus `ssh_*` variants). A new
+tool is a new binary plus a thin Python wrapper; the wire protocol and the
+renderer do not change.
+
+An SSH target lives in the same project file. Add the host key first
+(`ssh-keyscan -H deploy.example.com >> ~/.ssh/known_hosts`), then enable it from
+the Permissions page or by hand:
+
+```json
+{
+  "read": { "workspace": true, "external": false },
+  "ssh": {
+    "enabled": true,
+    "host": "deploy.example.com",
+    "port": 22,
+    "user": "rig",
+    "workspace": "/srv/app",
+    "identityFile": "~/.ssh/id_ed25519",
+    "knownHosts": "~/.ssh/known_hosts",
+    "write": false,
+    "exec": false
+  }
+}
+```
 
 ## Docker
 
@@ -229,7 +262,10 @@ docker compose up --build
 
 SQLite lives in the `rig-data` volume. `ADMIN_URL` points the portal at the
 backoffice; `APP_ORIGINS` must contain both public origins. Replace the compose
-`BETTER_AUTH_SECRET` outside local development. The frontend images proxy
+`BETTER_AUTH_SECRET` outside local development. For SSH tools in Docker, mount
+the agent's key, `known_hosts` and ssh-agent socket (or set `identityFile` to a
+mounted key) into the `agent` service; the host paths in the permissions file
+are read inside that container. The frontend images proxy
 `/api` to `api`, so only `web` and `admin` need to be exposed by a host reverse
 proxy.
 

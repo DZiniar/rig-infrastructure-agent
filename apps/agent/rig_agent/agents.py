@@ -5,6 +5,8 @@ The live agent can inspect the project workspace through the tools in
 wire protocol, so the client needs no change when more tools are added.
 """
 
+from typing import Any
+
 RIG_SYSTEM_PROMPT = (
     "You are Rig, an infrastructure harness working inside one project. "
     "Answer in the language the user writes in. Be concise and practical.\n\n"
@@ -62,6 +64,30 @@ RIG_EXEC_PROMPT = (
     "saved as a run artifact."
 )
 
+RIG_SSH_PROMPT = (
+    "An SSH target is configured: {user}@{host}:{port}, remote workspace "
+    "{workspace}. Use ssh_list_directory, ssh_read_file and "
+    "ssh_search_workspace to inspect files on that host instead of guessing. "
+    "They read only inside the remote workspace and refuse secret files. The "
+    "remote host is a different machine from the local project folder, so say "
+    "which one an answer comes from."
+)
+
+RIG_SSH_WRITE_PROMPT = (
+    "The SSH target also allows ssh_write_file inside its remote workspace. "
+    "Use it only for a concrete change the user asked for, write the complete "
+    "file content, and keep the path inside that workspace. Every remote "
+    "write pauses for approval."
+)
+
+RIG_SSH_EXEC_PROMPT = (
+    "The SSH target also allows ssh_run_command on {host} with the project's "
+    "command allowlist: {commands}. It runs through the remote login shell "
+    "with no stdin or PTY, and every argument is quoted. Prefer read-only "
+    "checks, explain changes before running them, and expect a per-call "
+    "approval."
+)
+
 RIG_NO_TOOLS_PROMPT = (
     "No workspace tools are available for this project yet: it has no folder, "
     "the tool binary is not built, or the permissions file disables all tools. "
@@ -77,6 +103,7 @@ def system_prompt(
     external_read: bool = False,
     write_workspace: bool = False,
     exec_commands: list[str] | None = None,
+    ssh_target: dict[str, Any] | None = None,
 ) -> str:
     """The full system prompt for one run."""
     commands = exec_commands or []
@@ -96,6 +123,25 @@ def system_prompt(
 
     if commands:
         parts.append(RIG_EXEC_PROMPT.format(commands=", ".join(commands)))
+
+    if ssh_target:
+        parts.append(
+            RIG_SSH_PROMPT.format(
+                user=ssh_target.get("user", "?"),
+                host=ssh_target.get("host", "?"),
+                port=ssh_target.get("port", 22),
+                workspace=ssh_target.get("workspace", "?"),
+            )
+        )
+        if ssh_target.get("write"):
+            parts.append(RIG_SSH_WRITE_PROMPT)
+        if ssh_target.get("exec") and commands:
+            parts.append(
+                RIG_SSH_EXEC_PROMPT.format(
+                    host=ssh_target.get("host", "?"),
+                    commands=", ".join(commands),
+                )
+            )
 
     if not parts:
         parts.append(RIG_NO_TOOLS_PROMPT)

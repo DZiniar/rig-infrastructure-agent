@@ -11,7 +11,7 @@ import {
   ShieldCheck,
   Terminal,
 } from 'lucide-react'
-import { normalizeCommand } from '@rig/shared'
+import { isSshConfigured, normalizeCommand } from '@rig/shared'
 import type {
   Project,
   ProjectPermissions,
@@ -20,6 +20,7 @@ import type {
 import { ProjectEmptyState } from '@/components/ProjectEmptyState'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
 import { PageShell } from './PageShell'
@@ -238,6 +239,15 @@ export function PermissionsPage({
     )
   }
 
+  const setSsh = <K extends keyof ProjectPermissions['ssh']>(
+    key: K,
+    value: ProjectPermissions['ssh'][K],
+  ) => {
+    setConfig((current) =>
+      current ? { ...current, ssh: { ...current.ssh, [key]: value } } : current,
+    )
+  }
+
   if (!project) {
     return (
       <PageShell title="Permissions" project={null}>
@@ -293,6 +303,9 @@ export function PermissionsPage({
   const workspaceEnabled = config?.read.workspace === true
   const writeEnabled = config?.write.workspace === true
   const execEnabled = config?.exec.enabled === true
+  const ssh = config?.ssh ?? null
+  const sshEnabled = ssh?.enabled === true
+  const sshReady = ssh ? isSshConfigured(ssh) : false
 
   return (
     <PageShell
@@ -590,6 +603,152 @@ export function PermissionsPage({
                   so keep it small and read-only where you can.
                 </p>
               ) : null}
+            </section>
+
+            <section className="rounded-xl border border-border/70 bg-card p-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h2 className="flex items-center gap-2 text-[13px] leading-5 font-semibold">
+                    <Terminal className="size-3.5 text-muted-foreground" />
+                    SSH target
+                  </h2>
+                  <p className="mt-0.5 text-[11px] leading-4 text-muted-2">
+                    Inspect one remote host with the same read tools; writes and
+                    commands stay separate switches
+                  </p>
+                </div>
+                {sshEnabled && !sshReady ? (
+                  <Badge variant="warning" className="shrink-0">
+                    Incomplete
+                  </Badge>
+                ) : null}
+              </div>
+
+              <div className="mt-3 divide-y divide-border/60">
+                <PermissionRow
+                  title="Remote access"
+                  description={
+                    sshEnabled
+                      ? 'The agent may open an SSH connection and use ssh_list_directory, ssh_read_file and ssh_search_workspace inside the remote workspace.'
+                      : 'SSH is off. Turn it on to let the agent inspect one remote host over SSH.'
+                  }
+                  checked={sshEnabled}
+                  warning={sshEnabled}
+                  disabled={saving}
+                  onChange={(next) => setSsh('enabled', next)}
+                />
+              </div>
+
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <label className="grid gap-1.5 text-[11px] font-medium text-muted-foreground">
+                  Host
+                  <Input
+                    value={ssh?.host ?? ''}
+                    disabled={saving}
+                    spellCheck={false}
+                    placeholder="deploy.example.com"
+                    onChange={(event) => setSsh('host', event.target.value)}
+                    className="font-mono text-[12px]"
+                  />
+                </label>
+                <label className="grid gap-1.5 text-[11px] font-medium text-muted-foreground">
+                  Port
+                  <Input
+                    type="number"
+                    min={1}
+                    max={65535}
+                    value={ssh?.port ?? 22}
+                    disabled={saving}
+                    onChange={(event) =>
+                      setSsh('port', Number(event.target.value) || 22)
+                    }
+                    className="font-mono text-[12px]"
+                  />
+                </label>
+                <label className="grid gap-1.5 text-[11px] font-medium text-muted-foreground">
+                  User
+                  <Input
+                    value={ssh?.user ?? ''}
+                    disabled={saving}
+                    spellCheck={false}
+                    placeholder="deploy"
+                    onChange={(event) => setSsh('user', event.target.value)}
+                    className="font-mono text-[12px]"
+                  />
+                </label>
+                <label className="grid gap-1.5 text-[11px] font-medium text-muted-foreground">
+                  Remote workspace
+                  <Input
+                    value={ssh?.workspace ?? ''}
+                    disabled={saving}
+                    spellCheck={false}
+                    placeholder="/srv/app"
+                    onChange={(event) => setSsh('workspace', event.target.value)}
+                    className="font-mono text-[12px]"
+                  />
+                </label>
+                <label className="grid gap-1.5 text-[11px] font-medium text-muted-foreground">
+                  Private key (agent host)
+                  <Input
+                    value={ssh?.identityFile ?? ''}
+                    disabled={saving}
+                    spellCheck={false}
+                    placeholder="~/.ssh/id_ed25519"
+                    onChange={(event) =>
+                      setSsh('identityFile', event.target.value)
+                    }
+                    className="font-mono text-[12px]"
+                  />
+                </label>
+                <label className="grid gap-1.5 text-[11px] font-medium text-muted-foreground">
+                  known_hosts (agent host)
+                  <Input
+                    value={ssh?.knownHosts ?? ''}
+                    disabled={saving}
+                    spellCheck={false}
+                    placeholder="~/.ssh/known_hosts"
+                    onChange={(event) =>
+                      setSsh('knownHosts', event.target.value)
+                    }
+                    className="font-mono text-[12px]"
+                  />
+                </label>
+              </div>
+
+              <div className="mt-3 divide-y divide-border/60 border-t border-border/60">
+                <PermissionRow
+                  title="Remote writes"
+                  description={
+                    ssh?.write
+                      ? 'ssh_write_file may create and replace files inside the remote workspace. Each call pauses for approval.'
+                      : 'Remote writes are off. The SSH tools can only read files.'
+                  }
+                  checked={ssh?.write === true}
+                  warning={ssh?.write === true}
+                  disabled={saving || !sshEnabled}
+                  onChange={(next) => setSsh('write', next)}
+                />
+                <PermissionRow
+                  title="Remote commands"
+                  description={
+                    ssh?.exec
+                      ? 'ssh_run_command may run the project allowlist on the remote host. Every call pauses for approval.'
+                      : 'Remote commands are off. Turn this on to reuse the command allowlist over SSH.'
+                  }
+                  checked={ssh?.exec === true}
+                  warning={ssh?.exec === true}
+                  disabled={saving || !sshEnabled}
+                  onChange={(next) => setSsh('exec', next)}
+                />
+              </div>
+
+              <p className="mt-3 flex items-start gap-2 rounded-md border border-warn/35 bg-warn/5 px-3 py-2 text-[11px] leading-4 text-muted-foreground">
+                <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warn" />
+                Host keys are checked against known_hosts and passwords are not
+                supported. Use a dedicated read-only key, or add the host with
+                <span className="font-mono"> ssh-keyscan </span>
+                before enabling this.
+              </p>
             </section>
 
             <section className="rounded-xl border border-border/70 bg-card p-4">

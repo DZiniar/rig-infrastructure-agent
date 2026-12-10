@@ -83,6 +83,17 @@ describe('saveProjectPermissions', () => {
       read: { workspace: true, external: true },
       write: { workspace: true },
       exec: { enabled: true, commands: ['git', 'docker'] },
+      ssh: {
+        enabled: true,
+        host: 'deploy.example.com',
+        port: 22,
+        user: 'rig',
+        workspace: '/srv/app',
+        identityFile: '',
+        knownHosts: '',
+        write: false,
+        exec: true,
+      },
       approvals: { read: 'auto', write: 'ask', destructive: 'ask' },
     })
 
@@ -93,6 +104,8 @@ describe('saveProjectPermissions', () => {
       enabled: true,
       commands: ['git', 'docker'],
     })
+    expect(saved.config.ssh.host).toBe('deploy.example.com')
+    expect(saved.config.ssh.exec).toBe(true)
 
     const raw = await readFile(join(directory, permissionsFileName), 'utf8')
     expect(JSON.parse(raw)).toEqual({
@@ -100,6 +113,17 @@ describe('saveProjectPermissions', () => {
       read: { workspace: true, external: true },
       write: { workspace: true },
       exec: { enabled: true, commands: ['git', 'docker'] },
+      ssh: {
+        enabled: true,
+        host: 'deploy.example.com',
+        port: 22,
+        user: 'rig',
+        workspace: '/srv/app',
+        identityFile: '',
+        knownHosts: '',
+        write: false,
+        exec: true,
+      },
       approvals: { read: 'auto', write: 'ask', destructive: 'ask' },
     })
     expect(raw.endsWith('\n')).toBe(true)

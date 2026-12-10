@@ -29,6 +29,30 @@ export type ExecPermission = {
   commands: string[]
 }
 
+/**
+ * One remote host the agent may inspect over SSH. The connection is opt-in and
+ * disabled by default; reads are always restricted to `workspace`, while
+ * remote writes and commands need their own switches.
+ */
+export type SshPermission = {
+  /** Explicit opt-in; a complete target alone does not enable the tool. */
+  enabled: boolean
+  /** Host name or address, never `user@host` and never an option. */
+  host: string
+  port: number
+  user: string
+  /** Absolute folder on the remote host; the remote workspace root. */
+  workspace: string
+  /** Private key on the agent host; empty uses ssh-agent and default keys. */
+  identityFile: string
+  /** known_hosts file on the agent host; empty uses ~/.ssh/known_hosts. */
+  knownHosts: string
+  /** Create or replace files on the remote host. Still approval-gated. */
+  write: boolean
+  /** Run commands from the project allowlist on the remote host. */
+  exec: boolean
+}
+
 /** Whether a tool of one risk level runs directly or asks the user first. */
 export type ApprovalMode = 'auto' | 'ask'
 
@@ -44,6 +68,7 @@ export type ProjectPermissions = {
   read: ReadPermission
   write: WritePermission
   exec: ExecPermission
+  ssh: SshPermission
   approvals: ApprovalPolicy
 }
 
@@ -82,6 +107,8 @@ const forbiddenCommands = new Set([
 ])
 
 const commandName = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/
+const sshHost = /^[A-Za-z0-9](?:[A-Za-z0-9.:-]{0,253}[A-Za-z0-9])?$/
+const sshUser = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,31}$/
 
 /** Conservative default: project reads yes, the rest of the disk no. */
 export function defaultProjectPermissions(): ProjectPermissions {
@@ -90,8 +117,46 @@ export function defaultProjectPermissions(): ProjectPermissions {
     read: { workspace: true, external: false },
     write: { workspace: false },
     exec: { enabled: false, commands: [] },
+    ssh: {
+      enabled: false,
+      host: '',
+      port: 22,
+      user: '',
+      workspace: '',
+      identityFile: '',
+      knownHosts: '',
+      write: false,
+      exec: false,
+    },
     approvals: { read: 'auto', write: 'ask', destructive: 'ask' },
   }
+}
+
+function sshText(value: unknown, max: number): string {
+  if (typeof value !== 'string') return ''
+  const text = value.trim()
+  if (!text || text.length > max) return ''
+  if (text.includes('\x00') || text.includes('\n') || text.includes('\r')) {
+    return ''
+  }
+  return text
+}
+
+function sshPath(value: unknown): string {
+  const text = sshText(value, 512)
+  if (!text) return ''
+  if (!text.startsWith('/') && !text.startsWith('~/')) return ''
+  return text
+}
+
+/** Whether a target has everything the SSH tools need to connect. */
+export function isSshConfigured(ssh: SshPermission): boolean {
+  return Boolean(
+    ssh.enabled &&
+      sshHost.test(ssh.host) &&
+      sshUser.test(ssh.user) &&
+      ssh.workspace.startsWith('/'),
+  )
 }
 
 /**
@@ -163,9 +228,22 @@ export function parseProjectPermissions(text: string): ProjectPermissions {
     !Array.isArray(record.approvals)
       ? (record.approvals as Record<string, unknown>)
       : {}
+  const ssh =
+    record.ssh && typeof record.ssh === 'object' && !Array.isArray(record.ssh)
+      ? (record.ssh as Record<string, unknown>)
+      : {}
 
   const mode = (value: unknown, fallback: ApprovalMode): ApprovalMode =>
     value === 'auto' || value === 'ask' ? value : fallback
+
+  const host = sshText(ssh.host, 253)
+  const user = sshText(ssh.user, 32)
+  const workspace = sshText(ssh.workspace, 512)
+  const port =
+    typeof ssh.port === 'number' && Number.isInteger(ssh.port) &&
+    ssh.port >= 1 && ssh.port <= 65535
+      ? ssh.port
+      : 22
 
   return {
     version: 1,
@@ -185,6 +263,17 @@ export function parseProjectPermissions(text: string): ProjectPermissions {
     exec: {
       enabled: exec.enabled === true,
       commands: parseCommands(exec.commands),
+    },
+    ssh: {
+      enabled: ssh.enabled === true,
+      host: sshHost.test(host) ? host : '',
+      port,
+      user: sshUser.test(user) ? user : '',
+      workspace: workspace.startsWith('/') ? workspace : '',
+      identityFile: sshPath(ssh.identityFile),
+      knownHosts: sshPath(ssh.knownHosts),
+      write: ssh.write === true,
+      exec: ssh.exec === true,
     },
     approvals: {
       read: mode(approvals.read, 'auto'),

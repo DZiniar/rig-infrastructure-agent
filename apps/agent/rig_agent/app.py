@@ -29,6 +29,7 @@ from .tools import (
     build_workspace_tools,
     exec_commands,
     read_permissions,
+    ssh_target,
     write_permissions,
 )
 
@@ -56,6 +57,18 @@ class ExecPermissions(BaseModel):
     commands: list[str] = Field(default_factory=list)
 
 
+class SshPermissions(BaseModel):
+    enabled: bool = False
+    host: str = ""
+    port: int = 22
+    user: str = ""
+    workspace: str = ""
+    identityFile: str = ""
+    knownHosts: str = ""
+    write: bool = False
+    exec: bool = False
+
+
 class ApprovalPermissions(BaseModel):
     read: Literal["auto", "ask"] = "auto"
     write: Literal["auto", "ask"] = "ask"
@@ -69,6 +82,7 @@ class PermissionsContext(BaseModel):
     read: ReadPermissions = Field(default_factory=ReadPermissions)
     write: WritePermissions = Field(default_factory=WritePermissions)
     exec: ExecPermissions = Field(default_factory=ExecPermissions)
+    ssh: SshPermissions = Field(default_factory=SshPermissions)
     approvals: ApprovalPermissions = Field(default_factory=ApprovalPermissions)
 
 
@@ -365,12 +379,16 @@ async def run_agent(body: RunRequest, request: Request) -> AsyncIterator[bytes]:
     workspace_read, external_read = read_permissions(permissions_payload)
     workspace_write = write_permissions(permissions_payload)
     commands = exec_commands(permissions_payload)
+    remote = ssh_target(permissions_payload)
+    if not any(spec.tool.name.startswith("ssh_") for spec in specs):
+        remote = None
     prompt = system_prompt(
         tools_available=bool(specs),
         workspace_read=workspace_read,
         external_read=external_read,
         write_workspace=workspace_write,
         exec_commands=commands,
+        ssh_target=remote,
     )
     if context:
         prompt = f"{prompt}\n\n{context}"
