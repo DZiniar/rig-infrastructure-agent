@@ -11,6 +11,17 @@
   committing. `make test-go` and `make test-agent` cover the other runtimes.
 - Do not rewrite published history; `main` is protected against force-push.
 
+## Pull requests
+
+- Work on a branch, push it and open a pull request. Never push to `main`.
+- CI must be green. `.github/workflows/auto-merge.yml` watches the `CI`
+  workflow and enables squash auto-merge when it succeeds for the pull
+  request's current head commit; GitHub then performs the merge and deletes
+  the branch. Do not merge by hand.
+- Do not push to a pull request while its CI run is in flight: a newer head
+  makes the finished run stale, and the rule waits for the next run instead of
+  merging untested code.
+
 ## Signed commits
 
 Every commit must be signed, so authorship can be verified. `main` has a
