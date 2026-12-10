@@ -7,10 +7,13 @@ import {
   FilePlus2,
   FolderOpen,
   Loader2,
+  PlugZap,
   Sparkles,
 } from 'lucide-react'
-import type { OnboardingStatus, Project } from '@rig/shared'
+import { isSshConfigured, parseSshInstructions } from '@rig/shared'
+import type { OnboardingStatus, Project, SshSession } from '@rig/shared'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import {
   Dialog,
   DialogContent,
@@ -31,6 +34,55 @@ type OnboardingDialogProps = {
 
 type OnboardingStep = 'files' | 'access'
 
+type SshDraft = {
+  enabled: boolean
+  host: string
+  user: string
+  port: number
+  workspace: string
+  identityFile: string
+}
+
+const emptySshDraft: SshDraft = {
+  enabled: false,
+  host: '',
+  user: '',
+  port: 22,
+  workspace: '',
+  identityFile: '',
+}
+
+function SshSwitch({
+  checked,
+  onChange,
+}: {
+  checked: boolean
+  onChange: (next: boolean) => void
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label="Connect over SSH"
+      onClick={() => onChange(!checked)}
+      className={cn(
+        'relative h-6 w-10 shrink-0 rounded-full border transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+        checked
+          ? 'border-ring/50 bg-ring/70'
+          : 'border-border/70 bg-secondary/80',
+      )}
+    >
+      <span
+        className={cn(
+          'absolute top-0.5 left-0.5 size-[18px] rounded-full bg-background shadow-sm transition-transform',
+          checked && 'translate-x-4',
+        )}
+      />
+    </button>
+  )
+}
+
 /**
  * Two-step first-run setup for a project folder. Step one scans for context
  * files and can create the missing ones; step two is a required description of
@@ -46,6 +98,9 @@ export function OnboardingDialog({
   const [step, setStep] = useState<OnboardingStep>('files')
   const [status, setStatus] = useState<OnboardingStatus | null>(null)
   const [notes, setNotes] = useState('')
+  const [ssh, setSsh] = useState<SshDraft>(emptySshDraft)
+  const [sshDetected, setSshDetected] = useState(false)
+  const [sshSession, setSshSession] = useState<SshSession | null>(null)
   const [loading, setLoading] = useState(false)
   const [busyFile, setBusyFile] = useState<string | null>(null)
   const [picking, setPicking] = useState(false)
@@ -58,12 +113,46 @@ export function OnboardingDialog({
     if (!open || !projectId) return
     setStep('files')
     setNotes(project?.accessNotes ?? '')
+    setSsh(emptySshDraft)
+    setSshDetected(false)
+    setSshSession(null)
     setError(null)
     setStatus(null)
     setLoading(true)
-    void window.rig
-      .inspectProject(projectId)
-      .then(setStatus)
+    void Promise.all([
+      window.rig.inspectProject(projectId),
+      window.rig.getProjectPermissions(projectId).catch(() => null),
+    ])
+      .then(([next, permissions]) => {
+        setStatus(next)
+        const saved = permissions?.config.ssh
+        if (saved && (saved.host || saved.user || saved.enabled)) {
+          setSsh({
+            enabled: saved.enabled,
+            host: saved.host,
+            user: saved.user,
+            port: saved.port,
+            workspace: saved.workspace,
+            identityFile: saved.identityFile,
+          })
+          return
+        }
+
+        // The access notes are the instruction: prefill a target we can see,
+        // and let the user correct the fields before anything connects.
+        const hint = parseSshInstructions(project?.accessNotes ?? '')
+        if (hint) {
+          setSsh({
+            ...emptySshDraft,
+            enabled: true,
+            host: hint.host,
+            user: hint.user,
+            port: hint.port,
+            workspace: hint.workspace,
+          })
+          setSshDetected(true)
+        }
+      })
       .catch((cause: unknown) => {
         setError(
           cause instanceof Error ? cause.message : 'Could not scan the folder.',
@@ -133,11 +222,39 @@ export function OnboardingDialog({
     }
   }
 
+  const changeNotes = (value: string) => {
+    setNotes(value)
+    // Only fill an empty form: never overwrite a target the user is editing.
+    if (ssh.host || ssh.user) return
+    const hint = parseSshInstructions(value)
+    if (!hint) return
+    setSsh((current) => ({
+      ...current,
+      enabled: true,
+      host: hint.host,
+      user: hint.user,
+      port: hint.port,
+      workspace: current.workspace || hint.workspace,
+    }))
+    setSshDetected(true)
+  }
+
   const finish = async () => {
     if (!notes.trim()) {
       setError('Describe how to run and reach the app first.')
       return
     }
+    if (ssh.enabled) {
+      if (!ssh.host.trim() || !ssh.user.trim()) {
+        setError('Enter the SSH host and user, or turn SSH off.')
+        return
+      }
+      if (!ssh.workspace.trim().startsWith('/')) {
+        setError('The remote workspace must be an absolute path, e.g. /srv/app.')
+        return
+      }
+    }
+
     setSaving(true)
     setError(null)
     try {
@@ -146,6 +263,36 @@ export function OnboardingDialog({
         complete: true,
       })
       onProjectUpdated(updated)
+
+      if (ssh.enabled) {
+        // Save the verified target with the project, then open the session. A
+        // failed check keeps the dialog open so the fields can be corrected.
+        const current = await window.rig.getProjectPermissions(project.id)
+        const saved = await window.rig.saveProjectPermissions(project.id, {
+          ...current.config,
+          ssh: {
+            ...current.config.ssh,
+            enabled: true,
+            host: ssh.host.trim(),
+            port: ssh.port,
+            user: ssh.user.trim(),
+            workspace: ssh.workspace.trim(),
+            identityFile: ssh.identityFile.trim(),
+          },
+        })
+        if (!isSshConfigured(saved.config.ssh)) {
+          setError('Check the SSH host, user and remote workspace.')
+          return
+        }
+
+        const session = await window.rig.connectSsh(project.id)
+        setSshSession(session)
+        if (session.status !== 'connected') {
+          setError(session.error ?? 'Rig could not connect over SSH.')
+          return
+        }
+      }
+
       onOpenChange(false)
     } catch (cause) {
       setError(
@@ -350,7 +497,7 @@ export function OnboardingDialog({
               <Textarea
                 id="project-access-notes"
                 value={notes}
-                onChange={(event) => setNotes(event.target.value)}
+                onChange={(event) => changeNotes(event.target.value)}
                 rows={7}
                 maxLength={4000}
                 autoFocus
@@ -363,6 +510,129 @@ export function OnboardingDialog({
                 The agent sees this as project context. Write the exact commands,
                 URLs and the way a teammate signs in.
               </p>
+            </div>
+
+            <div className="space-y-3 rounded-md border border-border/60 bg-card/40 px-3 py-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="flex items-center gap-1.5 text-[12px] font-semibold">
+                    <PlugZap className="size-3.5 text-muted-foreground" />
+                    SSH connection
+                  </p>
+                  <p className="mt-0.5 text-[11px] leading-4 text-muted-foreground">
+                    Optional. Rig verifies the target now, then reconnects from
+                    the saved project file whenever the agent needs it.
+                  </p>
+                </div>
+                <SshSwitch
+                  checked={ssh.enabled}
+                  onChange={(next) =>
+                    setSsh((current) => ({ ...current, enabled: next }))
+                  }
+                />
+              </div>
+
+              {sshDetected && ssh.enabled ? (
+                <p className="flex items-center gap-1.5 rounded border border-ring/30 bg-ring/5 px-2 py-1.5 text-[11px] text-muted-foreground">
+                  <CheckCircle2 className="size-3.5 shrink-0 text-ring" />
+                  Target detected from the access notes. Correct it if needed.
+                </p>
+              ) : null}
+
+              {ssh.enabled ? (
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <label className="grid gap-1 text-[11px] font-medium text-muted-foreground">
+                    Host
+                    <Input
+                      value={ssh.host}
+                      spellCheck={false}
+                      placeholder="203.0.113.10"
+                      onChange={(event) =>
+                        setSsh((current) => ({
+                          ...current,
+                          host: event.target.value,
+                        }))
+                      }
+                      className="font-mono text-[12px]"
+                    />
+                  </label>
+                  <label className="grid gap-1 text-[11px] font-medium text-muted-foreground">
+                    User
+                    <Input
+                      value={ssh.user}
+                      spellCheck={false}
+                      placeholder="deploy"
+                      onChange={(event) =>
+                        setSsh((current) => ({
+                          ...current,
+                          user: event.target.value,
+                        }))
+                      }
+                      className="font-mono text-[12px]"
+                    />
+                  </label>
+                  <label className="grid gap-1 text-[11px] font-medium text-muted-foreground">
+                    Port
+                    <Input
+                      type="number"
+                      min={1}
+                      max={65535}
+                      value={ssh.port}
+                      onChange={(event) =>
+                        setSsh((current) => ({
+                          ...current,
+                          port: Number(event.target.value) || 22,
+                        }))
+                      }
+                      className="font-mono text-[12px]"
+                    />
+                  </label>
+                  <label className="grid gap-1 text-[11px] font-medium text-muted-foreground">
+                    Remote workspace
+                    <Input
+                      value={ssh.workspace}
+                      spellCheck={false}
+                      placeholder="/srv/app"
+                      onChange={(event) =>
+                        setSsh((current) => ({
+                          ...current,
+                          workspace: event.target.value,
+                        }))
+                      }
+                      className="font-mono text-[12px]"
+                    />
+                  </label>
+                  <label className="grid gap-1 text-[11px] font-medium text-muted-foreground sm:col-span-2">
+                    Private key (optional)
+                    <Input
+                      value={ssh.identityFile}
+                      spellCheck={false}
+                      placeholder="~/.ssh/id_ed25519 — empty uses ssh-agent"
+                      onChange={(event) =>
+                        setSsh((current) => ({
+                          ...current,
+                          identityFile: event.target.value,
+                        }))
+                      }
+                      className="font-mono text-[12px]"
+                    />
+                  </label>
+                </div>
+              ) : null}
+
+              {sshSession?.status === 'connected' ? (
+                <p className="flex items-center gap-1.5 text-[11px] text-ring">
+                  <CheckCircle2 className="size-3.5" />
+                  Connected to {sshSession.user}@{sshSession.host}
+                </p>
+              ) : null}
+
+              {ssh.enabled ? (
+                <p className="text-[10.5px] leading-4 text-muted-2">
+                  Host keys are checked against known_hosts; passwords are not
+                  supported. Add the host with ssh-keyscan first.
+                </p>
+              ) : null}
             </div>
 
             {error ? (
@@ -406,7 +676,11 @@ export function OnboardingDialog({
                 onClick={() => void finish()}
                 disabled={saving || !notes.trim() || !directoryReady}
               >
-                {saving ? 'Saving…' : 'Save & finish'}
+                {saving
+                  ? 'Saving…'
+                  : ssh.enabled
+                    ? 'Save & connect'
+                    : 'Save & finish'}
               </Button>
             )}
           </div>

@@ -149,6 +149,16 @@ type writeResult struct {
 	Created bool   `json:"created"`
 }
 
+type checkResult struct {
+	Host          string `json:"host"`
+	Port          int    `json:"port"`
+	User          string `json:"user"`
+	Workspace     string `json:"workspace"`
+	Root          string `json:"root"`
+	ServerVersion string `json:"serverVersion"`
+	ConnectedAt   string `json:"connectedAt"`
+}
+
 type commandResult struct {
 	Argv       []string `json:"argv"`
 	ExitCode   int      `json:"exitCode"`
@@ -196,6 +206,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	case "version", "-v", "--version":
 		fmt.Fprintln(stdout, "rig-ssh", version)
 		return 0
+	case "check":
+		return runCheck(args[1:], stdout, stderr)
 	case "list":
 		return runList(args[1:], stdout, stderr)
 	case "read":
@@ -217,6 +229,7 @@ func usage(w io.Writer) {
 	fmt.Fprint(w, `rig-ssh — run Rig's workspace tools on one remote host.
 
 Usage:
+  rig-ssh check  [CONN]
   rig-ssh list   [CONN] [--depth N] [--max N] [PATH]
   rig-ssh read   [CONN] [--offset N] [--limit N] PATH
   rig-ssh search [CONN] [--glob GLOB] [--regex] [--case-sensitive] [--max N] QUERY [PATH]
@@ -233,8 +246,9 @@ Connection flags:
   --connect-timeout D  default 10s
 
 File tools use SFTP. run executes one allowlisted bare binary through the remote
-login shell; arguments are quoted, no stdin or PTY is allocated. There is no
-password authentication and host keys are never skipped.
+login shell; arguments are quoted, no stdin or PTY is allocated. check opens the
+connection once and reports the resolved remote workspace without touching
+files. There is no password authentication and host keys are never skipped.
 `)
 }
 
@@ -280,6 +294,38 @@ func (c *connection) validate() error {
 		return errors.New("--connect-timeout must be between 1s and 1m")
 	}
 	return nil
+}
+
+// runCheck opens one connection and returns the resolved target. It never
+// touches remote files: the desktop uses it to verify a session before the
+// agent runs.
+func runCheck(args []string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("check", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	var c connection
+	addConnectionFlags(flags, &c)
+	if err := flags.Parse(args); err != nil {
+		return 2
+	}
+	if flags.NArg() != 0 {
+		return fail(stderr, errors.New("check takes no positional arguments"))
+	}
+
+	conn, err := open(&c)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	defer conn.Close()
+
+	return writeJSON(stdout, stderr, checkResult{
+		Host:          c.host,
+		Port:          c.port,
+		User:          c.user,
+		Workspace:     c.workspace,
+		Root:          conn.root,
+		ServerVersion: string(conn.ssh.ServerVersion()),
+		ConnectedAt:   time.Now().UTC().Format(time.RFC3339),
+	})
 }
 
 func runList(args []string, stdout, stderr io.Writer) int {

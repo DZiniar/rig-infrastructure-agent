@@ -6,8 +6,10 @@ import {
   FolderLock,
   FolderOpen,
   Loader2,
+  PlugZap,
   RefreshCw,
   Save,
+  Server,
   ShieldCheck,
   Terminal,
 } from 'lucide-react'
@@ -16,6 +18,7 @@ import type {
   Project,
   ProjectPermissions,
   ProjectPermissionsState,
+  SshSession,
 } from '@rig/shared'
 import { ProjectEmptyState } from '@/components/ProjectEmptyState'
 import { Badge } from '@/components/ui/badge'
@@ -118,6 +121,8 @@ export function PermissionsPage({
   const [commandText, setCommandText] = useState('')
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [session, setSession] = useState<SshSession | null>(null)
+  const [checking, setChecking] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const projectId = project?.id ?? null
@@ -160,6 +165,31 @@ export function PermissionsPage({
       cancelled = true
     }
   }, [projectId, directory])
+
+  // The session follows the project: main reconnects a saved target and pushes
+  // every transition, so the panel never shows a stale state.
+  useEffect(() => {
+    if (!projectId) {
+      setSession(null)
+      return
+    }
+
+    let cancelled = false
+    void window.rig
+      .getSshSession(projectId)
+      .then((next) => {
+        if (!cancelled) setSession(next)
+      })
+      .catch(() => undefined)
+
+    const unsubscribe = window.rig.onSshSession((next) => {
+      if (next.projectId === projectId) setSession(next)
+    })
+    return () => {
+      cancelled = true
+      unsubscribe()
+    }
+  }, [projectId])
 
   const reload = async () => {
     if (!projectId) return
@@ -248,6 +278,32 @@ export function PermissionsPage({
     )
   }
 
+  const setInfra = <K extends keyof ProjectPermissions['infra']>(
+    key: K,
+    value: ProjectPermissions['infra'][K],
+  ) => {
+    setConfig((current) =>
+      current ? { ...current, infra: { ...current.infra, [key]: value } } : current,
+    )
+  }
+
+  const reconnect = async () => {
+    if (!projectId) return
+    setChecking(true)
+    setError(null)
+    try {
+      setSession(await window.rig.connectSsh(projectId))
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : 'Could not open the SSH session.',
+      )
+    } finally {
+      setChecking(false)
+    }
+  }
+
   if (!project) {
     return (
       <PageShell title="Permissions" project={null}>
@@ -306,6 +362,9 @@ export function PermissionsPage({
   const ssh = config?.ssh ?? null
   const sshEnabled = ssh?.enabled === true
   const sshReady = ssh ? isSshConfigured(ssh) : false
+  const infra = config?.infra ?? null
+  const infraEnabled = infra?.enabled === true
+  const dockerEnabled = infra?.docker === true
 
   return (
     <PageShell
@@ -617,11 +676,35 @@ export function PermissionsPage({
                     commands stay separate switches
                   </p>
                 </div>
-                {sshEnabled && !sshReady ? (
-                  <Badge variant="warning" className="shrink-0">
-                    Incomplete
-                  </Badge>
-                ) : null}
+                <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                  {sshEnabled && !sshReady ? (
+                    <Badge variant="warning">Incomplete</Badge>
+                  ) : session?.status === 'connected' ? (
+                    <Badge variant="success">Connected</Badge>
+                  ) : session?.status === 'error' ? (
+                    <Badge variant="warning">Failed</Badge>
+                  ) : null}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void reconnect()}
+                    disabled={
+                      checking || dirty || !sshEnabled || !sshReady || saving
+                    }
+                    title={
+                      dirty ? 'Save the target before reconnecting.' : undefined
+                    }
+                    className="h-7 px-2 text-[11px]"
+                  >
+                    {checking ? (
+                      <Loader2 className="size-3.5 animate-spin" />
+                    ) : (
+                      <PlugZap className="size-3.5" />
+                    )}
+                    {session?.status === 'connected' ? 'Reconnect' : 'Connect'}
+                  </Button>
+                </div>
               </div>
 
               <div className="mt-3 divide-y divide-border/60">
@@ -715,6 +798,32 @@ export function PermissionsPage({
                 </label>
               </div>
 
+              {session && session.status !== 'disconnected' ? (
+                <p
+                  className={cn(
+                    'mt-3 flex items-start gap-2 rounded-md border px-3 py-2 text-[11px] leading-4',
+                    session.status === 'connected'
+                      ? 'border-ring/30 bg-ring/5 text-muted-foreground'
+                      : session.status === 'error'
+                        ? 'border-destructive/35 bg-destructive/10 text-danger-text'
+                        : 'border-border/60 bg-secondary/40 text-muted-foreground',
+                  )}
+                >
+                  {session.status === 'connecting' ? (
+                    <Loader2 className="mt-0.5 size-3.5 shrink-0 animate-spin" />
+                  ) : session.status === 'connected' ? (
+                    <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-ring" />
+                  ) : (
+                    <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+                  )}
+                  {session.status === 'connected'
+                    ? `Session verified for ${session.user}@${session.host}:${session.port}. The agent reconnects it automatically on project open and before a run.`
+                    : session.status === 'connecting'
+                      ? `Checking ${session.user}@${session.host}…`
+                      : (session.error ?? 'The SSH check failed.')}
+                </p>
+              ) : null}
+
               <div className="mt-3 divide-y divide-border/60 border-t border-border/60">
                 <PermissionRow
                   title="Remote writes"
@@ -748,6 +857,63 @@ export function PermissionsPage({
                 supported. Use a dedicated read-only key, or add the host with
                 <span className="font-mono"> ssh-keyscan </span>
                 before enabling this.
+              </p>
+            </section>
+
+            <section className="rounded-xl border border-border/70 bg-card p-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h2 className="flex items-center gap-2 text-[13px] leading-5 font-semibold">
+                    <Server className="size-3.5 text-muted-foreground" />
+                    Host inventory
+                  </h2>
+                  <p className="mt-0.5 text-[11px] leading-4 text-muted-2">
+                    Read-only facts about the machine where the agent runs
+                  </p>
+                </div>
+                {dirty ? (
+                  <Badge variant="warning" className="shrink-0">
+                    Unsaved
+                  </Badge>
+                ) : null}
+              </div>
+
+              <div className="mt-3 divide-y divide-border/60">
+                <PermissionRow
+                  title="Infrastructure tools"
+                  description={
+                    infraEnabled
+                      ? 'infra_overview, infra_resources, infra_network, infra_ports, infra_processes and infra_services may inspect the local host. Every call is read-only.'
+                      : 'Host inventory is off. Turn it on to let the agent check CPU, memory, disks, network, ports, processes and services.'
+                  }
+                  checked={infraEnabled}
+                  warning={infraEnabled}
+                  disabled={saving}
+                  onChange={(next) => {
+                    setInfra('enabled', next)
+                    if (!next) setInfra('docker', false)
+                  }}
+                />
+                <PermissionRow
+                  title="Docker daemon"
+                  description={
+                    dockerEnabled
+                      ? 'docker_overview, docker_containers, docker_inspect, docker_logs, docker_stats, docker_images, docker_networks and docker_volumes may read the local Docker daemon. They cannot change a container.'
+                      : 'Docker state is off. The socket is host-wide, so it stays a separate switch from host inventory.'
+                  }
+                  checked={dockerEnabled}
+                  warning={dockerEnabled}
+                  disabled={saving || !infraEnabled}
+                  onChange={(next) => setInfra('docker', next)}
+                />
+              </div>
+
+              <p className="mt-3 flex items-start gap-2 rounded-md border border-warn/35 bg-warn/5 px-3 py-2 text-[11px] leading-4 text-muted-foreground">
+                <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warn" />
+                The tools run where the agent service runs, which may differ
+                from this desktop. Docker read access exposes container logs and
+                labels; the inspect tool deliberately omits environment
+                variables.
               </p>
             </section>
 

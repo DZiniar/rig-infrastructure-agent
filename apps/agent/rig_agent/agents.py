@@ -88,6 +88,22 @@ RIG_SSH_EXEC_PROMPT = (
     "approval."
 )
 
+RIG_INFRA_PROMPT = (
+    "Read-only host inventory is enabled: infra_overview, infra_resources, "
+    "infra_network, infra_ports, infra_processes and infra_services describe "
+    "the machine where the agent runs. They are not the project folder and not "
+    "the SSH target, so say which host an answer comes from. Prefer a tool "
+    "over guessing, and report tool errors instead of inventing facts."
+)
+
+RIG_DOCKER_PROMPT = (
+    "Read-only Docker tools are enabled: docker_overview, docker_containers, "
+    "docker_inspect, docker_logs, docker_stats, docker_images, docker_networks "
+    "and docker_volumes read the local Docker daemon. They cannot start, stop "
+    "or change a container; never claim otherwise. Logs can contain secrets or "
+    "personal data, so quote only the lines needed to answer."
+)
+
 RIG_NO_TOOLS_PROMPT = (
     "No workspace tools are available for this project yet: it has no folder, "
     "the tool binary is not built, or the permissions file disables all tools. "
@@ -104,6 +120,8 @@ def system_prompt(
     write_workspace: bool = False,
     exec_commands: list[str] | None = None,
     ssh_target: dict[str, Any] | None = None,
+    infra_enabled: bool = False,
+    docker_enabled: bool = False,
 ) -> str:
     """The full system prompt for one run."""
     commands = exec_commands or []
@@ -143,10 +161,14 @@ def system_prompt(
                 )
             )
 
+    if infra_enabled:
+        parts.append(RIG_INFRA_PROMPT)
+    if docker_enabled:
+        parts.append(RIG_DOCKER_PROMPT)
+
     if not parts:
         parts.append(RIG_NO_TOOLS_PROMPT)
     return f"{RIG_SYSTEM_PROMPT}\n\n" + "\n\n".join(parts)
-
 
 def project_context(
     *,

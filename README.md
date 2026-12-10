@@ -47,7 +47,7 @@ for teams that want the box managed; there is no billing integration yet.
 | `apps/api` | Hono + Better Auth + SQLite: sessions, control plane, agent proxy |
 | `apps/agent` | FastAPI + LangGraph: NDJSON `/run`, `/health` |
 | `packages/shared` | types, event protocol, permission parser, mock agent |
-| `tools/` | Go workspace tools (`rig-fs`, `rig-exec`, `rig-ssh`) |
+| `tools/` | Go workspace and infrastructure tools (`rig-fs`, `rig-exec`, `rig-ssh`, `rig-infra`, `rig-docker`) |
 | `examples/checkout-lab` | six mock services to try a project against |
 | `docs/screenshots` | UI captures used above and below |
 
@@ -89,7 +89,7 @@ Health: `/healthz` (frontends), `/api/health` (API), `/health` (agent).
 ```sh
 pnpm install
 uv sync --directory apps/agent   # Python runtime
-make tools                       # bin/rig-fs, rig-exec, rig-ssh (Go 1.25+)
+make tools                       # bin/rig-fs, rig-exec, rig-ssh, rig-infra, rig-docker (Go 1.25+)
 cp .env.example .env             # set BETTER_AUTH_SECRET and OPENCODE_API_KEY
 make dev                         # api, agent, web, admin, desktop
 ```
@@ -118,7 +118,7 @@ On NixOS `make dev` restarts itself in `nix-shell` for the Electron libraries
 ```sh
 pnpm test        # vitest: shared contracts, API store, desktop, web
 pnpm typecheck   # tsc for every package
-make test-go     # go test ./... for rig-fs, rig-exec and rig-ssh
+make test-go     # go test ./... for all Go tools
 ```
 
 The vitest suites cover the shared contracts (permissions parser, NDJSON event
@@ -175,11 +175,16 @@ enforce their own boundaries: paths stay inside the workspace unless
 `.rig/permissions.json` allows external reads, symlink escapes are rejected, and
 `.env`, private keys and certificates are refused.
 
-**Remote access is explicit.** The optional `ssh` block names one host, user
-and remote workspace. `rig-ssh` uses SFTP for file tools and never leaves that
-workspace; host keys are checked against `known_hosts`, passwords are not
-supported, and remote writes and commands are separate switches that still pass
-through the approval cards.
+**Remote access is explicit and reconnects itself.** The optional `ssh` block
+names one host, user and remote workspace. Onboarding reads the access notes,
+prefills a target (`ssh deploy@host`) and verifies it before the project is
+finished. `rig-ssh check` opens the connection once, and the desktop re-runs it
+when the project opens and before a run, so a saved target returns without
+another setup pass. While the session is open, the chat keeps a plaque at the
+top with the target and `Reconnect` / `Disconnect`. File tools use SFTP and
+never leave the remote workspace; host keys are checked against `known_hosts`,
+passwords are not supported, and remote writes and commands are separate
+switches that still pass through the approval cards.
 
 **Side effects need a person.** `write_file` exists only with
 `write.workspace`, and every write and command pauses the stream with an
@@ -202,10 +207,10 @@ API, so cookies work without CORS and the API can stay on the internal network.
 endpoints, configuration through environment variables. No broker, no cache: at
 this scale SQLite plus HTTP is the whole system.
 
-## Workspace tools
+## Workspace and infrastructure tools
 
 ```sh
-make tools       # build bin/rig-fs, bin/rig-exec, bin/rig-ssh
+make tools       # build bin/rig-fs, bin/rig-exec, bin/rig-ssh, bin/rig-infra, bin/rig-docker
 make test-go     # go test ./...
 ```
 
@@ -219,11 +224,19 @@ make test-go     # go test ./...
 | `rig-ssh search --host H --user U --workspace DIR QUERY [PATH]` | matching remote lines |
 | `rig-ssh write --host H --user U --workspace DIR PATH` | replace one remote file; parents must exist |
 | `rig-ssh run --host H --user U --workspace DIR --allow LIST -- CMD` | one allowlisted command through the remote login shell; arguments are quoted |
+| `rig-infra overview\|resources\|network` | read-only host facts: OS, uptime, CPU, memory, disks, interfaces, routes, DNS |
+| `rig-infra ports [--max N]` | listening sockets with the owning process when the OS allows it |
+| `rig-infra processes [--limit N] [--sort rss\|cpu]` | top processes by memory or CPU time |
+| `rig-infra services [--user]` | systemd units and their state |
+| `rig-docker overview\|containers\|inspect\|logs\|stats\|images\|networks\|volumes` | read-only Docker daemon state over the Engine API; inspect drops `Config.Env` |
 
 The agent wraps each command as a LangGraph tool (`list_directory`, `read_file`,
-`search_workspace`, `write_file`, `run_command`, plus `ssh_*` variants). A new
-tool is a new binary plus a thin Python wrapper; the wire protocol and the
-renderer do not change.
+`search_workspace`, `write_file`, `run_command`, the `ssh_*` variants, the
+`infra_*` inventory and the `docker_*` state tools). A new tool is a new binary
+plus a thin Python wrapper; the wire protocol and the renderer do not change.
+Host inventory is opt-in with `infra.enabled`; Docker state needs both
+`infra.enabled` and `infra.docker`. Both are read-only, so they never pause for
+an approval.
 
 An SSH target lives in the same project file. Add the host key first
 (`ssh-keyscan -H deploy.example.com >> ~/.ssh/known_hosts`), then enable it from
@@ -242,7 +255,8 @@ the Permissions page or by hand:
     "knownHosts": "~/.ssh/known_hosts",
     "write": false,
     "exec": false
-  }
+  },
+  "infra": { "enabled": false, "docker": false }
 }
 ```
 
@@ -304,9 +318,11 @@ make ci            # typecheck + all tests + production build
 
 GitHub Actions (`.github/workflows/ci.yml`) runs four jobs on every push to
 `main` and every pull request: the pnpm workspace (typecheck, tests, build), the
-Go tools (`go vet`, `go test -race`), the Python agent (unittest) and the
-`checkout-lab` services. No secrets are needed; the suites use temporary
-databases and folders.
+Go tools, the Python agent (unittest) and the `checkout-lab` services. The Go
+job calls the dedicated reusable workflow `.github/workflows/go.yml`, which
+checks formatting and modules, vets, runs race tests with coverage and builds
+every command. No secrets are needed; the suites use temporary databases and
+folders.
 
 ## Contributing
 

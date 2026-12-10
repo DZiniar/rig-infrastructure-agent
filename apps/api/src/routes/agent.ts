@@ -39,6 +39,35 @@ agentRoutes.get('/agent/health', async (c) => {
   }
 })
 
+agentRoutes.post('/agent/ssh/check', async (c) => {
+  if (!config.agentServiceUrl) {
+    return c.json({ error: 'The agent service is not configured.' }, 503)
+  }
+
+  const session = c.get('session')
+  if (!session) throw new HTTPException(401, { message: 'Not signed in.' })
+
+  let response: Response
+  try {
+    response = await fetch(`${config.agentServiceUrl}/ssh/check`, {
+      method: 'POST',
+      headers: {
+        ...headers(),
+        'content-type': 'application/json',
+      },
+      body: await c.req.text(),
+      signal: AbortSignal.timeout(25_000),
+    })
+  } catch {
+    return c.json({ error: 'The agent service is unreachable.' }, 502)
+  }
+
+  return new Response(await response.text(), {
+    status: response.status,
+    headers: { 'content-type': 'application/json' },
+  })
+})
+
 agentRoutes.post('/agent/runs/:runId/approvals/:approvalId', async (c) => {
   if (!config.agentServiceUrl) {
     return c.json({ error: 'The agent service is not configured.' }, 503)

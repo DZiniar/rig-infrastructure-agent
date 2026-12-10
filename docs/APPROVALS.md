@@ -41,6 +41,9 @@ destructive tool behind this layer; both pause for a decision.
   `write_file`), `bin/rig-exec` (one allowlisted command, opt-in via
   `exec.enabled`) and `bin/rig-ssh` (the same tools on one remote host over
   SFTP; opt-in through the `ssh` block) (`apps/agent/rig_agent/tools.py`).
+  `bin/rig-infra` and `bin/rig-docker` add read-only host and Docker state when
+  `infra.enabled` (and `infra.docker`) opt in; they never pause, because they
+  cannot change anything.
   Writes and commands are approval-gated; reads are not.
 - The graph is a single `answer -> tools -> answer` loop with
   `ToolNode(handle_tool_errors=True)`, so a denial reaches the model as an

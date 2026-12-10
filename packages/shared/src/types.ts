@@ -4,6 +4,7 @@ import type {
   ProjectPermissions,
   ProjectPermissionsState,
 } from './permissions'
+import type { SshSession } from './ssh'
 
 export type Environment = 'production' | 'staging' | 'development'
 
@@ -272,6 +273,13 @@ export type RigApi = {
     projectId: string,
     input: ProjectPermissions,
   ) => Promise<ProjectPermissionsState>
+  /** Read the session; opens it when a saved target is configured. */
+  getSshSession: (projectId: string) => Promise<SshSession>
+  /** Verify and open the configured target again. */
+  connectSsh: (projectId: string) => Promise<SshSession>
+  /** Close the session; the saved target stays in the permissions file. */
+  disconnectSsh: (projectId: string) => Promise<SshSession>
+  onSshSession: (listener: (session: SshSession) => void) => () => void
   getThread: (projectId: string) => Promise<ThreadDetail>
   sendChat: (request: ChatRequest) => Promise<void>
   cancelChat: (runId: string) => Promise<void>

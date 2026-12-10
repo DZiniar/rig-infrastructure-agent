@@ -107,4 +107,14 @@ func TestUsageMentionsKnownHosts(t *testing.T) {
 	if !strings.Contains(out.String(), "known_hosts") {
 		t.Fatal("usage should explain host key verification")
 	}
+	if !strings.Contains(out.String(), "rig-ssh check") {
+		t.Fatal("usage should list the session check command")
+	}
+}
+
+func TestCheckRejectsStrayArguments(t *testing.T) {
+	var out, errOut strings.Builder
+	if code := run([]string{"check", "extra"}, strings.NewReader(""), &out, &errOut); code == 0 {
+		t.Fatal("check should reject positional arguments")
+	}
 }

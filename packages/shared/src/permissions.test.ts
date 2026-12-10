@@ -27,6 +27,7 @@ describe('parseProjectPermissions', () => {
             write: true,
             exec: true,
           },
+          infra: { enabled: true, docker: true },
           approvals: { read: 'auto', write: 'ask', destructive: 'ask' },
         }),
       ),
@@ -46,6 +47,7 @@ describe('parseProjectPermissions', () => {
         write: true,
         exec: true,
       },
+      infra: { enabled: true, docker: true },
       approvals: { read: 'auto', write: 'ask', destructive: 'ask' },
     })
   })
@@ -100,6 +102,21 @@ describe('parseProjectPermissions', () => {
 
   it('keeps the permissions file path stable', () => {
     expect(permissionsFileName).toBe('.rig/permissions.json')
+  })
+
+  it('requires the infra switch before Docker state is allowed', () => {
+    const fallback = defaultProjectPermissions()
+    expect(fallback.infra).toEqual({ enabled: false, docker: false })
+
+    const dockerOnly = parseProjectPermissions(
+      '{"version":1,"read":{},"infra":{"docker":true}}',
+    )
+    expect(dockerOnly.infra).toEqual({ enabled: false, docker: false })
+
+    const both = parseProjectPermissions(
+      '{"version":1,"read":{},"infra":{"enabled":true,"docker":true}}',
+    )
+    expect(both.infra).toEqual({ enabled: true, docker: true })
   })
 })
 

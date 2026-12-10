@@ -30,6 +30,8 @@ Canonical repository: https://github.com/DZiniar/rig-infrastructure-agent
 - [apps/agent/rig_agent/app.py](./apps/agent/rig_agent/app.py): NDJSON `/run`
 - [packages/shared/src/types.ts](./packages/shared/src/types.ts): `ChatEvent` contract
 - [tools/fs/main.go](./tools/fs/main.go): read-only tool with path boundaries
+- [tools/infra/main.go](./tools/infra/main.go): read-only host inventory
+- [tools/docker/main.go](./tools/docker/main.go): read-only Docker state
 
 ## Tests
 
@@ -41,4 +43,6 @@ Canonical repository: https://github.com/DZiniar/rig-infrastructure-agent
 - [apps/web/src/api.test.ts](./apps/web/src/api.test.ts)
 - [apps/desktop/src/renderer/src/lib/types.test.ts](./apps/desktop/src/renderer/src/lib/types.test.ts)
 - [tools/fs/main_test.go](./tools/fs/main_test.go)
+- [tools/infra/main_test.go](./tools/infra/main_test.go)
+- [tools/docker/main_test.go](./tools/docker/main_test.go)
 - [apps/agent/tests](./apps/agent/tests)

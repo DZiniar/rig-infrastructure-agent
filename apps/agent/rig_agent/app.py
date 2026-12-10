@@ -27,7 +27,9 @@ from .config import settings
 from .graph import build_graph, build_model
 from .tools import (
     build_workspace_tools,
+    check_ssh_target,
     exec_commands,
+    infra_access,
     read_permissions,
     ssh_target,
     write_permissions,
@@ -69,6 +71,11 @@ class SshPermissions(BaseModel):
     exec: bool = False
 
 
+class InfraPermissions(BaseModel):
+    enabled: bool = False
+    docker: bool = False
+
+
 class ApprovalPermissions(BaseModel):
     read: Literal["auto", "ask"] = "auto"
     write: Literal["auto", "ask"] = "ask"
@@ -83,6 +90,7 @@ class PermissionsContext(BaseModel):
     write: WritePermissions = Field(default_factory=WritePermissions)
     exec: ExecPermissions = Field(default_factory=ExecPermissions)
     ssh: SshPermissions = Field(default_factory=SshPermissions)
+    infra: InfraPermissions = Field(default_factory=InfraPermissions)
     approvals: ApprovalPermissions = Field(default_factory=ApprovalPermissions)
 
 
@@ -106,6 +114,12 @@ class RunRequest(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     history: list[Turn] = Field(default_factory=list)
     project: ProjectContext | None = None
+
+
+class SshCheckRequest(BaseModel):
+    """The saved SSH block to verify; the agent host owns the key."""
+
+    ssh: SshPermissions
 
 
 class ApprovalDecision(BaseModel):
@@ -380,6 +394,7 @@ async def run_agent(body: RunRequest, request: Request) -> AsyncIterator[bytes]:
     workspace_write = write_permissions(permissions_payload)
     commands = exec_commands(permissions_payload)
     remote = ssh_target(permissions_payload)
+    infra_enabled, docker_enabled = infra_access(permissions_payload)
     if not any(spec.tool.name.startswith("ssh_") for spec in specs):
         remote = None
     prompt = system_prompt(
@@ -389,6 +404,8 @@ async def run_agent(body: RunRequest, request: Request) -> AsyncIterator[bytes]:
         write_workspace=workspace_write,
         exec_commands=commands,
         ssh_target=remote,
+        infra_enabled=infra_enabled,
+        docker_enabled=docker_enabled,
     )
     if context:
         prompt = f"{prompt}\n\n{context}"
@@ -435,6 +452,23 @@ async def health() -> dict[str, Any]:
         "model": settings.model,
         "configured": settings.api_key is not None,
     }
+
+
+@app.post("/ssh/check")
+async def ssh_check(body: SshCheckRequest, request: Request) -> dict[str, Any]:
+    """Verify one saved target without starting a run or touching files."""
+    require_agent_auth(request)
+    target = ssh_target({"ssh": {**body.ssh.model_dump(), "enabled": True}})
+    if target is None:
+        raise HTTPException(status_code=400, detail="The SSH target is incomplete.")
+
+    data, error = await check_ssh_target(target)
+    if error:
+        raise HTTPException(
+            status_code=502,
+            detail=error.removeprefix("Error: "),
+        )
+    return data or {}
 
 
 @app.post("/runs/{run_id}/approvals/{approval_id}")

@@ -28,7 +28,7 @@ self-host; hosted plans are early access and optional.
 | Data model | [apps/api/src/schema.ts](./apps/api/src/schema.ts), [project-store.ts](./apps/api/src/project-store.ts) |
 | Desktop IPC and agent client | [apps/desktop/src/main/index.ts](./apps/desktop/src/main/index.ts), [agent-client.ts](./apps/desktop/src/main/agent-client.ts), [preload/index.ts](./apps/desktop/src/preload/index.ts) |
 | Shared contracts | [packages/shared/src/types.ts](./packages/shared/src/types.ts), [events.ts](./packages/shared/src/events.ts), [permissions.ts](./packages/shared/src/permissions.ts) |
-| Tool sandbox | [tools/fs/main.go](./tools/fs/main.go), [tools/exec/main.go](./tools/exec/main.go), [tools/ssh/main.go](./tools/ssh/main.go) |
+| Tool sandbox | [tools/fs/main.go](./tools/fs/main.go), [tools/exec/main.go](./tools/exec/main.go), [tools/ssh/main.go](./tools/ssh/main.go), [tools/infra/main.go](./tools/infra/main.go), [tools/docker/main.go](./tools/docker/main.go) |
 | Tests | [packages/shared/src/*.test.ts](./packages/shared/src), [apps/api/src](./apps/api/src), [apps/web/src](./apps/web/src), [apps/desktop/src](./apps/desktop/src), `tools/*/main_test.go`, `apps/agent/tests` |
 | History and rules | [CONTRIBUTING.md](./CONTRIBUTING.md), `git log --oneline` |
 
@@ -56,7 +56,10 @@ make ci          # all of the above, the same set GitHub Actions runs
 ```
 
 `.github/workflows/ci.yml` runs the workspace, Go tools, Python agent and
-`checkout-lab` checks on every push to `main` and every pull request.
+`checkout-lab` checks on every push to `main` and every pull request. The Go
+tools have their own reusable pipeline, `.github/workflows/go.yml` (gofmt, module
+verification, vet, race tests with coverage, build); CI calls it so a Go failure
+still blocks deploy.
 
 ## Invariants worth checking
 
@@ -81,6 +84,16 @@ make ci          # all of the above, the same set GitHub Actions runs
   never accepts a password, uses SFTP for files, keeps every path inside the
   remote workspace and refuses secrets. Remote writes and commands are separate
   switches, reuse the approval cards, and commands reuse `exec.commands`.
+- Host inventory (`infra_*`) exists only with `infra.enabled`, and Docker
+  (`docker_*`) only with `infra.enabled` and `infra.docker`. Both are read-only:
+  `rig-infra` reads `/proc`, `/sys` and systemd, while `rig-docker` issues only
+  GET requests to the Docker Engine API and drops `Config.Env` from inspect.
+  Neither tool writes, runs a shell or accepts arbitrary commands.
+- The SSH session is memory-only in desktop main and is verified with
+  `rig-ssh check` at onboarding, on project open and before a run; it is never
+  assumed from the saved file. The chat banner shows connected, connecting and
+  failed states with reconnect and disconnect. A target change or sign-out
+  drops the session; the permissions file is the only persisted state.
 - No secrets, build output or binaries in git.
 
 ## Rules for agents

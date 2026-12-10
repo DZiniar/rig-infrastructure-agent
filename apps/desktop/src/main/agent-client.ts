@@ -215,6 +215,34 @@ export async function* streamAgentRun(
 }
 
 /**
+ * Verify one saved SSH target on the agent host. The desktop forwards the
+ * block through the API; the key and known_hosts never leave the agent.
+ */
+export async function checkSshTarget(
+  ssh: ProjectPermissions['ssh'],
+): Promise<void> {
+  const agent = config()
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 25_000)
+  try {
+    const response = await fetch(`${agent.baseUrl}/api/agent/ssh/check`, {
+      method: 'POST',
+      headers: {
+        ...(await authorization()),
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ ssh }),
+      signal: controller.signal,
+    })
+    if (!response.ok) {
+      throw new Error(errorDetail(await response.text()))
+    }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
  * Send one approval decision. Only the IDs and the decision travel back; the
  * frozen tool arguments stay on the agent.
  */

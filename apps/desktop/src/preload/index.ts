@@ -14,6 +14,7 @@ import type {
   RigApi,
   SignInInput,
   SignUpInput,
+  SshSession,
   ThreadDetail,
   UpdateProjectInput,
 } from '@rig/shared'
@@ -54,6 +55,18 @@ const api: RigApi = {
     input: ProjectPermissions,
   ): Promise<ProjectPermissionsState> =>
     ipcRenderer.invoke('permissions:save', projectId, input),
+  getSshSession: (projectId: string): Promise<SshSession> =>
+    ipcRenderer.invoke('ssh:get', projectId),
+  connectSsh: (projectId: string): Promise<SshSession> =>
+    ipcRenderer.invoke('ssh:connect', projectId),
+  disconnectSsh: (projectId: string): Promise<SshSession> =>
+    ipcRenderer.invoke('ssh:disconnect', projectId),
+  onSshSession: (listener: (session: SshSession) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, session: SshSession) =>
+      listener(session)
+    ipcRenderer.on('ssh:session', handler)
+    return () => ipcRenderer.removeListener('ssh:session', handler)
+  },
   getThread: (projectId: string): Promise<ThreadDetail> =>
     ipcRenderer.invoke('threads:get', projectId),
   sendChat: (request: ChatRequest): Promise<void> =>

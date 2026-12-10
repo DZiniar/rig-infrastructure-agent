@@ -25,6 +25,8 @@ tools: ## build the Go tools into bin/ (needs Go 1.25+)
 	$(GO) -C tools build -trimpath -o ../bin/rig-fs ./fs
 	$(GO) -C tools build -trimpath -o ../bin/rig-exec ./exec
 	$(GO) -C tools build -trimpath -o ../bin/rig-ssh ./ssh
+	$(GO) -C tools build -trimpath -o ../bin/rig-infra ./infra
+	$(GO) -C tools build -trimpath -o ../bin/rig-docker ./docker
 
 env: ## create .env from .env.example if .env does not exist yet
 	@test -f .env || (cp .env.example .env && echo "created .env — fill in the secrets")

@@ -6,6 +6,7 @@ import type {
   ChatEvent,
   CreateProjectInput,
   Project,
+  SshSession,
   ThreadDetail,
 } from '@rig/shared'
 import { AccountDialog } from '@/components/AccountDialog'
@@ -36,6 +37,7 @@ export default function App() {
   const [activeId, setActiveId] = useState<string | null>(null)
   const [page, setPage] = useState<WorkspacePage>('chat')
   const [threads, setThreads] = useState<Record<string, UiMessage[]>>({})
+  const [sshSessions, setSshSessions] = useState<Record<string, SshSession>>({})
   const [run, setRun] = useState<ActiveRun | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [onboardingId, setOnboardingId] = useState<string | null>(null)
@@ -96,6 +98,38 @@ export default function App() {
         loadedThreads.current.delete(activeId)
         console.error('Could not load the thread', error)
       })
+  }, [activeId])
+
+  // Session changes come from main: connecting, connected, failed, closed.
+  useEffect(() => {
+    const unsubscribe = window.rig.onSshSession((session) => {
+      setSshSessions((previous) => ({
+        ...previous,
+        [session.projectId]: session,
+      }))
+    })
+    return unsubscribe
+  }, [])
+
+  // Opening a project reconnects a saved SSH target and restores the plaque.
+  useEffect(() => {
+    if (!activeId) return
+    let cancelled = false
+    void window.rig
+      .getSshSession(activeId)
+      .then((session) => {
+        if (cancelled) return
+        setSshSessions((previous) => ({
+          ...previous,
+          [session.projectId]: session,
+        }))
+      })
+      .catch((error: unknown) => {
+        console.error('Could not read the SSH session', error)
+      })
+    return () => {
+      cancelled = true
+    }
   }, [activeId])
 
   useEffect(() => {
@@ -273,6 +307,33 @@ export default function App() {
   const onboardingProject =
     projects.find((project) => project.id === onboardingId) ?? null
   const activeMessages = activeId ? (threads[activeId] ?? []) : []
+  const activeSsh = activeId ? (sshSessions[activeId] ?? null) : null
+
+  const reconnectSsh = async () => {
+    if (!activeId) return
+    try {
+      const session = await window.rig.connectSsh(activeId)
+      setSshSessions((previous) => ({
+        ...previous,
+        [session.projectId]: session,
+      }))
+    } catch (error) {
+      console.error('Could not reconnect SSH', error)
+    }
+  }
+
+  const closeSsh = async () => {
+    if (!activeId) return
+    try {
+      const session = await window.rig.disconnectSsh(activeId)
+      setSshSessions((previous) => ({
+        ...previous,
+        [session.projectId]: session,
+      }))
+    } catch (error) {
+      console.error('Could not close the SSH session', error)
+    }
+  }
 
   const sendMessage = async (text: string) => {
     if (!activeProject || run) return
@@ -421,6 +482,7 @@ export default function App() {
   const clearWorkspace = () => {
     targets.current.clear()
     setThreads({})
+    setSshSessions({})
     loadedThreads.current.clear()
     setRun(null)
     setProjects([])
@@ -497,6 +559,9 @@ export default function App() {
             model={appInfo?.model}
             running={run !== null && run.projectId === activeProject?.id}
             busyElsewhere={run !== null && run.projectId !== activeProject?.id}
+            ssh={activeSsh}
+            onSshReconnect={() => void reconnectSsh()}
+            onSshDisconnect={() => void closeSsh()}
             onSend={(text) => void sendMessage(text)}
             onCancel={cancelRun}
             onApproval={respondToApproval}

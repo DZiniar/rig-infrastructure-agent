@@ -94,6 +94,7 @@ describe('saveProjectPermissions', () => {
         write: false,
         exec: true,
       },
+      infra: { enabled: false, docker: false },
       approvals: { read: 'auto', write: 'ask', destructive: 'ask' },
     })
 
@@ -124,6 +125,7 @@ describe('saveProjectPermissions', () => {
         write: false,
         exec: true,
       },
+      infra: { enabled: false, docker: false },
       approvals: { read: 'auto', write: 'ask', destructive: 'ask' },
     })
     expect(raw.endsWith('\n')).toBe(true)

@@ -5,7 +5,9 @@ WORKDIR /src
 COPY tools ./tools
 RUN cd tools && CGO_ENABLED=0 go build -trimpath -o /out/rig-fs ./fs \
     && CGO_ENABLED=0 go build -trimpath -o /out/rig-exec ./exec \
-    && CGO_ENABLED=0 go build -trimpath -o /out/rig-ssh ./ssh
+    && CGO_ENABLED=0 go build -trimpath -o /out/rig-ssh ./ssh \
+    && CGO_ENABLED=0 go build -trimpath -o /out/rig-infra ./infra \
+    && CGO_ENABLED=0 go build -trimpath -o /out/rig-docker ./docker
 
 # uv ships a Python 3.14 interpreter, which `pyproject.toml` requires.
 FROM ghcr.io/astral-sh/uv:python3.14-bookworm-slim AS runner
@@ -22,7 +24,9 @@ COPY apps/agent/rig_agent ./rig_agent
 COPY --from=tools /out/rig-fs /app/bin/rig-fs
 COPY --from=tools /out/rig-exec /app/bin/rig-exec
 COPY --from=tools /out/rig-ssh /app/bin/rig-ssh
-RUN chmod 755 /app/bin/rig-fs /app/bin/rig-exec /app/bin/rig-ssh
+COPY --from=tools /out/rig-infra /app/bin/rig-infra
+COPY --from=tools /out/rig-docker /app/bin/rig-docker
+RUN chmod 755 /app/bin/rig-fs /app/bin/rig-exec /app/bin/rig-ssh /app/bin/rig-infra /app/bin/rig-docker
 RUN uv sync --frozen --no-dev
 
 EXPOSE 8788

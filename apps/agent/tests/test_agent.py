@@ -17,6 +17,7 @@ from rig_agent.agents import (
     system_prompt,
 )
 from rig_agent.app import (
+    PermissionsContext,
     _is_loopback,
     chunk_text,
     chunk_usage,
@@ -26,7 +27,9 @@ from rig_agent.app import (
 )
 from rig_agent.tools import (
     build_workspace_tools,
+    check_ssh_target,
     exec_commands,
+    infra_access,
     read_permissions,
     ssh_target,
     validate_argv,
@@ -138,6 +141,16 @@ class PromptTests(unittest.TestCase):
         )
         self.assertIn(RIG_EXTERNAL_ONLY_PROMPT, prompt)
 
+    def test_infra_and_docker_prompts(self) -> None:
+        prompt = system_prompt(
+            tools_available=True,
+            workspace_read=False,
+            infra_enabled=True,
+            docker_enabled=True,
+        )
+        self.assertIn("infra_overview", prompt)
+        self.assertIn("docker_containers", prompt)
+
     def test_context_without_name_is_empty(self) -> None:
         self.assertEqual(
             project_context(
@@ -195,6 +208,16 @@ class PermissionsTests(unittest.TestCase):
         self.assertFalse(write_permissions({"write": {"workspace": False}}))
         self.assertFalse(write_permissions({"write": {"workspace": "yes"}}))
         self.assertTrue(write_permissions({"write": {"workspace": True}}))
+
+    def test_request_model_keeps_infra_switches(self) -> None:
+        context = PermissionsContext.model_validate(
+            {"infra": {"enabled": True, "docker": True}}
+        )
+        self.assertTrue(context.infra.enabled)
+        self.assertTrue(context.infra.docker)
+        self.assertEqual(
+            context.model_dump()["infra"], {"enabled": True, "docker": True}
+        )
 
 
 class ExecPermissionTests(unittest.TestCase):
@@ -350,6 +373,115 @@ class SshToolTests(unittest.IsolatedAsyncioTestCase):
             )
             result = await tool.ainvoke({"path": "."})
             self.assertIn("README.md", result)
+
+    async def test_checks_a_target_with_the_fake_binary(self) -> None:
+        with tempfile.TemporaryDirectory() as bin_dir:
+            binary = os.path.join(bin_dir, "rig-ssh")
+            with open(binary, "w", encoding="utf-8") as handle:
+                handle.write(
+                    "#!/usr/bin/env python3\n"
+                    "import json, sys\n"
+                    "print(json.dumps({'root':'/srv/app','argv':sys.argv[1:]}))\n"
+                )
+            os.chmod(binary, 0o755)
+            target = {
+                "host": "deploy.example.com",
+                "port": 22,
+                "user": "rig",
+                "workspace": "/srv/app",
+                "identity": "",
+                "known_hosts": "",
+            }
+            with patch.dict(os.environ, {"RIG_SSH_BINARY": binary}):
+                data, error = await check_ssh_target(target)
+
+            self.assertIsNone(error)
+            self.assertEqual(data["root"], "/srv/app")
+            self.assertIn("check", data["argv"])
+            self.assertIn("--workspace", data["argv"])
+
+
+class InfraToolTests(unittest.IsolatedAsyncioTestCase):
+    def fake_binary(self, directory: str, name: str, payload: str) -> str:
+        binary = os.path.join(directory, name)
+        with open(binary, "w", encoding="utf-8") as handle:
+            handle.write(
+                "#!/usr/bin/env python3\n"
+                "import json, sys\n"
+                f"print(json.dumps({payload}))\n"
+            )
+        os.chmod(binary, 0o755)
+        return binary
+
+    async def test_host_inventory_tools_are_read_only_and_gated(self) -> None:
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as bin_dir:
+            infra = self.fake_binary(
+                bin_dir,
+                "rig-infra",
+                "{'hostname':'rig','os':'Linux','kernel':'6.12','arch':'x86_64',"
+                "'uptimeSeconds':3600,'cpus':4,'load':{'one':0.5,'five':0.4,"
+                "'fifteen':0.3},'memory':{'totalBytes':100,'usedBytes':50,"
+                "'availableBytes':50,'usedPercent':50},'diskTotalBytes':1000,"
+                "'diskFreeBytes':500}"
+            )
+            permissions = {"read": {"workspace": True}, "infra": {"enabled": True}}
+            with patch.dict(os.environ, {"RIG_INFRA_BINARY": infra}):
+                specs = build_workspace_tools(root, permissions)
+
+            names = {spec.tool.name for spec in specs}
+            self.assertIn("infra_overview", names)
+            self.assertIn("infra_ports", names)
+            self.assertNotIn("docker_overview", names)
+            self.assertTrue(
+                all(spec.risk == "read" for spec in specs if spec.tool.name.startswith("infra_"))
+            )
+
+            tool = next(spec.tool for spec in specs if spec.tool.name == "infra_overview")
+            result = await tool.ainvoke({})
+            self.assertIn("rig", result)
+            self.assertIn("4 CPUs", result)
+            self.assertIn("50 B", result)
+
+    async def test_docker_tools_need_the_docker_switch(self) -> None:
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as bin_dir:
+            docker = self.fake_binary(
+                bin_dir,
+                "rig-docker",
+                "{'containers':[{'id':'0123456789ab','name':'web','image':'web:1',"
+                "'state':'running','status':'Up 2 hours (healthy)',"
+                "'health':'healthy','ports':[{'privatePort':80,"
+                "'publicPort':8080,'type':'tcp'}]}],'total':1}",
+            )
+            permissions = {"read": {"workspace": True}, "infra": {"enabled": True}}
+            with patch.dict(os.environ, {"RIG_DOCKER_BINARY": docker}):
+                disabled = build_workspace_tools(root, permissions)
+            self.assertNotIn(
+                "docker_containers", {spec.tool.name for spec in disabled}
+            )
+
+            permissions["infra"]["docker"] = True
+            with patch.dict(os.environ, {"RIG_DOCKER_BINARY": docker}):
+                specs = build_workspace_tools(root, permissions)
+            self.assertIn("docker_containers", {spec.tool.name for spec in specs})
+            tool = next(
+                spec.tool for spec in specs if spec.tool.name == "docker_containers"
+            )
+            result = await tool.ainvoke({"all": True, "limit": 10})
+            self.assertIn("web", result)
+            self.assertIn("running", result)
+            self.assertIn("healthy", result)
+
+    def test_infra_switches_are_conservative(self) -> None:
+        self.assertEqual(infra_access(None), (False, False))
+        self.assertEqual(infra_access({"infra": {"docker": True}}), (False, False))
+        self.assertEqual(
+            infra_access({"infra": {"enabled": True, "docker": "yes"}}),
+            (True, False),
+        )
+        self.assertEqual(
+            infra_access({"infra": {"enabled": True, "docker": True}}),
+            (True, True),
+        )
 
 
 class ExecToolTests(unittest.IsolatedAsyncioTestCase):

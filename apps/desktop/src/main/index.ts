@@ -10,6 +10,7 @@ import {
 } from 'electron'
 import type { WebContents } from 'electron'
 import {
+  isSshConfigured,
   mockAgentRun,
   seedProjects,
   type Account,
@@ -26,6 +27,7 @@ import {
   type ProjectPermissionsState,
   type SignInInput,
   type SignUpInput,
+  type SshSession,
   type ThreadDetail,
   type ToolCall,
   type UpdateProjectInput,
@@ -59,12 +61,22 @@ import {
   permissionsForRun,
   saveProjectPermissions,
 } from './permissions'
+import { SshSessions } from './ssh-session'
 
 const runs = new Map<string, AbortController>()
 /** Approval IDs seen per run, so cancel and errors fail closed. */
 const pendingApprovals = new Map<string, Set<string>>()
 /** Owns the local Python agent service; a remote URL is left alone. */
 const agentSidecar = new AgentSidecar()
+
+/** Session plaques are pushed to every window; the renderer shows the active one. */
+const sshSessions = new SshSessions((session: SshSession) => {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) {
+      window.webContents.send('ssh:session', session)
+    }
+  }
+})
 
 /** Last known projects. API-backed, seeded with the demo set when unavailable. */
 let projects: Project[] = []
@@ -104,6 +116,7 @@ function resetWorkspaceState(): void {
   projects = []
   threadCache.clear()
   apiAvailable = null
+  sshSessions.reset()
 }
 
 /**
@@ -444,7 +457,9 @@ function registerIpc(): void {
       if (!current) throw new Error('Project not found.')
 
       const patch: UpdateProjectInput = {}
+      let folderChanged = false
       if (input?.directory !== undefined) {
+        folderChanged = true
         if (input.directory === null) {
           patch.directory = null
         } else {
@@ -474,6 +489,9 @@ function registerIpc(): void {
         }
         return replaceProject(updated)
       }
+
+      // A new folder has its own permissions file and therefore its own target.
+      if (folderChanged) sshSessions.disconnect(projectId)
 
       try {
         const project = await updateProjectInApi(projectId, patch)
@@ -510,7 +528,53 @@ function registerIpc(): void {
     ): Promise<ProjectPermissionsState> => {
       const project = await ensureProject(projectId)
       if (!project) throw new Error('Project not found.')
-      return saveProjectPermissions(project, input)
+
+      const before = await inspectProjectPermissions(project)
+      const state = await saveProjectPermissions(project, input)
+      const previous = before.config.ssh
+      const next = state.config.ssh
+      // A changed target makes the old session meaningless. Other permission
+      // edits leave a healthy session alone.
+      if (
+        !isSshConfigured(next) ||
+        previous.host !== next.host ||
+        previous.user !== next.user ||
+        previous.port !== next.port ||
+        previous.workspace !== next.workspace ||
+        previous.identityFile !== next.identityFile ||
+        previous.knownHosts !== next.knownHosts
+      ) {
+        sshSessions.disconnect(projectId)
+      }
+      return state
+    },
+  )
+
+  ipcMain.handle(
+    'ssh:get',
+    async (_event, projectId: string): Promise<SshSession> => {
+      const project = await ensureProject(projectId)
+      if (!project) throw new Error('Project not found.')
+      return sshSessions.ensure(project)
+    },
+  )
+
+  ipcMain.handle(
+    'ssh:connect',
+    async (_event, projectId: string): Promise<SshSession> => {
+      const project = await ensureProject(projectId)
+      if (!project) throw new Error('Project not found.')
+      return sshSessions.connect(project)
+    },
+  )
+
+  ipcMain.handle(
+    'ssh:disconnect',
+    async (_event, projectId: string): Promise<SshSession> => {
+      if (typeof projectId !== 'string') {
+        throw new Error('A project is required.')
+      }
+      return sshSessions.disconnect(projectId)
     },
   )
 
@@ -637,6 +701,12 @@ async function streamReply(
   // The permissions file is read on every run, so a toggle takes effect on
   // the next message without restarting the agent service.
   const permissions = await permissionsForRun(project)
+  // Reconnect a saved target before the first tool call can need it. The check
+  // runs in the background; a down host surfaces in the session plaque instead
+  // of delaying the chat.
+  if (isSshConfigured(permissions.ssh)) {
+    void sshSessions.ensure(project)
+  }
 
   try {
     // Prefer the live LangGraph service. It may be down or missing a key;

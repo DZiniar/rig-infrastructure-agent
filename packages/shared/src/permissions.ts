@@ -53,6 +53,14 @@ export type SshPermission = {
   exec: boolean
 }
 
+/** Which local infrastructure the read-only inventory tools may inspect. */
+export type InfraPermission = {
+  /** Host facts: overview, CPU, memory, disks, network, ports, processes, services. */
+  enabled: boolean
+  /** Docker daemon state. Separate because the socket reveals host-wide data. */
+  docker: boolean
+}
+
 /** Whether a tool of one risk level runs directly or asks the user first. */
 export type ApprovalMode = 'auto' | 'ask'
 
@@ -69,6 +77,7 @@ export type ProjectPermissions = {
   write: WritePermission
   exec: ExecPermission
   ssh: SshPermission
+  infra: InfraPermission
   approvals: ApprovalPolicy
 }
 
@@ -128,6 +137,7 @@ export function defaultProjectPermissions(): ProjectPermissions {
       write: false,
       exec: false,
     },
+    infra: { enabled: false, docker: false },
     approvals: { read: 'auto', write: 'ask', destructive: 'ask' },
   }
 }
@@ -232,6 +242,10 @@ export function parseProjectPermissions(text: string): ProjectPermissions {
     record.ssh && typeof record.ssh === 'object' && !Array.isArray(record.ssh)
       ? (record.ssh as Record<string, unknown>)
       : {}
+  const infra =
+    record.infra && typeof record.infra === 'object' && !Array.isArray(record.infra)
+      ? (record.infra as Record<string, unknown>)
+      : {}
 
   const mode = (value: unknown, fallback: ApprovalMode): ApprovalMode =>
     value === 'auto' || value === 'ask' ? value : fallback
@@ -274,6 +288,10 @@ export function parseProjectPermissions(text: string): ProjectPermissions {
       knownHosts: sshPath(ssh.knownHosts),
       write: ssh.write === true,
       exec: ssh.exec === true,
+    },
+    infra: {
+      enabled: infra.enabled === true,
+      docker: infra.enabled === true && infra.docker === true,
     },
     approvals: {
       read: mode(approvals.read, 'auto'),
