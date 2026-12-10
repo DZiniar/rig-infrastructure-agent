@@ -3,7 +3,11 @@ import { Check, Monitor, Moon, Sun, UserRound } from 'lucide-react'
 import type { Account, AppInfo } from '@rig/shared'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { type ThemePreference, useTheme } from '@/lib/theme'
+import {
+  setThemePreferenceFrom,
+  type ThemePreference,
+  useTheme,
+} from '@/lib/theme'
 import { cn } from '@/lib/utils'
 import { PageShell } from './PageShell'
 
@@ -90,7 +94,7 @@ export function SettingsPage({
   account: Account
   onManageAccount: () => void
 }) {
-  const { preference, setPreference } = useTheme()
+  const { preference } = useTheme()
   const live = appInfo?.runtime === 'live'
 
   return (
@@ -126,7 +130,9 @@ export function SettingsPage({
                   type="button"
                   role="radio"
                   aria-checked={active}
-                  onClick={() => setPreference(option.value)}
+                  onClick={(event) =>
+                    setThemePreferenceFrom(event.currentTarget, option.value)
+                  }
                   className={cn(
                     'flex items-start gap-2.5 rounded-lg border p-3 text-left transition-colors',
                     focusRing,

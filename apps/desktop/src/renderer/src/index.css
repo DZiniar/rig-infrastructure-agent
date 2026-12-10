@@ -65,6 +65,9 @@
   --chart-danger-fill: light-dark(rgba(201, 58, 58, 0.14), rgba(255, 99, 99, 0.14));
 
   --radius: 0.5rem;
+
+  /* Circular reveal behind a theme change (lib/theme-transition.ts). */
+  --theme-reveal-duration: 520ms;
 }
 
 :root.light {
@@ -308,7 +311,64 @@
   animation: rig-blink 1.2s ease-in-out infinite;
 }
 
+/*
+ * Theme switch: the incoming page snapshot is revealed from the control that
+ * was pressed (see lib/theme-transition.ts). The default cross-fade is off,
+ * and the reveal is a CSS animation on the snapshot, which the browser holds
+ * until the new snapshot is ready, so nothing can flash first.
+ */
+::view-transition-old(root),
+::view-transition-new(root) {
+  mix-blend-mode: normal;
+}
+
+/*
+ * Snapshots live in the top layer and swallow clicks for the whole reveal.
+ * Let them stay visual only, so the live page underneath keeps responding
+ * while the circle is still growing.
+ */
+::view-transition,
+::view-transition-group(root),
+::view-transition-image-pair(root),
+::view-transition-old(root),
+::view-transition-new(root) {
+  pointer-events: none;
+  user-select: none;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+  animation: none;
+}
+
+::view-transition-new(root) {
+  z-index: 2;
+  /* Linear: the circle grows at one speed, with no easing curve. */
+  animation: rig-theme-reveal var(--theme-reveal-duration) linear forwards;
+  clip-path: circle(0px at var(--rig-vt-x, 50%) var(--rig-vt-y, 50%));
+}
+
+@keyframes rig-theme-reveal {
+  from {
+    clip-path: circle(0px at var(--rig-vt-x, 50%) var(--rig-vt-y, 50%));
+  }
+
+  to {
+    clip-path: circle(200vmax at var(--rig-vt-x, 50%) var(--rig-vt-y, 50%));
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  /*
+   * The theme reveal is a full-page snapshot animation, not a transition or a
+   * keyframe on a normal element, so the blanket rule below does not reach it.
+   * Swap the snapshots instantly instead of growing a circle.
+   */
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none;
+  }
+
   *,
   *::before,
   *::after {

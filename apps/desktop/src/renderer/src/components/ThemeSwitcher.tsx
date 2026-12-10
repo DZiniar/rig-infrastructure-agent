@@ -1,6 +1,7 @@
 import { Monitor, Moon, Sun } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import {
+  setThemePreferenceFrom,
   type ThemePreference,
   useTheme,
 } from '@/lib/theme'
@@ -20,7 +21,7 @@ const focusRing =
 
 /** Three-state appearance switch: follow the OS, force light or force dark. */
 export function ThemeSwitcher() {
-  const { preference, setPreference } = useTheme()
+  const { preference } = useTheme()
 
   return (
     <div className="flex items-center justify-between px-2 py-1">
@@ -36,7 +37,9 @@ export function ThemeSwitcher() {
             <button
               key={option.value}
               type="button"
-              onClick={() => setPreference(option.value)}
+              onClick={(event) =>
+                setThemePreferenceFrom(event.currentTarget, option.value)
+              }
               aria-label={option.label}
               aria-pressed={active}
               title={option.label}
