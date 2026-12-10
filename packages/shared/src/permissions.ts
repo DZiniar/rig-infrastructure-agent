@@ -7,7 +7,7 @@
 /** Path of the permissions file, relative to the project root. */
 export const permissionsFileName = '.rig/permissions.json'
 
-/** What the read tool may touch. */
+/** What the read tools may touch. */
 export type ReadPermission = {
   /** Read files inside the project folder. */
   workspace: boolean
@@ -15,17 +15,25 @@ export type ReadPermission = {
   external: boolean
 }
 
+/** What the file tools may change. No write tool ships yet. */
+export type WritePermission = {
+  /** Create or replace files inside the project folder. */
+  workspace: boolean
+}
+
+/** Which commands the exec tool may start. */
+export type ExecPermission = {
+  /** Explicit opt-in; commands alone do not enable the tool. */
+  enabled: boolean
+  /** Binary names resolved through PATH, never paths or shell snippets. */
+  commands: string[]
+}
+
 export type ProjectPermissions = {
   version: 1
   read: ReadPermission
-}
-
-/** Conservative default: project files yes, the rest of the disk no. */
-export function defaultProjectPermissions(): ProjectPermissions {
-  return {
-    version: 1,
-    read: { workspace: true, external: false },
-  }
+  write: WritePermission
+  exec: ExecPermission
 }
 
 /** State of the permissions file on disk, as shown in the panel. */
@@ -39,10 +47,73 @@ export type ProjectPermissionsState = {
   error: string | null
 }
 
+/** Names that must never be allowlisted, even if a file asks for them. */
+const forbiddenCommands = new Set([
+  'ash',
+  'bash',
+  'cmd',
+  'csh',
+  'dash',
+  'doas',
+  'env',
+  'eval',
+  'exec',
+  'fish',
+  'ksh',
+  'powershell',
+  'pwsh',
+  'sh',
+  'su',
+  'sudo',
+  'tcsh',
+  'xargs',
+  'zsh',
+])
+
+const commandName = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/
+
+/** Conservative default: project reads yes, the rest of the disk no. */
+export function defaultProjectPermissions(): ProjectPermissions {
+  return {
+    version: 1,
+    read: { workspace: true, external: false },
+    write: { workspace: false },
+    exec: { enabled: false, commands: [] },
+  }
+}
+
+/**
+ * Normalise one command allowlist entry. Paths, whitespace, shell syntax and
+ * interpreter/sudo names are dropped: the agent only ever resolves a bare name
+ * through PATH.
+ */
+export function normalizeCommand(value: string): string | null {
+  const name = value.trim()
+  if (!name || name.length > 64) return null
+  if (!commandName.test(name)) return null
+  if (forbiddenCommands.has(name.toLowerCase())) return null
+  return name
+}
+
+function parseCommands(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  const seen = new Set<string>()
+  const commands: string[] = []
+  for (const item of value) {
+    if (typeof item !== 'string') continue
+    const name = normalizeCommand(item)
+    if (!name || seen.has(name)) continue
+    seen.add(name)
+    commands.push(name)
+    if (commands.length >= 24) break
+  }
+  return commands
+}
+
 /**
  * Validate the permissions file. Anything unexpected falls back to the
  * conservative defaults, and a file that cannot be understood is rejected:
- * a redacted or broken file must never grant external reads.
+ * a redacted or broken file must never grant external reads or exec.
  */
 export function parseProjectPermissions(text: string): ProjectPermissions {
   let raw: unknown
@@ -66,6 +137,15 @@ export function parseProjectPermissions(text: string): ProjectPermissions {
   }
 
   const readRecord = read as Record<string, unknown>
+  const write =
+    record.write && typeof record.write === 'object' && !Array.isArray(record.write)
+      ? (record.write as Record<string, unknown>)
+      : {}
+  const exec =
+    record.exec && typeof record.exec === 'object' && !Array.isArray(record.exec)
+      ? (record.exec as Record<string, unknown>)
+      : {}
+
   return {
     version: 1,
     read: {
@@ -77,6 +157,13 @@ export function parseProjectPermissions(text: string): ProjectPermissions {
         typeof readRecord.external === 'boolean'
           ? readRecord.external
           : false,
+    },
+    write: {
+      workspace: write.workspace === true,
+    },
+    exec: {
+      enabled: exec.enabled === true,
+      commands: parseCommands(exec.commands),
     },
   }
 }

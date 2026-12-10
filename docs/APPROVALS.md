@@ -21,8 +21,8 @@ Status: design. Nothing here is built yet.
 
 ## Non-goals
 
-- No write or exec tools in this change. The layer ships first; `write_file` and
-  `run_command` plug into it later.
+- No write tool in this change. `run_command` ships separately behind the
+  project command allowlist and plugs into this layer afterwards.
 - No host-level sandbox. The Go binaries and the OS account remain the boundary;
   approvals are a user confirmation layer, not a security boundary on their own.
 - No "always allow" persistence in v1. Scope is `once` or the current run.
@@ -34,8 +34,9 @@ Status: design. Nothing here is built yet.
   `done`, `error` (`packages/shared/src/types.ts`).
 - `POST /run` is a one-way stream. The API proxies it byte-for-byte and hides the
   agent token (`apps/api/src/routes/agent.ts`).
-- Tools are `StructuredTool` wrappers around `bin/rig-fs`; all three are
-  read-only (`apps/agent/rig_agent/tools.py`).
+- Tools are `StructuredTool` wrappers around `bin/rig-fs` (workspace reads) and
+  `bin/rig-exec` (one allowlisted command, opt-in via `exec.enabled`)
+  (`apps/agent/rig_agent/tools.py`). `run_command` is not yet approval-gated.
 - The graph is a single `answer -> tools -> answer` loop
   (`apps/agent/rig_agent/graph.py`).
 - The desktop forwards events over IPC and persists the run when it finishes

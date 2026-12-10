@@ -280,6 +280,61 @@ describe('threads and runs', () => {
     expect(store.listRuns(userA, created.id)[0]?.status).toBe('done')
   })
 
+  it('keeps streamed output and artifacts in the run log', () => {
+    const created = project(userA)
+    const thread = store.listThreads(userA, created.id)[0]!
+    store.createRun(userA, created.id, thread.id, {
+      id: 'run_log',
+      userMessageId: 'msg_user_log',
+      assistantMessageId: 'msg_assistant_log',
+      message: 'show the containers',
+      runtime: 'live',
+    })
+
+    finishRun(userA, 'run_log', {
+      status: 'done',
+      tools: [
+        {
+          id: 'tool_1',
+          name: 'run_command',
+          detail: 'docker ps',
+          state: 'done',
+          output: 'CONTAINER ID   IMAGE\n',
+        },
+      ],
+      events: [
+        { type: 'tool', tool: { id: 'tool_1', name: 'run_command', detail: 'docker ps', state: 'running' } },
+        { type: 'tool_output', name: 'run_command', stream: 'stdout', delta: 'CONTAINER ID   IMAGE\n' },
+        {
+          type: 'artifact',
+          artifact: {
+            id: 'artifact_1',
+            runId: 'run_log',
+            kind: 'command_output',
+            title: 'run_command: docker ps',
+            content: 'CONTAINER ID   IMAGE\n',
+            truncated: false,
+            createdAt: 1,
+          },
+        },
+        { type: 'done' },
+      ],
+    })
+
+    const events = store.listRunEvents(userA, 'run_log')
+    expect(events.map((event) => event.event.type)).toEqual([
+      'tool',
+      'tool_output',
+      'artifact',
+      'done',
+    ])
+    expect(events[2]?.event).toMatchObject({
+      type: 'artifact',
+      artifact: { id: 'artifact_1' },
+    })
+    expect(store.listRunEvents(userB, 'run_log')).toEqual([])
+  })
+
   it('can finish a run as cancelled or failed', () => {
     const created = project(userA)
     const thread = store.listThreads(userA, created.id)[0]!

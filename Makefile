@@ -23,6 +23,7 @@ tools: ## build the Go tools into bin/ (needs Go 1.25+)
 	@command -v $(GO) >/dev/null 2>&1 || { echo "$(GO) not found; install Go to build the workspace tools" >&2; exit 1; }
 	@mkdir -p bin
 	$(GO) -C tools build -trimpath -o ../bin/rig-fs ./fs
+	$(GO) -C tools build -trimpath -o ../bin/rig-exec ./exec
 
 env: ## create .env from .env.example if .env does not exist yet
 	@test -f .env || (cp .env.example .env && echo "created .env — fill in the secrets")

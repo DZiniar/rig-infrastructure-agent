@@ -4,9 +4,10 @@ Entry point for AI agents and reviewers who need to understand Rig quickly.
 
 **Rig is an open source AI infrastructure agent harness**: an Electron desktop
 app where a user opens a project, talks to an agent that sees the project
-context, and watches it call read-only tools. Around it: a public landing and
-user portal, an admin backoffice, a Hono API with real auth and SQLite, a Python
-LangGraph agent, and read-only workspace tools in Go. MIT licensed, free to
+context, and watches it call tools: workspace reads by default, allowlisted
+commands when the project opts in. Around it: a public landing and user portal,
+an admin backoffice, a Hono API with real auth and SQLite, a Python LangGraph
+agent, and workspace tools in Go. MIT licensed, free to
 self-host; hosted plans are early access and optional.
 
 - Repository: <https://github.com/DZiniar/rig-infrastructure-agent>
@@ -27,7 +28,7 @@ self-host; hosted plans are early access and optional.
 | Data model | [apps/api/src/schema.ts](./apps/api/src/schema.ts), [project-store.ts](./apps/api/src/project-store.ts) |
 | Desktop IPC and agent client | [apps/desktop/src/main/index.ts](./apps/desktop/src/main/index.ts), [agent-client.ts](./apps/desktop/src/main/agent-client.ts), [preload/index.ts](./apps/desktop/src/preload/index.ts) |
 | Shared contracts | [packages/shared/src/types.ts](./packages/shared/src/types.ts), [events.ts](./packages/shared/src/events.ts), [permissions.ts](./packages/shared/src/permissions.ts) |
-| Tool sandbox | [tools/fs/main.go](./tools/fs/main.go) |
+| Tool sandbox | [tools/fs/main.go](./tools/fs/main.go), [tools/exec/main.go](./tools/exec/main.go) |
 | Tests | [packages/shared/src/*.test.ts](./packages/shared/src), [apps/api/src](./apps/api/src), [apps/web/src](./apps/web/src), [apps/desktop/src](./apps/desktop/src), `tools/fs/main_test.go`, `apps/agent/tests` |
 | History and rules | [CONTRIBUTING.md](./CONTRIBUTING.md), `git log --oneline` |
 
@@ -68,6 +69,9 @@ make ci          # all of the above, the same set GitHub Actions runs
 - The read tool rejects paths outside the workspace unless
   `.rig/permissions.json` allows external reads, and always rejects `.env` and
   private keys.
+- `run_command` exists only with `exec.enabled` and a non-empty command list;
+  it never uses a shell, inherits no stdin, and refuses paths, sudo, shells,
+  env and xargs on both the desktop and agent sides.
 - No secrets, build output or binaries in git.
 
 ## Rules for agents

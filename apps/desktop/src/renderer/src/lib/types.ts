@@ -1,4 +1,9 @@
-import type { ChatStatus, TokenUsage, ToolCall } from '@rig/shared'
+import type {
+  ChatStatus,
+  RunArtifact,
+  TokenUsage,
+  ToolCall,
+} from '@rig/shared'
 
 export type UiMessage = {
   id: string
@@ -6,6 +11,7 @@ export type UiMessage = {
   content: string
   createdAt: number
   tools?: ToolCall[]
+  artifacts?: RunArtifact[]
   status?: ChatStatus
   streaming?: boolean
   usage?: TokenUsage

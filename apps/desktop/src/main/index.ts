@@ -548,6 +548,17 @@ async function streamReply(
     events.push(event)
     if (event.type === 'text') content += event.delta
     if (event.type === 'tool') tools.set(event.tool.id, event.tool)
+    if (event.type === 'tool_output') {
+      for (const [id, tool] of [...tools.entries()].reverse()) {
+        if (tool.name !== event.name || tool.state !== 'running') continue
+        const output = (tool.output ?? '') + event.delta
+        tools.set(id, {
+          ...tool,
+          output: output.length > 24_000 ? output.slice(-24_000) : output,
+        })
+        break
+      }
+    }
     if (event.type === 'done' && event.usage) usage = event.usage
     if (sender.isDestroyed()) return
     forwarded = true

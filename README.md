@@ -1,6 +1,6 @@
 # Rig — Open Source Infrastructure Agent Harness
 
-**Open source infrastructure agent. Open a project, talk to an agent that sees its context and calls read-only tools.**
+**Open source infrastructure agent. Open a project, talk to an agent that sees its context, reads the workspace and runs the commands you allowlist.**
 
 **Live:** <https://rig.dziniar.dev> · **Admin:** <https://admin.rig.dziniar.dev> · **Code:** <https://github.com/DZiniar/rig-infrastructure-agent>
 
@@ -14,7 +14,8 @@
 Rig is an open source, MIT-licensed monorepo for infrastructure work with an AI
 agent: an Electron desktop app, a public web portal with a landing page, an admin
 backoffice, a Hono API with real auth and SQLite, a Python agent runtime, and
-read-only workspace tools written in Go. The whole stack runs locally or in
+workspace tools written in Go, read-only by default with an opt-in command
+allowlist. The whole stack runs locally or in
 Docker on one host.
 
 ## Open source
@@ -46,7 +47,7 @@ for teams that want the box managed; there is no billing integration yet.
 | `apps/api` | Hono + Better Auth + SQLite: sessions, control plane, agent proxy |
 | `apps/agent` | FastAPI + LangGraph: NDJSON `/run`, `/health` |
 | `packages/shared` | types, event protocol, permission parser, mock agent |
-| `tools/` | Go read-only workspace tools (`rig-fs`) |
+| `tools/` | Go workspace tools (`rig-fs`, `rig-exec`) |
 | `examples/checkout-lab` | six mock services to try a project against |
 | `docs/screenshots` | UI captures used above and below |
 
@@ -117,13 +118,13 @@ On NixOS `make dev` restarts itself in `nix-shell` for the Electron libraries
 ```sh
 pnpm test        # vitest: shared contracts, API store, desktop, web
 pnpm typecheck   # tsc for every package
-make test-go     # go test ./... for rig-fs
+make test-go     # go test ./... for rig-fs and rig-exec
 ```
 
 The vitest suites cover the shared contracts (permissions parser, NDJSON event
 stream, mock agent), the API project store and agent proxy, the desktop main
 process and renderer helpers, and the web portal. The Go suite covers the
-read-only `rig-fs` tools.
+workspace tools.
 
 ## How a message flows
 

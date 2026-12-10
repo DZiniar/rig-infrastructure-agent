@@ -136,6 +136,43 @@ export default function App() {
               return { ...message, tools: next }
             })
             break
+          case 'tool_output':
+            patch((message) => {
+              const tools = message.tools ?? []
+              let target = -1
+              for (let index = tools.length - 1; index >= 0; index -= 1) {
+                const candidate = tools[index]
+                if (
+                  candidate?.name === event.name &&
+                  candidate.state === 'running'
+                ) {
+                  target = index
+                  break
+                }
+              }
+              if (target === -1) return message
+              return {
+                ...message,
+                tools: tools.map((tool, index) => {
+                  if (index !== target) return tool
+                  const output = (tool.output ?? '') + event.delta
+                  return {
+                    ...tool,
+                    output:
+                      output.length > 24_000
+                        ? output.slice(-24_000)
+                        : output,
+                  }
+                }),
+              }
+            })
+            break
+          case 'artifact':
+            patch((message) => ({
+              ...message,
+              artifacts: [...(message.artifacts ?? []), event.artifact],
+            }))
+            break
           case 'text':
             patch((message) => ({
               ...message,

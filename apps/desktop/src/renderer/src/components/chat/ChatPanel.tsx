@@ -14,6 +14,7 @@ import {
   Coins,
   CornerDownLeft,
   Cpu,
+  FileText,
   Loader2,
   MessageSquare,
   Network,
@@ -26,7 +27,12 @@ import {
 } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import type { AppInfo, Project, ToolCall } from '@rig/shared'
+import type {
+  AppInfo,
+  Project,
+  RunArtifact,
+  ToolCall,
+} from '@rig/shared'
 import { ProjectEmptyState } from '@/components/ProjectEmptyState'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -132,6 +138,55 @@ function ToolStrip({ tools }: { tools: ToolCall[] }) {
   )
 }
 
+function ToolOutput({ tools }: { tools: ToolCall[] }) {
+  const outputs = tools.filter((tool) => tool.output)
+  if (outputs.length === 0) return null
+
+  return (
+    <div className="mb-4 space-y-1.5">
+      {outputs.map((tool) => (
+        <details
+          key={`${tool.id}-output`}
+          className="rounded-md border border-border/60 bg-secondary/30"
+        >
+          <summary className="cursor-pointer px-2.5 py-1.5 font-mono text-[11px] text-muted-foreground select-none">
+            {tool.name} output
+          </summary>
+          <pre className="max-h-64 overflow-auto border-t border-border/50 px-2.5 py-2 font-mono text-[11px] leading-4 whitespace-pre-wrap text-foreground/90">
+            {tool.output}
+          </pre>
+        </details>
+      ))}
+    </div>
+  )
+}
+
+function ArtifactStrip({ artifacts }: { artifacts?: RunArtifact[] }) {
+  if (!artifacts || artifacts.length === 0) return null
+
+  return (
+    <div className="mb-4 space-y-1.5">
+      {artifacts.map((artifact) => (
+        <details
+          key={artifact.id}
+          className="rounded-md border border-border/60 bg-secondary/30"
+        >
+          <summary className="flex cursor-pointer items-center gap-2 px-2.5 py-1.5 text-[11px] text-muted-foreground select-none">
+            <FileText className="size-3 shrink-0" />
+            <span className="truncate">{artifact.title}</span>
+            <span className="ml-auto shrink-0 font-mono text-[10px] text-muted-2">
+              {artifact.truncated ? 'truncated' : 'run log'}
+            </span>
+          </summary>
+          <pre className="max-h-72 overflow-auto border-t border-border/50 px-2.5 py-2 font-mono text-[11px] leading-4 whitespace-pre-wrap text-foreground/90">
+            {artifact.content}
+          </pre>
+        </details>
+      ))}
+    </div>
+  )
+}
+
 function AssistantMessage({
   message,
   runtime,
@@ -159,6 +214,10 @@ function AssistantMessage({
         {message.tools && message.tools.length > 0 && (
           <ToolStrip tools={message.tools} />
         )}
+        {message.tools && message.tools.length > 0 && (
+          <ToolOutput tools={message.tools} />
+        )}
+        <ArtifactStrip artifacts={message.artifacts} />
 
         {working ? (
           <StatusLine status={message.status} />

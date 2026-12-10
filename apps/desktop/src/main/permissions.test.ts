@@ -81,15 +81,24 @@ describe('saveProjectPermissions', () => {
     const saved = await saveProjectPermissions(project(directory), {
       version: 1,
       read: { workspace: true, external: true },
+      write: { workspace: true },
+      exec: { enabled: true, commands: ['git', 'docker'] },
     })
 
     expect(saved).toMatchObject({ exists: true, error: null })
     expect(saved.config.read).toEqual({ workspace: true, external: true })
+    expect(saved.config.write).toEqual({ workspace: true })
+    expect(saved.config.exec).toEqual({
+      enabled: true,
+      commands: ['git', 'docker'],
+    })
 
     const raw = await readFile(join(directory, permissionsFileName), 'utf8')
     expect(JSON.parse(raw)).toEqual({
       version: 1,
       read: { workspace: true, external: true },
+      write: { workspace: true },
+      exec: { enabled: true, commands: ['git', 'docker'] },
     })
     expect(raw.endsWith('\n')).toBe(true)
   })

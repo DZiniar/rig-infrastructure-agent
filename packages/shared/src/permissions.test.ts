@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   defaultProjectPermissions,
+  normalizeCommand,
   parseProjectPermissions,
   permissionsFileName,
 } from './permissions'
@@ -9,26 +10,39 @@ describe('parseProjectPermissions', () => {
   it('reads the canonical file', () => {
     expect(
       parseProjectPermissions(
-        JSON.stringify({ version: 1, read: { workspace: true, external: true } }),
+        JSON.stringify({
+          version: 1,
+          read: { workspace: true, external: true },
+          write: { workspace: true },
+          exec: { enabled: true, commands: ['git', 'docker'] },
+        }),
       ),
-    ).toEqual({ version: 1, read: { workspace: true, external: true } })
+    ).toEqual({
+      version: 1,
+      read: { workspace: true, external: true },
+      write: { workspace: true },
+      exec: { enabled: true, commands: ['git', 'docker'] },
+    })
   })
 
-  it('defaults missing read switches to workspace-only', () => {
+  it('defaults missing switches to the safe values', () => {
     expect(parseProjectPermissions('{"read":{}}')).toEqual(
       defaultProjectPermissions(),
     )
     expect(parseProjectPermissions('{"version":1,"read":{"external":true}}')).toEqual(
-      { version: 1, read: { workspace: true, external: true } },
+      {
+        ...defaultProjectPermissions(),
+        read: { workspace: true, external: true },
+      },
     )
   })
 
   it('treats non-boolean switches as defaults', () => {
     expect(
       parseProjectPermissions(
-        '{"version":1,"read":{"workspace":"yes","external":1}}',
+        '{"version":1,"read":{"workspace":"yes","external":1},"write":{"workspace":"yes"},"exec":{"enabled":"yes"}}',
       ),
-    ).toEqual({ version: 1, read: { workspace: true, external: false } })
+    ).toEqual(defaultProjectPermissions())
   })
 
   it('rejects invalid JSON', () => {
@@ -55,9 +69,56 @@ describe('parseProjectPermissions', () => {
   it('never grants external reads from a broken file', () => {
     const fallback = defaultProjectPermissions()
     expect(fallback.read.external).toBe(false)
+    expect(fallback.write.workspace).toBe(false)
+    expect(fallback.exec.enabled).toBe(false)
   })
 
   it('keeps the permissions file path stable', () => {
     expect(permissionsFileName).toBe('.rig/permissions.json')
+  })
+})
+
+describe('command allowlist', () => {
+  it('keeps bare binary names only', () => {
+    expect(normalizeCommand('git')).toBe('git')
+    expect(normalizeCommand(' docker ')).toBe('docker')
+    expect(normalizeCommand('/usr/bin/git')).toBeNull()
+    expect(normalizeCommand('./git')).toBeNull()
+    expect(normalizeCommand('git status')).toBeNull()
+    expect(normalizeCommand('git;rm')).toBeNull()
+    expect(normalizeCommand('')).toBeNull()
+  })
+
+  it('refuses shells, sudo and process wrappers', () => {
+    for (const name of ['sh', 'bash', 'sudo', 'env', 'xargs', 'powershell']) {
+      expect(normalizeCommand(name)).toBeNull()
+    }
+  })
+
+  it('deduplicates and caps the list', () => {
+    const parsed = parseProjectPermissions(
+      JSON.stringify({
+        read: {},
+        exec: {
+          enabled: true,
+          commands: ['git', 'git', 'docker', '../../evil', 42],
+        },
+      }),
+    )
+    expect(parsed.exec.commands).toEqual(['git', 'docker'])
+  })
+
+  it('keeps commands visible while exec is disabled', () => {
+    const parsed = parseProjectPermissions(
+      '{"read":{},"exec":{"enabled":false,"commands":["git"]}}',
+    )
+    expect(parsed.exec).toEqual({ enabled: false, commands: ['git'] })
+  })
+
+  it('ignores a non-array command list', () => {
+    const parsed = parseProjectPermissions(
+      '{"read":{},"exec":{"enabled":true,"commands":"git"}}',
+    )
+    expect(parsed.exec).toEqual({ enabled: true, commands: [] })
   })
 })

@@ -1,8 +1,11 @@
 """Unit tests for the pure helpers around the Rig agent service."""
 
 import json
+import os
+import tempfile
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from rig_agent.agents import (
     RIG_EXTERNAL_ONLY_PROMPT,
@@ -20,7 +23,12 @@ from rig_agent.app import (
     tool_args,
     tool_detail,
 )
-from rig_agent.tools import read_permissions
+from rig_agent.tools import (
+    build_workspace_tools,
+    exec_commands,
+    read_permissions,
+    validate_argv,
+)
 
 
 class EncodeTests(unittest.TestCase):
@@ -177,6 +185,107 @@ class PermissionsTests(unittest.TestCase):
             (False, True),
         )
         self.assertEqual(read_permissions({"read": {"external": "yes"}}), (True, False))
+
+
+class ExecPermissionTests(unittest.TestCase):
+    def test_exec_is_off_by_default(self) -> None:
+        self.assertEqual(exec_commands(None), [])
+        self.assertEqual(exec_commands({}), [])
+        self.assertEqual(
+            exec_commands({"exec": {"enabled": False, "commands": ["git"]}}), []
+        )
+        self.assertEqual(
+            exec_commands({"exec": {"enabled": True, "commands": "git"}}), []
+        )
+
+    def test_exec_revalidates_the_allowlist(self) -> None:
+        self.assertEqual(
+            exec_commands(
+                {
+                    "exec": {
+                        "enabled": True,
+                        "commands": [
+                            "git",
+                            "git",
+                            "docker",
+                            "sudo",
+                            "/usr/bin/git",
+                            "bash",
+                            42,
+                        ],
+                    }
+                }
+            ),
+            ["git", "docker"],
+        )
+
+    def test_validate_argv(self) -> None:
+        commands = ["git", "docker"]
+        self.assertIsNone(validate_argv(["git", "status"], commands))
+        self.assertIn("allowlist", validate_argv(["rm", "-rf", "/"], commands))
+        self.assertIn("NUL", validate_argv(["git", "a\nb"], commands))
+        self.assertIn("argument", validate_argv(["git", "x" * 600], commands))
+
+    def test_exec_prompt_lists_commands(self) -> None:
+        prompt = system_prompt(
+            tools_available=True, workspace_read=False, exec_commands=["git"]
+        )
+        self.assertIn("git", prompt)
+        self.assertIn("run_command", prompt)
+
+
+class ExecToolTests(unittest.IsolatedAsyncioTestCase):
+    async def test_streams_output_and_saves_an_artifact(self) -> None:
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as bin_dir:
+            binary = os.path.join(bin_dir, "rig-exec")
+            with open(binary, "w", encoding="utf-8") as handle:
+                handle.write(
+                    "#!/usr/bin/env python3\n"
+                    "import json\n"
+                    "print(json.dumps({'type':'start','argv':['fake']}))\n"
+                    "print(json.dumps({'type':'output','stream':'stdout','data':'hello\\n'}))\n"
+                    "print(json.dumps({'type':'exit','exitCode':0,'truncated':False,"
+                    "'timedOut':False,'durationMs':3}))\n"
+                )
+            os.chmod(binary, 0o755)
+            events: list[dict] = []
+            with patch.dict(os.environ, {"RIG_EXEC_BINARY": binary}):
+                tools = build_workspace_tools(
+                    root,
+                    {"exec": {"enabled": True, "commands": ["fake"]}},
+                    emit=events.append,
+                    run_id="run_1",
+                )
+
+            tool = next(tool for tool in tools if tool.name == "run_command")
+            result = await tool.ainvoke(
+                {"argv": ["fake", "hello"], "timeout_seconds": 5}
+            )
+
+            self.assertIn("$ fake hello", result)
+            self.assertIn("exit 0", result)
+            self.assertIn("hello", result)
+            output = [event for event in events if event["type"] == "tool_output"]
+            self.assertEqual(output[0]["delta"], "hello\n")
+            artifacts = [event for event in events if event["type"] == "artifact"]
+            self.assertEqual(artifacts[0]["artifact"]["runId"], "run_1")
+            self.assertIn("hello", artifacts[0]["artifact"]["content"])
+
+    async def test_refuses_a_command_outside_the_allowlist(self) -> None:
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as bin_dir:
+            binary = os.path.join(bin_dir, "rig-exec")
+            with open(binary, "w", encoding="utf-8") as handle:
+                handle.write("#!/bin/sh\nexit 1\n")
+            os.chmod(binary, 0o755)
+            with patch.dict(os.environ, {"RIG_EXEC_BINARY": binary}):
+                tools = build_workspace_tools(
+                    root,
+                    {"exec": {"enabled": True, "commands": ["git"]}},
+                )
+            tool = next(tool for tool in tools if tool.name == "run_command")
+            result = await tool.ainvoke({"argv": ["rm", "-rf", "/"]})
+
+            self.assertIn("allowlist", result)
 
 
 if __name__ == "__main__":

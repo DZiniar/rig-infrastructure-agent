@@ -6,7 +6,15 @@ import type { ChatEvent } from './types'
  * the tests all agree on what a valid event is.
  */
 
-const eventTypes = new Set(['status', 'tool', 'text', 'done', 'error'])
+const eventTypes = new Set([
+  'status',
+  'tool',
+  'tool_output',
+  'artifact',
+  'text',
+  'done',
+  'error',
+])
 
 /** Parse one NDJSON line. Unknown types and malformed JSON are ignored. */
 export function parseChatEventLine(line: string): ChatEvent | null {

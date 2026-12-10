@@ -5,6 +5,7 @@ import type {
   ChatEvent,
   CreateProjectInput,
   Project,
+  RunEvent,
   RunStatus,
   Thread,
   ThreadDetail,
@@ -653,4 +654,36 @@ export function listRuns(userId: string, projectId: string): AgentRun[] {
     )
     .all(projectId, userId) as RunRow[]
   return rows.map(toRun)
+}
+
+export function getRun(userId: string, runId: string): AgentRun | null {
+  const row = db
+    .prepare('SELECT * FROM run WHERE id = ? AND user_id = ?')
+    .get(runId, userId) as RunRow | undefined
+  return row ? toRun(row) : null
+}
+
+/** Persisted NDJSON events for one run, including tool output artifacts. */
+export function listRunEvents(userId: string, runId: string): RunEvent[] {
+  const owned = getRun(userId, runId)
+  if (!owned) return []
+  const rows = db
+    .prepare(
+      'SELECT seq, payload, created_at FROM run_event WHERE run_id = ? ORDER BY seq',
+    )
+    .all(runId) as { seq: number; payload: string; created_at: number }[]
+
+  const events: RunEvent[] = []
+  for (const row of rows) {
+    try {
+      events.push({
+        seq: row.seq,
+        event: JSON.parse(row.payload) as RunEvent['event'],
+        createdAt: row.created_at,
+      })
+    } catch {
+      // A corrupt row must not hide the rest of the run log.
+    }
+  }
+  return events
 }

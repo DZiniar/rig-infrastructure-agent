@@ -9,7 +9,9 @@ import {
   RefreshCw,
   Save,
   ShieldCheck,
+  Terminal,
 } from 'lucide-react'
+import { normalizeCommand } from '@rig/shared'
 import type {
   Project,
   ProjectPermissions,
@@ -18,6 +20,7 @@ import type {
 import { ProjectEmptyState } from '@/components/ProjectEmptyState'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
 import { PageShell } from './PageShell'
 
@@ -111,6 +114,7 @@ export function PermissionsPage({
   const [state, setState] = useState<ProjectPermissionsState | null>(null)
   const [config, setConfig] = useState<ProjectPermissions | null>(null)
   const [saved, setSaved] = useState<ProjectPermissions | null>(null)
+  const [commandText, setCommandText] = useState('')
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -137,6 +141,7 @@ export function PermissionsPage({
         setState(next)
         setConfig(next.config)
         setSaved(next.config)
+        setCommandText(next.config.exec.commands.join(', '))
       })
       .catch((cause: unknown) => {
         if (cancelled) return
@@ -164,6 +169,7 @@ export function PermissionsPage({
       setState(next)
       setConfig(next.config)
       setSaved(next.config)
+      setCommandText(next.config.exec.commands.join(', '))
     } catch (cause) {
       setError(
         cause instanceof Error
@@ -184,6 +190,7 @@ export function PermissionsPage({
       setState(next)
       setConfig(next.config)
       setSaved(next.config)
+      setCommandText(next.config.exec.commands.join(', '))
     } catch (cause) {
       setError(
         cause instanceof Error
@@ -200,6 +207,34 @@ export function PermissionsPage({
       current
         ? { ...current, read: { ...current.read, [key]: value } }
         : current,
+    )
+  }
+
+  const setWrite = (value: boolean) => {
+    setConfig((current) =>
+      current
+        ? { ...current, write: { ...current.write, workspace: value } }
+        : current,
+    )
+  }
+
+  const setExecEnabled = (value: boolean) => {
+    setConfig((current) =>
+      current
+        ? { ...current, exec: { ...current.exec, enabled: value } }
+        : current,
+    )
+  }
+
+  const setExecCommands = (value: string) => {
+    setCommandText(value)
+    const commands: string[] = []
+    for (const item of value.split(/[,\s]+/)) {
+      const command = normalizeCommand(item)
+      if (command && !commands.includes(command)) commands.push(command)
+    }
+    setConfig((current) =>
+      current ? { ...current, exec: { ...current.exec, commands } } : current,
     )
   }
 
@@ -256,6 +291,8 @@ export function PermissionsPage({
     Boolean(state?.exists && state.error)
   const externalEnabled = config?.read.external === true
   const workspaceEnabled = config?.read.workspace === true
+  const writeEnabled = config?.write.workspace === true
+  const execEnabled = config?.exec.enabled === true
 
   return (
     <PageShell
@@ -273,7 +310,7 @@ export function PermissionsPage({
             Project policy
           </p>
           <h2 className="mt-1 text-[22px] leading-7 font-semibold tracking-tight">
-            What {project.name} may read
+            What {project.name} may do
           </h2>
           <p className="mt-1 max-w-2xl text-[13px] leading-5 text-muted-foreground">
             Permissions are a file in the project folder, not a database row.
@@ -412,6 +449,99 @@ export function PermissionsPage({
                   <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
                   All reads are off. The agent will have no file tools and will
                   rely on the project context only.
+                </p>
+              ) : null}
+            </section>
+
+            <section className="rounded-xl border border-border/70 bg-card p-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h2 className="flex items-center gap-2 text-[13px] leading-5 font-semibold">
+                    <FileCog className="size-3.5 text-muted-foreground" />
+                    Write access
+                  </h2>
+                  <p className="mt-0.5 text-[11px] leading-4 text-muted-2">
+                    No write tool ships yet; this is the setting it will use
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-3 divide-y divide-border/60">
+                <PermissionRow
+                  title="Project folder"
+                  description={
+                    writeEnabled
+                      ? 'Future file tools may create and replace files inside the project folder.'
+                      : 'Write tools stay off until you turn this on.'
+                  }
+                  checked={writeEnabled}
+                  warning={writeEnabled}
+                  disabled={saving}
+                  onChange={setWrite}
+                />
+              </div>
+            </section>
+
+            <section className="rounded-xl border border-border/70 bg-card p-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h2 className="flex items-center gap-2 text-[13px] leading-5 font-semibold">
+                    <Terminal className="size-3.5 text-muted-foreground" />
+                    Command access
+                  </h2>
+                  <p className="mt-0.5 text-[11px] leading-4 text-muted-2">
+                    Bare binary names only; no shell, paths or sudo
+                  </p>
+                </div>
+                {dirty ? (
+                  <Badge variant="warning" className="shrink-0">
+                    Unsaved
+                  </Badge>
+                ) : null}
+              </div>
+
+              <div className="mt-3 divide-y divide-border/60">
+                <PermissionRow
+                  title="Allowlisted commands"
+                  description={
+                    execEnabled
+                      ? 'run_command may start only the binaries listed below, in the project folder, with no shell and no stdin.'
+                      : 'run_command is off. Turning it on lets the agent run the listed binaries.'
+                  }
+                  checked={execEnabled}
+                  warning={execEnabled}
+                  disabled={saving}
+                  onChange={setExecEnabled}
+                />
+              </div>
+
+              <label
+                htmlFor="exec-commands"
+                className="mt-3 block text-[11px] font-medium text-muted-foreground"
+              >
+                Commands
+              </label>
+              <Textarea
+                id="exec-commands"
+                rows={3}
+                spellCheck={false}
+                value={commandText}
+                disabled={saving || !execEnabled}
+                onChange={(event) => setExecCommands(event.target.value)}
+                placeholder="git, docker, kubectl, terraform"
+                className="mt-1.5 min-h-16 font-mono text-[12px]"
+              />
+              <p className="mt-1.5 text-[11px] leading-4 text-muted-2">
+                Entries become binary names resolved through PATH. Shells,
+                sudo, env, xargs and paths are dropped when the file is saved.
+              </p>
+
+              {execEnabled ? (
+                <p className="mt-3 flex items-start gap-2 rounded-md border border-warn/35 bg-warn/5 px-3 py-2 text-[11px] leading-4 text-muted-foreground">
+                  <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warn" />
+                  Allowlisted commands run without a per-call confirmation until
+                  the approvals layer ships. Keep this list small and read-only
+                  where possible.
                 </p>
               ) : null}
             </section>

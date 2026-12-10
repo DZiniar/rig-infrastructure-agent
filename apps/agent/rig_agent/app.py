@@ -7,6 +7,7 @@ swapped for this service.
 """
 
 import asyncio
+import contextlib
 import hmac
 import ipaddress
 import json
@@ -22,7 +23,7 @@ from pydantic import BaseModel, Field
 from .agents import project_context, system_prompt
 from .config import settings
 from .graph import build_graph, build_model
-from .tools import build_workspace_tools, read_permissions
+from .tools import build_workspace_tools, exec_commands, read_permissions
 
 logger = logging.getLogger("rig_agent")
 
@@ -39,11 +40,22 @@ class ReadPermissions(BaseModel):
     external: bool = False
 
 
+class WritePermissions(BaseModel):
+    workspace: bool = False
+
+
+class ExecPermissions(BaseModel):
+    enabled: bool = False
+    commands: list[str] = Field(default_factory=list)
+
+
 class PermissionsContext(BaseModel):
     """Parsed `.rig/permissions.json`; the desktop owns the file."""
 
     version: int = 1
     read: ReadPermissions = Field(default_factory=ReadPermissions)
+    write: WritePermissions = Field(default_factory=WritePermissions)
+    exec: ExecPermissions = Field(default_factory=ExecPermissions)
 
 
 class ProjectContext(BaseModel):
@@ -155,8 +167,133 @@ def tool_detail(args: dict[str, Any]) -> str:
     return "read-only"
 
 
+async def pump_graph(
+    graph: Any,
+    messages: list[Any],
+    queue: asyncio.Queue[bytes | None],
+) -> None:
+    """Turn LangGraph events into ChatEvent lines on the run queue.
+
+    Tool output and artifacts are pushed onto the same queue by the tools, so
+    the consumer sees one ordered stream.
+    """
+    statuses: set[str] = set()
+    answered = False
+    usage = (0, 0)
+
+    try:
+        async for event in graph.astream_events(
+            {"messages": messages},
+            version="v2",
+            config={"recursion_limit": 16},
+        ):
+            kind = event.get("event")
+
+            if kind == "on_chain_start" and event.get("name") == "LangGraph":
+                if "planning" not in statuses:
+                    statuses.add("planning")
+                    queue.put_nowait(
+                        encode({"type": "status", "status": "planning"})
+                    )
+                continue
+
+            if kind == "on_chat_model_start":
+                if "thinking" not in statuses:
+                    statuses.add("thinking")
+                    queue.put_nowait(
+                        encode({"type": "status", "status": "thinking"})
+                    )
+                continue
+
+            if kind == "on_tool_start":
+                name = str(event.get("name") or "")
+                args = tool_args(event)
+                queue.put_nowait(
+                    encode(
+                        {
+                            "type": "tool",
+                            "tool": {
+                                "id": str(event.get("run_id") or name),
+                                "name": name,
+                                "detail": tool_detail(args),
+                                "state": "running",
+                            },
+                        }
+                    )
+                )
+                continue
+
+            if kind == "on_tool_end":
+                name = str(event.get("name") or "")
+                queue.put_nowait(
+                    encode(
+                        {
+                            "type": "tool",
+                            "tool": {
+                                "id": str(event.get("run_id") or name),
+                                "name": name,
+                                "detail": "done",
+                                "state": "done",
+                            },
+                        }
+                    )
+                )
+                # The model reads the tool output next; show that it is working
+                # instead of leaving the old tool status on screen.
+                queue.put_nowait(encode({"type": "status", "status": "thinking"}))
+                continue
+
+            if kind == "on_chat_model_stream":
+                text = chunk_text(event["data"]["chunk"])
+                if text:
+                    if not answered:
+                        answered = True
+                        queue.put_nowait(
+                            encode({"type": "status", "status": "executing"})
+                        )
+                    queue.put_nowait(encode({"type": "text", "delta": text}))
+                continue
+
+            if kind == "on_chat_model_end":
+                reported = chunk_usage(event["data"].get("output"))
+                if reported:
+                    usage = reported
+                continue
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        logger.exception("Agent run failed")
+        queue.put_nowait(
+            encode(
+                {
+                    "type": "error",
+                    "message": "The agent run failed. Check the service log.",
+                }
+            )
+        )
+        return
+    else:
+        queue.put_nowait(
+            encode(
+                {
+                    "type": "done",
+                    "usage": {
+                        "inputTokens": usage[0],
+                        "outputTokens": usage[1],
+                    },
+                }
+            )
+        )
+    finally:
+        queue.put_nowait(None)
+
+
 async def run_agent(body: RunRequest, request: Request) -> AsyncIterator[bytes]:
     model = build_model(settings, body.runId)
+    queue: asyncio.Queue[bytes | None] = asyncio.Queue()
+
+    def emit(event: dict[str, Any]) -> None:
+        queue.put_nowait(encode(event))
 
     project = body.project
     context = project_context(
@@ -176,12 +313,16 @@ async def run_agent(body: RunRequest, request: Request) -> AsyncIterator[bytes]:
     tools = build_workspace_tools(
         project.directory if project else None,
         permissions_payload,
+        emit=emit,
+        run_id=body.runId,
     )
     workspace_read, external_read = read_permissions(permissions_payload)
+    commands = exec_commands(permissions_payload)
     prompt = system_prompt(
         tools_available=bool(tools),
         workspace_read=workspace_read,
         external_read=external_read,
+        exec_commands=commands,
     )
     if context:
         prompt = f"{prompt}\n\n{context}"
@@ -196,103 +337,19 @@ async def run_agent(body: RunRequest, request: Request) -> AsyncIterator[bytes]:
     ]
     messages.append(HumanMessage(content=body.message))
 
-    statuses: set[str] = set()
-    answered = False
-    usage = (0, 0)
-
+    pump = asyncio.create_task(pump_graph(graph, messages, queue))
     try:
-        async for event in graph.astream_events(
-            {"messages": messages},
-            version="v2",
-            config={"recursion_limit": 16},
-        ):
+        while True:
+            item = await queue.get()
+            if item is None:
+                break
             if await request.is_disconnected():
                 return
-
-            kind = event.get("event")
-
-            if kind == "on_chain_start" and event.get("name") == "LangGraph":
-                if "planning" not in statuses:
-                    statuses.add("planning")
-                    yield encode({"type": "status", "status": "planning"})
-                continue
-
-            if kind == "on_chat_model_start":
-                if "thinking" not in statuses:
-                    statuses.add("thinking")
-                    yield encode({"type": "status", "status": "thinking"})
-                continue
-
-            if kind == "on_tool_start":
-                name = str(event.get("name") or "")
-                args = tool_args(event)
-                yield encode(
-                    {
-                        "type": "tool",
-                        "tool": {
-                            "id": str(event.get("run_id") or name),
-                            "name": name,
-                            "detail": tool_detail(args),
-                            "state": "running",
-                        },
-                    }
-                )
-                continue
-
-            if kind == "on_tool_end":
-                name = str(event.get("name") or "")
-                yield encode(
-                    {
-                        "type": "tool",
-                        "tool": {
-                            "id": str(event.get("run_id") or name),
-                            "name": name,
-                            "detail": "done",
-                            "state": "done",
-                        },
-                    }
-                )
-                # The model reads the tool output next; show that it is working
-                # instead of leaving the old tool status on screen.
-                yield encode({"type": "status", "status": "thinking"})
-                continue
-
-            if kind == "on_chat_model_stream":
-                text = chunk_text(event["data"]["chunk"])
-                if text:
-                    if not answered:
-                        answered = True
-                        yield encode({"type": "status", "status": "executing"})
-                    yield encode({"type": "text", "delta": text})
-                continue
-
-            if kind == "on_chat_model_end":
-                reported = chunk_usage(event["data"].get("output"))
-                if reported:
-                    usage = reported
-                continue
-    except asyncio.CancelledError:
-        # The client went away; nothing else to flush.
-        raise
-    except Exception as error:
-        logger.exception("Agent run failed")
-        yield encode(
-            {
-                "type": "error",
-                "message": "The agent run failed. Check the service log.",
-            }
-        )
-        return
-
-    yield encode(
-        {
-            "type": "done",
-            "usage": {
-                "inputTokens": usage[0],
-                "outputTokens": usage[1],
-            },
-        }
-    )
+            yield item
+    finally:
+        pump.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await pump
 
 
 @app.get("/health")

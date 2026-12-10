@@ -12,6 +12,21 @@ describe('parseChatEventLine', () => {
       status: 'planning',
     })
     expect(parseChatEventLine('{"type":"done"}')).toEqual({ type: 'done' })
+    expect(
+      parseChatEventLine(
+        '{"type":"tool_output","name":"run_command","stream":"stdout","delta":"ok"}',
+      ),
+    ).toEqual({
+      type: 'tool_output',
+      name: 'run_command',
+      stream: 'stdout',
+      delta: 'ok',
+    })
+    expect(
+      parseChatEventLine(
+        '{"type":"artifact","artifact":{"id":"a1","runId":"r1","kind":"command_output","title":"git status","content":"ok","truncated":false,"createdAt":1}}',
+      ),
+    ).toMatchObject({ type: 'artifact', artifact: { id: 'a1' } })
   })
 
   it('ignores empty lines, whitespace and unknown types', () => {

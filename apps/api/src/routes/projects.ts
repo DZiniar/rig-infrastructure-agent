@@ -9,8 +9,10 @@ import {
   createThread,
   finishRun,
   getProjectThread,
+  getRun,
   getThread,
   listProjects,
+  listRunEvents,
   listRuns,
   listThreads,
   updateProject,
@@ -133,6 +135,14 @@ projectRoutes.get('/projects/:projectId/runs', (c) => {
   const detail = getProjectThread(userId(c), projectId)
   if (!detail) throw new HTTPException(404, { message: 'Project not found.' })
   return c.json({ runs: listRuns(userId(c), projectId) })
+})
+
+projectRoutes.get('/runs/:runId/events', (c) => {
+  const runId = c.req.param('runId')
+  if (!getRun(userId(c), runId)) {
+    throw new HTTPException(404, { message: 'Run not found.' })
+  }
+  return c.json({ events: listRunEvents(userId(c), runId) })
 })
 
 projectRoutes.get('/threads/:threadId', (c) => {

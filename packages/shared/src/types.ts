@@ -107,6 +107,19 @@ export type ToolCall = {
   name: string
   detail: string
   state: 'running' | 'done' | 'error'
+  /** Captured stdout/stderr for long-running tools, clipped by the agent. */
+  output?: string
+}
+
+export type RunArtifact = {
+  id: string
+  runId: string
+  kind: 'command_output' | 'plan' | 'diff' | 'text'
+  title: string
+  /** Full text captured for the run log; already clipped by the agent. */
+  content: string
+  truncated: boolean
+  createdAt: number
 }
 
 export type TokenUsage = {
@@ -117,6 +130,13 @@ export type TokenUsage = {
 export type ChatEvent =
   | { type: 'status'; status: ChatStatus }
   | { type: 'tool'; tool: ToolCall }
+  | {
+      type: 'tool_output'
+      name: string
+      stream: 'stdout' | 'stderr'
+      delta: string
+    }
+  | { type: 'artifact'; artifact: RunArtifact }
   | { type: 'text'; delta: string }
   | { type: 'done'; usage?: TokenUsage }
   | { type: 'error'; message: string }
