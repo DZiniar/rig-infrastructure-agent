@@ -100,7 +100,7 @@ pnpm dev:api         # http://localhost:8787
 pnpm dev:agent       # http://127.0.0.1:8788
 pnpm dev:web         # http://localhost:5175
 pnpm dev:backoffice  # http://localhost:5174/admin/
-pnpm dev:desktop     # Electron only
+pnpm dev             # Electron window only; API and agent must already run
 ```
 
 On NixOS `make dev` restarts itself in `nix-shell` for the Electron libraries
@@ -110,14 +110,15 @@ On NixOS `make dev` restarts itself in `nix-shell` for the Electron libraries
 ### Tests
 
 ```sh
-pnpm test        # vitest: event stream, permissions file, mock agent
+pnpm test        # vitest: shared contracts, API store, desktop, web
 pnpm typecheck   # tsc for every package
-make tools-test  # go test ./... for rig-fs
+make test-go     # go test ./... for rig-fs
 ```
 
-The suites cover the three contracts that matter most: parsing the project
-permissions file, parsing the NDJSON event stream, and the mock agent's
-ordering, tool calls and cancellation.
+The vitest suites cover the shared contracts (permissions parser, NDJSON event
+stream, mock agent), the API project store and agent proxy, the desktop main
+process and renderer helpers, and the web portal. The Go suite covers the
+read-only `rig-fs` tools.
 
 ## How a message flows
 

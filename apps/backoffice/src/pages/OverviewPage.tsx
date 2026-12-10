@@ -122,7 +122,11 @@ export function OverviewPage({ refreshKey }: Props) {
             </div>
             <div>
               <dt>Desktop runtime</dt>
-              <dd>mock (agent-client not wired)</dd>
+              <dd>
+                {data.agent.enabled
+                  ? 'live through the API proxy, mock fallback'
+                  : 'mock only (agent service not configured)'}
+              </dd>
             </div>
             <div>
               <dt>Approvals</dt>
