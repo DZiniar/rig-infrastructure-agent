@@ -18,7 +18,7 @@ import {
 } from 'lucide-react'
 import type { Account, AppInfo, Project } from '@rig/shared'
 import { Button } from '@/components/ui/button'
-import { ThemeSwitcher } from '@/components/ThemeSwitcher'
+import { ThemeToggle } from '@/components/ThemeToggle'
 import { cn } from '@/lib/utils'
 import { relativeTime, type WorkspacePage } from '@/lib/types'
 
@@ -361,7 +361,10 @@ export function Sidebar({
           />
           <span className="min-w-0 flex-1 truncate">Settings</span>
         </button>
-        <ThemeSwitcher />
+        <div className="flex items-center justify-between gap-2 rounded-md px-2 py-1 text-[13px] leading-5 font-medium text-sidebar-foreground/75">
+          <span>Theme</span>
+          <ThemeToggle size="small" />
+        </div>
         <button
           type="button"
           onClick={onManageAccount}

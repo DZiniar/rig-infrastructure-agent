@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  resolveTheme,
   setThemePreference,
   setThemePreferenceFrom,
   type ThemePreference,
@@ -204,6 +205,18 @@ describe('setThemePreferenceFrom', () => {
 
     expect(storage.get('rig-theme')).toBe('light')
     expect(classes.classes.has('light')).toBe(true)
+  })
+})
+
+describe('resolveTheme', () => {
+  it('follows the OS for the system preference', () => {
+    expect(resolveTheme('system', true)).toBe('dark')
+    expect(resolveTheme('system', false)).toBe('light')
+  })
+
+  it('keeps an explicit preference regardless of the OS', () => {
+    expect(resolveTheme('light', true)).toBe('light')
+    expect(resolveTheme('dark', false)).toBe('dark')
   })
 })
 
