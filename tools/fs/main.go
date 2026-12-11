@@ -1,4 +1,4 @@
-// Command rig-fs is Rig's workspace tool.
+// Package fs implements Rig's workspace file tools.
 //
 // It is a small, dependency-free CLI that the agent service runs against one
 // project folder. Every command takes the folder as `--root` (or
@@ -6,7 +6,7 @@
 // caller can format it for the model or for a person. Read commands never
 // touch the disk; `write` creates or replaces one file and refuses secrets,
 // `.git` and symlinks.
-package main
+package fs
 
 import (
 	"bufio"
@@ -98,8 +98,24 @@ type writeResult struct {
 	Created bool   `json:"created"`
 }
 
-func main() {
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+// List runs the list command.
+func List(args []string, stdout, stderr io.Writer) int {
+	return runList(args, stdout, stderr)
+}
+
+// Read runs the read command.
+func Read(args []string, stdout, stderr io.Writer) int {
+	return runRead(args, stdout, stderr)
+}
+
+// Search runs the search command.
+func Search(args []string, stdout, stderr io.Writer) int {
+	return runSearch(args, stdout, stderr)
+}
+
+// Write runs the write command; stdin carries the content.
+func Write(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	return runWrite(args, stdin, stdout, stderr)
 }
 
 func run(args []string, stdout, stderr io.Writer) int {

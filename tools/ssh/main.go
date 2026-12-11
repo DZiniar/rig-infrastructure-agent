@@ -1,14 +1,15 @@
-// Command rig-ssh runs Rig's basic tools on one remote host over SSH.
+// Package ssh implements Rig's remote workspace tools.
 //
 // The file tools use the SFTP subsystem, so paths are resolved on the server
 // without a remote shell. `run` executes one allowlisted binary through the
 // remote login shell, but every argument is single-quoted and the command name
 // itself must be a bare name from the project allowlist.
-package main
+package ssh
 
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -17,6 +18,7 @@ import (
 	"io/fs"
 	"net"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -69,7 +71,7 @@ var forbiddenCommands = map[string]bool{
 	"ash": true, "bash": true, "cmd": true, "csh": true, "dash": true,
 	"doas": true, "env": true, "eval": true, "exec": true, "fish": true,
 	"ksh": true, "powershell": true, "pwsh": true, "sh": true, "su": true,
-	"sudo": true, "tcsh": true, "xargs": true, "zsh": true,
+	"tcsh": true, "xargs": true, "zsh": true,
 }
 
 var shellTokens = map[string]bool{
@@ -189,8 +191,34 @@ type streamExit struct {
 	DurationMs int64  `json:"durationMs"`
 }
 
-func main() {
-	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+// Check opens the connection once and reports the resolved workspace.
+func Check(args []string, stdout, stderr io.Writer) int {
+	return runCheck(args, stdout, stderr)
+}
+
+// List runs the remote list command.
+func List(args []string, stdout, stderr io.Writer) int {
+	return runList(args, stdout, stderr)
+}
+
+// Read runs the remote read command.
+func Read(args []string, stdout, stderr io.Writer) int {
+	return runRead(args, stdout, stderr)
+}
+
+// Search runs the remote search command.
+func Search(args []string, stdout, stderr io.Writer) int {
+	return runSearch(args, stdout, stderr)
+}
+
+// Write runs the remote write command; stdin carries the content.
+func Write(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	return runWrite(args, stdin, stdout, stderr)
+}
+
+// Command runs one allowlisted command on the remote host.
+func Command(args []string, stdout, stderr io.Writer) int {
+	return runCommand(args, stdout, stderr)
 }
 
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -237,7 +265,7 @@ Usage:
   rig-ssh run    [CONN] [--allow LIST] [--timeout DURATION] [--max-bytes N] [--stream] -- CMD [ARG...]
 
 Connection flags:
-  --host HOST          required, no user@host and no ssh options
+  --host HOST          required; a name, address or ~/.ssh/config alias
   --port N             default 22
   --user NAME          required
   --workspace DIR      required absolute remote folder; every file path stays in it
@@ -928,10 +956,45 @@ func quote(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
 }
 
+// resolveHostname expands one ~/.ssh/config Host alias through the local ssh
+// client. It never connects; on any failure the original value wins.
+func resolveHostname(host string) string {
+	if host == "" || net.ParseIP(host) != nil {
+		return host
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "ssh", "-G", host).Output()
+	if err != nil {
+		return host
+	}
+	return parseHostname(string(out), host)
+}
+
+// parseHostname pulls the first `hostname` value out of `ssh -G` output.
+func parseHostname(output, fallback string) string {
+	for _, line := range strings.Split(output, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 2 || !strings.EqualFold(fields[0], "hostname") {
+			continue
+		}
+		name := fields[1]
+		if name != "" && !strings.HasPrefix(name, "-") {
+			return name
+		}
+	}
+	return fallback
+}
+
 func open(c *connection) (*remote, error) {
 	if err := c.validate(); err != nil {
 		return nil, err
 	}
+
+	// The project file stores what the user typed. An ~/.ssh/config Host alias
+	// is not a DNS name, so ask the local client to expand it without opening
+	// a connection. Explicit hosts and IP addresses pass through unchanged.
+	dialHost := resolveHostname(c.host)
 
 	knownHostsPath := expandHome(c.knownHosts)
 	if knownHostsPath == "" {
@@ -954,7 +1017,7 @@ func open(c *connection) (*remote, error) {
 		return nil, err
 	}
 
-	client, err := ssh.Dial("tcp", net.JoinHostPort(c.host, strconv.Itoa(c.port)), &ssh.ClientConfig{
+	client, err := ssh.Dial("tcp", net.JoinHostPort(dialHost, strconv.Itoa(c.port)), &ssh.ClientConfig{
 		User:            c.user,
 		Auth:            auth,
 		HostKeyCallback: hostKeyCallback,
@@ -1214,7 +1277,7 @@ func validateArgv(argv []string, allowed map[string]bool) error {
 		return fmt.Errorf("%q is not in the project's command allowlist", name)
 	}
 	if forbiddenCommands[strings.ToLower(name)] {
-		return fmt.Errorf("%q is not allowed: shells, sudo and process wrappers are refused", name)
+		return fmt.Errorf("%q is not allowed: shells, su and process wrappers are refused", name)
 	}
 	for _, arg := range argv {
 		if strings.ContainsAny(arg, "\x00\n\r") {

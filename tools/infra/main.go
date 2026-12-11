@@ -1,4 +1,4 @@
-// Command rig-infra reports read-only facts about the machine the agent runs on.
+// Package infra implements read-only host inventory.
 //
 // Every command prints one JSON object and changes nothing. The tool reads
 // /proc and /sys directly, so it does not need a shell, a daemon or root; when
@@ -8,7 +8,7 @@
 // It is deliberately narrow: there is no arbitrary file access, no command
 // runner and no write path. The agent binds it only when the project's
 // `.rig/permissions.json` turns the `infra` block on.
-package main
+package infra
 
 import (
 	"bufio"
@@ -193,8 +193,34 @@ type servicesResult struct {
 	Total int            `json:"total"`
 }
 
-func main() {
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+// Overview reports hostname, OS, CPU, load and memory.
+func Overview(args []string, stdout, stderr io.Writer) int {
+	return runOverview(args, stdout, stderr)
+}
+
+// Resources reports live CPU, memory and disk usage.
+func Resources(args []string, stdout, stderr io.Writer) int {
+	return runResources(args, stdout, stderr)
+}
+
+// Network reports interfaces, addresses, routes and DNS.
+func Network(args []string, stdout, stderr io.Writer) int {
+	return runNetwork(args, stdout, stderr)
+}
+
+// Ports reports listening sockets.
+func Ports(args []string, stdout, stderr io.Writer) int {
+	return runPorts(args, stdout, stderr)
+}
+
+// Processes reports the top processes.
+func Processes(args []string, stdout, stderr io.Writer) int {
+	return runProcesses(args, stdout, stderr)
+}
+
+// Services reports systemd units.
+func Services(args []string, stdout, stderr io.Writer) int {
+	return runServices(args, stdout, stderr)
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
