@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import { db } from './db'
-import { isChartSpec } from '@rig/shared'
+import { isChartSpec, isStatsSpec } from '@rig/shared'
 import type {
   AgentRun,
   ChatEvent,
   CreateProjectInput,
   Project,
   ProjectChart,
+  ProjectStats,
   RunEvent,
   RunStatus,
   Thread,
@@ -14,6 +15,7 @@ import type {
   ThreadMessage,
   TokenUsage,
   ToolCall,
+  TranscriptBlock,
   UpdateProjectInput,
 } from '@rig/shared'
 
@@ -59,6 +61,7 @@ type MessageRow = {
   content: string
   status: string | null
   tools: string | null
+  blocks: string | null
   input_tokens: number | null
   output_tokens: number | null
   run_id: string | null
@@ -95,6 +98,7 @@ export type FinishRunInput = {
   error?: string | null
   usage?: TokenUsage | null
   tools?: ToolCall[]
+  blocks?: TranscriptBlock[]
   events?: ChatEvent[]
 }
 
@@ -152,6 +156,16 @@ function toMessage(row: MessageRow): ThreadMessage {
     }
   }
 
+  let blocks: TranscriptBlock[] | undefined
+  if (row.blocks) {
+    try {
+      const parsed = JSON.parse(row.blocks) as unknown
+      blocks = Array.isArray(parsed) ? (parsed as TranscriptBlock[]) : undefined
+    } catch {
+      blocks = undefined
+    }
+  }
+
   const usage =
     row.input_tokens != null || row.output_tokens != null
       ? {
@@ -168,6 +182,7 @@ function toMessage(row: MessageRow): ThreadMessage {
     createdAt: row.created_at,
     status: (row.status as ThreadMessage['status']) ?? undefined,
     tools,
+    blocks,
     usage,
     runId: row.run_id,
   }
@@ -238,6 +253,7 @@ export function initProjectSchema(): void {
       content TEXT NOT NULL DEFAULT '',
       status TEXT,
       tools TEXT,
+      blocks TEXT,
       input_tokens INTEGER,
       output_tokens INTEGER,
       created_at INTEGER NOT NULL
@@ -288,6 +304,17 @@ export function initProjectSchema(): void {
   }
   if (!columns.has('onboarding_completed_at')) {
     db.exec('ALTER TABLE project ADD COLUMN onboarding_completed_at INTEGER')
+  }
+
+  // Older message rows have no transcript blocks; the UI falls back to the
+  // flat content plus tool strip for them.
+  const messageColumns = new Set(
+    (
+      db.prepare('PRAGMA table_info(message)').all() as { name: string }[]
+    ).map((column) => column.name),
+  )
+  if (!messageColumns.has('blocks')) {
+    db.exec('ALTER TABLE message ADD COLUMN blocks TEXT')
   }
 }
 
@@ -419,6 +446,17 @@ export function updateProject(
   return getProject(userId, projectId)
 }
 
+/**
+ * Delete a project and, through the foreign keys, its threads, messages, runs
+ * and run events. The folder on disk is the user's and is never touched.
+ */
+export function deleteProject(userId: string, projectId: string): boolean {
+  const result = db
+    .prepare('DELETE FROM project WHERE id = ? AND user_id = ?')
+    .run(projectId, userId)
+  return result.changes > 0
+}
+
 export function listThreads(userId: string, projectId: string): Thread[] {
   const rows = db
     .prepare(
@@ -523,7 +561,7 @@ export function createRun(
   const timestamp = now()
   const title =
     thread.title === 'New conversation'
-      ? input.message.trim().slice(0, 60) || thread.title
+      ? input.message.trim().replace(/\s+/g, ' ').slice(0, 60) || thread.title
       : thread.title
 
   db.transaction(() => {
@@ -609,13 +647,14 @@ export function finishRun(
     if (row.assistant_message_id) {
       db.prepare(
         `UPDATE message SET content = ?, status = ?, input_tokens = ?,
-          output_tokens = ?, tools = ? WHERE id = ?`,
+          output_tokens = ?, tools = ?, blocks = ? WHERE id = ?`,
       ).run(
         input.content ?? '',
         assistantStatus,
         inputTokens,
         outputTokens,
         input.tools?.length ? JSON.stringify(input.tools) : null,
+        input.blocks?.length ? JSON.stringify(input.blocks) : null,
         row.assistant_message_id,
       )
     }
@@ -730,4 +769,45 @@ export function listProjectCharts(
     }
   }
   return charts
+}
+
+/**
+ * Metric tiles the agent saved in one project, newest first. They live in the
+ * same run log as the charts, so a restart loses nothing.
+ */
+export function listProjectStats(
+  userId: string,
+  projectId: string,
+  limit = 12,
+): ProjectStats[] {
+  const rows = db
+    .prepare(
+      `SELECT re.run_id, re.payload, re.created_at
+       FROM run_event re
+       JOIN run r ON r.id = re.run_id
+       WHERE r.project_id = ? AND r.user_id = ? AND re.type = 'stats'
+       ORDER BY re.created_at DESC, re.seq DESC
+       LIMIT ?`,
+    )
+    .all(projectId, userId, Math.max(1, Math.min(limit, 50))) as {
+    run_id: string
+    payload: string
+    created_at: number
+  }[]
+
+  const stats: ProjectStats[] = []
+  for (const row of rows) {
+    try {
+      const payload = JSON.parse(row.payload) as { stats?: unknown }
+      if (!isStatsSpec(payload.stats)) continue
+      stats.push({
+        runId: row.run_id,
+        stats: payload.stats,
+        createdAt: row.created_at,
+      })
+    } catch {
+      // A corrupt row must not hide the tiles around it.
+    }
+  }
+  return stats
 }

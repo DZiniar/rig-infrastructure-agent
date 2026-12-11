@@ -11,11 +11,13 @@ import type {
   Project,
   ProjectChart,
   ProjectPermissions,
+  ProjectStats,
   ProjectPermissionsState,
   RigApi,
   SignInInput,
   SignUpInput,
   SshSession,
+  Thread,
   ThreadDetail,
   UpdateProjectInput,
 } from '@rig/shared'
@@ -47,6 +49,8 @@ const api: RigApi = {
     input: UpdateProjectInput,
   ): Promise<Project> =>
     ipcRenderer.invoke('projects:update', projectId, input),
+  deleteProject: (projectId: string): Promise<void> =>
+    ipcRenderer.invoke('projects:delete', projectId),
   getProjectPermissions: (
     projectId: string,
   ): Promise<ProjectPermissionsState> =>
@@ -70,8 +74,16 @@ const api: RigApi = {
   },
   getThread: (projectId: string): Promise<ThreadDetail> =>
     ipcRenderer.invoke('threads:get', projectId),
+  listThreads: (projectId: string): Promise<Thread[]> =>
+    ipcRenderer.invoke('threads:list', projectId),
+  createThread: (projectId: string): Promise<Thread> =>
+    ipcRenderer.invoke('threads:create', projectId),
+  getThreadById: (threadId: string): Promise<ThreadDetail> =>
+    ipcRenderer.invoke('threads:get-by-id', threadId),
   getProjectCharts: (projectId: string): Promise<ProjectChart[]> =>
     ipcRenderer.invoke('projects:charts', projectId),
+  getProjectStats: (projectId: string): Promise<ProjectStats[]> =>
+    ipcRenderer.invoke('projects:stats', projectId),
   sendChat: (request: ChatRequest): Promise<void> =>
     ipcRenderer.invoke('chat:send', request),
   cancelChat: (runId: string): Promise<void> =>
@@ -80,7 +92,7 @@ const api: RigApi = {
     runId: string,
     approvalId: string,
     decision: 'allow' | 'deny',
-    scope: 'once' | 'run',
+    scope: 'once' | 'run' | 'forever',
   ): Promise<void> =>
     ipcRenderer.invoke('chat:approve', runId, approvalId, decision, scope),
   onChatEvent: (listener: (payload: ChatEventEnvelope) => void): (() => void) => {

@@ -10,27 +10,34 @@ import {
 } from 'electron'
 import type { WebContents } from 'electron'
 import {
+  appendTranscriptEvent,
+  applyPermissionRequest,
   isSshConfigured,
   mockAgentRun,
   seedProjects,
   type Account,
   type AppInfo,
+  type ApprovalScope,
   type AuthConfig,
   type ChatEvent,
   type ChatRequest,
   type CreateProjectInput,
   type Environment,
   type OnboardingStatus,
+  type PermissionRequest,
   type PickedDirectory,
   type Project,
   type ProjectChart,
   type ProjectPermissions,
+  type ProjectStats,
   type ProjectPermissionsState,
   type SignInInput,
   type SignUpInput,
   type SshSession,
+  type Thread,
   type ThreadDetail,
   type ToolCall,
+  type TranscriptBlock,
   type UpdateProjectInput,
 } from '@rig/shared'
 import {
@@ -42,12 +49,17 @@ import { AgentSidecar } from './agent-sidecar'
 import {
   createProject as createProjectInApi,
   createRun as createRunInApi,
+  createThread as createThreadInApi,
+  deleteProject as deleteProjectInApi,
   finishRun as finishRunInApi,
   getAccount as getAccountFromApi,
   getAuthConfig as getAuthConfigFromApi,
   getProjectThread,
+  getThread as getThreadFromApi,
   listProjectCharts,
+  listProjectStats,
   listProjects as listProjectsFromApi,
+  listThreads as listThreadsFromApi,
   signIn as signInToApi,
   signOut as signOutOfApi,
   signUp as signUpToApi,
@@ -66,8 +78,15 @@ import {
 import { SshSessions } from './ssh-session'
 
 const runs = new Map<string, AbortController>()
+/** Project that owns each active run, so deleting the project can stop it. */
+const runProjects = new Map<string, string>()
 /** Approval IDs seen per run, so cancel and errors fail closed. */
 const pendingApprovals = new Map<string, Set<string>>()
+/** Permission requests by approval ID, used to persist an "allow forever". */
+const pendingPermissions = new Map<
+  string,
+  { project: Project; permission: PermissionRequest }
+>()
 /** Owns the local Python agent service; a remote URL is left alone. */
 const agentSidecar = new AgentSidecar()
 
@@ -82,7 +101,7 @@ const sshSessions = new SshSessions((session: SshSession) => {
 
 /** Last known projects. API-backed, seeded with the demo set when unavailable. */
 let projects: Project[] = []
-/** Threads already loaded from the API, keyed by project. */
+/** Threads already loaded from the API, keyed by thread. */
 const threadCache = new Map<string, ThreadDetail>()
 let apiAvailable: boolean | null = null
 
@@ -114,7 +133,9 @@ function replaceProject(updated: Project): Project {
 function resetWorkspaceState(): void {
   for (const controller of runs.values()) controller.abort()
   runs.clear()
+  runProjects.clear()
   pendingApprovals.clear()
+  pendingPermissions.clear()
   projects = []
   threadCache.clear()
   apiAvailable = null
@@ -166,12 +187,9 @@ async function ensureProject(projectId: string): Promise<Project | undefined> {
 }
 
 async function loadThread(projectId: string): Promise<ThreadDetail> {
-  const cached = threadCache.get(projectId)
-  if (cached) return cached
-
   try {
     const detail = await getProjectThread(projectId)
-    threadCache.set(projectId, detail)
+    threadCache.set(detail.thread.id, detail)
     apiAvailable = true
     return detail
   } catch (error) {
@@ -192,6 +210,28 @@ async function loadThread(projectId: string): Promise<ThreadDetail> {
       runs: [],
     }
   }
+}
+
+async function loadThreadById(threadId: string): Promise<ThreadDetail> {
+  const cached = threadCache.get(threadId)
+  if (cached) return cached
+
+  const detail = await getThreadFromApi(threadId)
+  threadCache.set(threadId, detail)
+  apiAvailable = true
+  return detail
+}
+
+async function listProjectThreads(projectId: string): Promise<Thread[]> {
+  const threads = await listThreadsFromApi(projectId)
+  apiAvailable = true
+  return threads
+}
+
+async function createProjectThread(projectId: string): Promise<Thread> {
+  const thread = await createThreadInApi(projectId)
+  apiAvailable = true
+  return thread
 }
 
 const MIN_ZOOM_LEVEL = -2
@@ -510,6 +550,40 @@ function registerIpc(): void {
   )
 
   ipcMain.handle(
+    'projects:delete',
+    async (_event, projectId: string): Promise<void> => {
+      if (typeof projectId !== 'string' || !projectId) {
+        throw new Error('A project is required.')
+      }
+      if (!projects.some((project) => project.id === projectId)) {
+        throw new Error('Project not found.')
+      }
+
+      try {
+        await deleteProjectInApi(projectId)
+        apiAvailable = true
+      } catch (error) {
+        // An offline workspace only has in-memory projects; anything the API
+        // owns must be deleted there before the local copy disappears.
+        if (apiAvailable !== false) throw error
+        apiAvailable = false
+      }
+
+      for (const [runId, owner] of [...runProjects]) {
+        if (owner !== projectId) continue
+        runs.get(runId)?.abort()
+        runs.delete(runId)
+        runProjects.delete(runId)
+      }
+      for (const [threadId, detail] of [...threadCache]) {
+        if (detail.thread.projectId === projectId) threadCache.delete(threadId)
+      }
+      void sshSessions.disconnect(projectId)
+      projects = projects.filter((project) => project.id !== projectId)
+    },
+  )
+
+  ipcMain.handle(
     'permissions:get',
     async (
       _event,
@@ -587,12 +661,52 @@ function registerIpc(): void {
   )
 
   ipcMain.handle(
+    'threads:list',
+    async (_event, projectId: string): Promise<Thread[]> => {
+      if (typeof projectId !== 'string') {
+        throw new Error('A project is required.')
+      }
+      return listProjectThreads(projectId)
+    },
+  )
+
+  ipcMain.handle(
+    'threads:create',
+    async (_event, projectId: string): Promise<Thread> => {
+      if (typeof projectId !== 'string') {
+        throw new Error('A project is required.')
+      }
+      return createProjectThread(projectId)
+    },
+  )
+
+  ipcMain.handle(
+    'threads:get-by-id',
+    async (_event, threadId: string): Promise<ThreadDetail> => {
+      if (typeof threadId !== 'string') {
+        throw new Error('A thread is required.')
+      }
+      return loadThreadById(threadId)
+    },
+  )
+
+  ipcMain.handle(
     'projects:charts',
     async (_event, projectId: string): Promise<ProjectChart[]> => {
       if (typeof projectId !== 'string') {
         throw new Error('A project is required.')
       }
       return listProjectCharts(projectId)
+    },
+  )
+
+  ipcMain.handle(
+    'projects:stats',
+    async (_event, projectId: string): Promise<ProjectStats[]> => {
+      if (typeof projectId !== 'string') {
+        throw new Error('A project is required.')
+      }
+      return listProjectStats(projectId)
     },
   )
 
@@ -605,6 +719,7 @@ function registerIpc(): void {
 
       const controller = new AbortController()
       runs.set(request.runId, controller)
+      runProjects.set(request.runId, project.id)
       void streamReply(event.sender, request, project, controller)
     },
   )
@@ -617,8 +732,10 @@ function registerIpc(): void {
       ),
     )
     pendingApprovals.delete(runId)
+    for (const approvalId of approvals) pendingPermissions.delete(approvalId)
     runs.get(runId)?.abort()
     runs.delete(runId)
+    runProjects.delete(runId)
   })
 
   ipcMain.handle(
@@ -628,7 +745,7 @@ function registerIpc(): void {
       runId: string,
       approvalId: string,
       decision: 'allow' | 'deny',
-      scope: 'once' | 'run',
+      scope: ApprovalScope,
     ): Promise<void> => {
       if (typeof runId !== 'string' || typeof approvalId !== 'string') {
         throw new Error('An approval decision needs a run and approval ID.')
@@ -636,7 +753,30 @@ function registerIpc(): void {
       if (decision !== 'allow' && decision !== 'deny') {
         throw new Error('Unknown approval decision.')
       }
-      const safeScope = decision === 'deny' || scope !== 'run' ? 'once' : 'run'
+
+      const permission = pendingPermissions.get(approvalId)
+      let safeScope: ApprovalScope = 'once'
+      if (decision === 'allow') {
+        if (scope === 'forever') {
+          if (!permission) {
+            throw new Error('This action cannot be granted permanently.')
+          }
+          safeScope = 'forever'
+        } else if (scope === 'run') {
+          safeScope = 'run'
+        }
+      }
+
+      // Persist before answering the agent: if the file write fails, the tool
+      // must not continue on a promise the project did not record.
+      if (safeScope === 'forever' && permission) {
+        const state = await inspectProjectPermissions(permission.project)
+        if (state.error && state.exists) throw new Error(state.error)
+        const next = applyPermissionRequest(state.config, permission.permission)
+        await saveProjectPermissions(permission.project, next)
+        if (isSshConfigured(next.ssh)) void sshSessions.ensure(permission.project)
+      }
+
       await respondToApproval(runId, approvalId, decision, safeScope)
     },
   )
@@ -652,19 +792,28 @@ async function streamReply(
   let forwarded = false
   let content = ''
   let usage: { inputTokens: number; outputTokens: number } | null = null
+  let blocks: TranscriptBlock[] = []
   const tools = new Map<string, ToolCall>()
 
   const send = (event: ChatEvent) => {
     events.push(event)
+    blocks = appendTranscriptEvent(blocks, event)
     if (event.type === 'text') content += event.delta
     if (event.type === 'tool') tools.set(event.tool.id, event.tool)
     if (event.type === 'approval') {
       const seen = pendingApprovals.get(request.runId) ?? new Set<string>()
       seen.add(event.approval.id)
       pendingApprovals.set(request.runId, seen)
+      if (event.approval.permission) {
+        pendingPermissions.set(event.approval.id, {
+          project,
+          permission: event.approval.permission,
+        })
+      }
     }
     if (event.type === 'approval_result') {
       pendingApprovals.get(request.runId)?.delete(event.result.id)
+      pendingPermissions.delete(event.result.id)
     }
     if (event.type === 'tool_output') {
       for (const [id, tool] of [...tools.entries()].reverse()) {
@@ -685,11 +834,13 @@ async function streamReply(
 
   // Persist the run before streaming starts, so the user message is not lost
   // even if the window closes mid-answer.
-  let threadId: string | null = null
+  let threadId: string | null = request.threadId ?? null
   try {
-    const detail = await loadThread(project.id)
-    if (!detail.thread.id.startsWith('local_')) {
-      threadId = detail.thread.id
+    if (!threadId) {
+      const detail = await loadThread(project.id)
+      if (!detail.thread.id.startsWith('local_')) threadId = detail.thread.id
+    }
+    if (threadId) {
       const withRun = await createRunInApi({
         runId: request.runId,
         projectId: project.id,
@@ -700,7 +851,7 @@ async function streamReply(
         runtime: process.env.OPENCODE_API_KEY ? 'live' : 'mock',
         model: process.env.AGENT_MODEL,
       })
-      threadCache.set(project.id, withRun)
+      threadCache.set(threadId, withRun)
     }
   } catch (error) {
     console.warn('Could not persist the new run:', error)
@@ -765,6 +916,7 @@ async function streamReply(
   } finally {
     const approvals = [...(pendingApprovals.get(request.runId) ?? [])]
     pendingApprovals.delete(request.runId)
+    for (const approvalId of approvals) pendingPermissions.delete(approvalId)
     if (approvals.length > 0) {
       // Fail closed: a stream that ended with a pending card must not leave
       // the tool waiting on the agent.
@@ -775,6 +927,7 @@ async function streamReply(
       )
     }
     runs.delete(request.runId)
+    runProjects.delete(request.runId)
   }
 
   if (controller.signal.aborted) {
@@ -794,12 +947,10 @@ async function streamReply(
         error: errorMessage,
         usage,
         tools: [...tools.values()],
+        blocks,
         events,
       })
-      if (updated) {
-        const cached = threadCache.get(project.id)
-        if (cached) threadCache.delete(project.id)
-      }
+      if (updated) threadCache.delete(threadId)
     } catch (error) {
       console.warn('Could not persist the finished run:', error)
     }

@@ -7,11 +7,13 @@ import {
   createProject,
   createRun,
   createThread,
+  deleteProject,
   finishRun,
   getProjectThread,
   getRun,
   getThread,
   listProjectCharts,
+  listProjectStats,
   listProjects,
   listRunEvents,
   listRuns,
@@ -106,6 +108,13 @@ projectRoutes.patch('/projects/:projectId', async (c) => {
   return c.json({ project })
 })
 
+projectRoutes.delete('/projects/:projectId', (c) => {
+  if (!deleteProject(userId(c), c.req.param('projectId'))) {
+    throw new HTTPException(404, { message: 'Project not found.' })
+  }
+  return c.json({ ok: true })
+})
+
 projectRoutes.get('/projects/:projectId/thread', (c) => {
   const detail = getProjectThread(userId(c), c.req.param('projectId'))
   if (!detail) throw new HTTPException(404, { message: 'Project not found.' })
@@ -143,6 +152,13 @@ projectRoutes.get('/projects/:projectId/charts', (c) => {
   const detail = getProjectThread(userId(c), projectId)
   if (!detail) throw new HTTPException(404, { message: 'Project not found.' })
   return c.json({ charts: listProjectCharts(userId(c), projectId) })
+})
+
+projectRoutes.get('/projects/:projectId/stats', (c) => {
+  const projectId = c.req.param('projectId')
+  const detail = getProjectThread(userId(c), projectId)
+  if (!detail) throw new HTTPException(404, { message: 'Project not found.' })
+  return c.json({ stats: listProjectStats(userId(c), projectId) })
 })
 
 projectRoutes.get('/runs/:runId/events', (c) => {
@@ -209,6 +225,7 @@ projectRoutes.patch('/runs/:runId', async (c) => {
     error: typeof body.error === 'string' ? body.error : null,
     usage: body.usage ?? null,
     tools: Array.isArray(body.tools) ? body.tools : undefined,
+    blocks: Array.isArray(body.blocks) ? body.blocks : undefined,
     events: Array.isArray(body.events) ? body.events : undefined,
   })
   if (!run) throw new HTTPException(404, { message: 'Run not found.' })

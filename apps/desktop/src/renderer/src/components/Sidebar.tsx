@@ -14,6 +14,7 @@ import {
   Plus,
   Settings,
   ShieldCheck,
+  Trash2,
 } from 'lucide-react'
 import type { Account, AppInfo, Project } from '@rig/shared'
 import { Button } from '@/components/ui/button'
@@ -70,6 +71,7 @@ type SidebarProps = {
   onSelect: (id: string) => void
   onNavigate: (page: WorkspacePage) => void
   onCreate: () => void
+  onDelete: (project: Project) => void
   onSetup: () => void
   onManageAccount: () => void
 }
@@ -84,6 +86,7 @@ export function Sidebar({
   onSelect,
   onNavigate,
   onCreate,
+  onDelete,
   onSetup,
   onManageAccount,
 }: SidebarProps) {
@@ -184,48 +187,66 @@ export function Sidebar({
               {projects.map((project) => {
                 const active = project.id === activeId
                 return (
-                  <button
+                  <div
                     key={project.id}
-                    type="button"
-                    onClick={() => {
-                      onSelect(project.id)
-                      setPickerOpen(false)
-                    }}
                     className={cn(
-                      'flex w-full items-center gap-2.5 rounded-sm px-2 py-1.5 text-left transition-colors',
-                      focusRing,
+                      'group flex items-center rounded-sm transition-colors',
                       active
                         ? 'bg-sidebar-accent text-sidebar-accent-foreground'
                         : 'text-sidebar-foreground/80 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground',
                     )}
                   >
-                    <span className="relative grid size-6 shrink-0 place-items-center rounded border border-border/60 bg-background/40">
-                      <Boxes className="size-3.5 text-muted-foreground" />
-                      <span
-                        className={cn(
-                          'absolute -right-0.5 -bottom-0.5 size-1.5 rounded-full ring-2 ring-card',
-                          healthStyles[project.health],
-                        )}
-                      />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[12px] leading-4 font-medium">
-                        {project.name}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSelect(project.id)
+                        setPickerOpen(false)
+                      }}
+                      className={cn(
+                        'flex min-w-0 flex-1 items-center gap-2.5 rounded-sm px-2 py-1.5 text-left',
+                        focusRing,
+                      )}
+                    >
+                      <span className="relative grid size-6 shrink-0 place-items-center rounded border border-border/60 bg-background/40">
+                        <Boxes className="size-3.5 text-muted-foreground" />
+                        <span
+                          className={cn(
+                            'absolute -right-0.5 -bottom-0.5 size-1.5 rounded-full ring-2 ring-card',
+                            healthStyles[project.health],
+                          )}
+                        />
                       </span>
-                      <span className="block truncate text-[10px] leading-4 text-muted-foreground">
-                        {project.environment} · {project.provider}
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[12px] leading-4 font-medium">
+                          {project.name}
+                        </span>
+                        <span className="block truncate text-[10px] leading-4 text-muted-foreground">
+                          {project.environment} · {project.provider}
+                        </span>
                       </span>
-                    </span>
-                    {project.id === runningProjectId ? (
-                      <Loader2 className="size-3 shrink-0 animate-spin text-ring" />
-                    ) : active ? (
-                      <Check className="size-3.5 shrink-0 text-ring" />
-                    ) : (
-                      <span className="shrink-0 text-[10px] text-muted-foreground/70">
-                        {relativeTime(project.lastActiveAt)}
-                      </span>
-                    )}
-                  </button>
+                      {project.id === runningProjectId ? (
+                        <Loader2 className="size-3 shrink-0 animate-spin text-ring" />
+                      ) : active ? (
+                        <Check className="size-3.5 shrink-0 text-ring" />
+                      ) : (
+                        <span className="shrink-0 text-[10px] text-muted-foreground/70">
+                          {relativeTime(project.lastActiveAt)}
+                        </span>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDelete(project)}
+                      aria-label={`Delete ${project.name}`}
+                      title={`Delete ${project.name}`}
+                      className={cn(
+                        'mr-1 grid size-6 shrink-0 place-items-center rounded text-muted-foreground/60 opacity-0 transition-colors group-hover:opacity-100 hover:bg-destructive/15 hover:text-destructive focus-visible:opacity-100',
+                        focusRing,
+                      )}
+                    >
+                      <Trash2 className="size-3.5" />
+                    </button>
+                  </div>
                 )
               })}
             </div>

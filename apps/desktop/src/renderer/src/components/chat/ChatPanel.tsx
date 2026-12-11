@@ -11,14 +11,17 @@ import {
   ArrowDown,
   ArrowUp,
   Check,
+  ChevronDown,
   Coins,
   CornerDownLeft,
   Cpu,
   FileText,
+  History,
   Loader2,
   MessageSquare,
   Network,
   PlugZap,
+  Plus,
   Radar,
   RefreshCw,
   Rocket,
@@ -36,10 +39,12 @@ import type {
   Project,
   RunArtifact,
   SshSession,
+  Thread,
   ToolCall,
 } from '@rig/shared'
 import { ApprovalCard } from '@/components/chat/ApprovalCard'
 import { ChartCard } from '@/components/charts/ChartCard'
+import { StatsCard } from '@/components/charts/StatsCard'
 import { ProjectEmptyState } from '@/components/ProjectEmptyState'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -60,6 +65,10 @@ type ChatPanelProps = {
   running: boolean
   busyElsewhere: boolean
   ssh?: SshSession | null
+  conversations: Thread[]
+  activeThreadId: string | null
+  onSelectThread: (threadId: string) => void
+  onNewThread: () => void
   onSshReconnect?: () => void
   onSshDisconnect?: () => void
   onSend: (text: string) => void
@@ -118,6 +127,17 @@ function toolIcon(name: string) {
   return Cpu
 }
 
+const toolStateLabel: Record<ToolCall['state'], string> = {
+  running: 'running',
+  waiting: 'waiting',
+  done: 'done',
+  error: 'failed',
+}
+
+/**
+ * Legacy layout for messages persisted before transcript blocks existed: a
+ * tool strip, collapsed outputs, then the answer text.
+ */
 function ToolStrip({ tools }: { tools: ToolCall[] }) {
   return (
     <div className="mb-4 flex flex-wrap gap-1.5">
@@ -181,11 +201,64 @@ function ToolOutput({ tools }: { tools: ToolCall[] }) {
   )
 }
 
+function ToolCallCard({ tool }: { tool: ToolCall }) {
+  const Icon = toolIcon(tool.name)
+  const active = tool.state === 'running' || tool.state === 'waiting'
+
+  return (
+    <details className="group overflow-hidden rounded-lg border border-border/70 bg-card/40 transition-colors open:border-border open:bg-card/70">
+      <summary className="flex cursor-pointer list-none items-center gap-2.5 px-2.5 py-2 outline-none select-none focus-visible:ring-2 focus-visible:ring-ring/40 [&::-webkit-details-marker]:hidden">
+        <span className="grid size-6 shrink-0 place-items-center rounded border border-border/60 bg-background/50">
+          <Icon className="size-3 text-muted-foreground" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate font-mono text-[12px] text-foreground/90">
+            {tool.name}
+          </span>
+          {tool.detail ? (
+            <span className="block truncate font-mono text-[11px] text-muted-foreground">
+              {tool.detail}
+            </span>
+          ) : null}
+        </span>
+        <span className="flex shrink-0 items-center gap-1.5 font-mono text-[10px] tracking-wide text-muted-2 uppercase">
+          {active ? (
+            <Loader2 className="size-3 animate-spin text-ring" />
+          ) : tool.state === 'error' ? (
+            <AlertTriangle className="size-3 text-destructive" />
+          ) : (
+            <Check className="size-3 text-ring" />
+          )}
+          {toolStateLabel[tool.state]}
+        </span>
+        <ChevronDown className="size-3.5 shrink-0 text-muted-2 transition-transform group-open:rotate-180" />
+      </summary>
+      <div className="border-t border-border/50 bg-secondary/20">
+        {tool.output ? (
+          <pre className="max-h-64 overflow-auto px-3 py-2 font-mono text-[11px] leading-4 whitespace-pre-wrap text-foreground/90">
+            {tool.output}
+          </pre>
+        ) : (
+          <p className="px-3 py-2 text-[11px] leading-4 text-muted-foreground">
+            {tool.state === 'error'
+              ? 'No output — the tool failed.'
+              : tool.state === 'waiting'
+                ? 'Paused until you decide on the approval.'
+                : tool.state === 'running'
+                  ? 'No output yet.'
+                  : 'This tool returned no output.'}
+          </p>
+        )}
+      </div>
+    </details>
+  )
+}
+
 function ArtifactStrip({ artifacts }: { artifacts?: RunArtifact[] }) {
   if (!artifacts || artifacts.length === 0) return null
 
   return (
-    <div className="mb-4 space-y-1.5">
+    <div className="space-y-1.5">
       {artifacts.map((artifact) => (
         <details
           key={artifact.id}
@@ -203,6 +276,28 @@ function ArtifactStrip({ artifacts }: { artifacts?: RunArtifact[] }) {
           </pre>
         </details>
       ))}
+    </div>
+  )
+}
+
+function MarkdownText({
+  text,
+  streaming,
+}: {
+  text: string
+  streaming?: boolean
+}) {
+  return (
+    <div className="chat-markdown">
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        components={{
+          a: (props) => <a {...props} target="_blank" rel="noreferrer" />,
+        }}
+      >
+        {text}
+      </ReactMarkdown>
+      {streaming && <span className="stream-cursor" />}
     </div>
   )
 }
@@ -225,6 +320,44 @@ function AssistantMessage({
   const working = message.streaming && !message.content
   const approvals = message.approvals ?? []
   const waiting = approvals.some((entry) => !entry.result)
+  const blocks = message.blocks ?? []
+  const toolsById = new Map(
+    (message.tools ?? []).map((tool) => [tool.id, tool]),
+  )
+  // Approvals always render after the whole answer, at the bottom of the
+  // message, so a permission request never hides between tool cards.
+  const blockNodes = blocks.map((block, index) => {
+    if (block.kind === 'text') {
+      return (
+        <MarkdownText
+          key={`text-${index}`}
+          text={block.text}
+          streaming={Boolean(message.streaming) && index === blocks.length - 1}
+        />
+      )
+    }
+    if (block.kind === 'tool') {
+      const tool = toolsById.get(block.toolId)
+      if (!tool) return null
+      return (
+        <div key={`tool-${block.toolId}`} className="space-y-2">
+          <ToolCallCard tool={tool} />
+        </div>
+      )
+    }
+    if (block.kind === 'artifact') {
+      return (
+        <ArtifactStrip
+          key={`artifact-${block.artifact.id}`}
+          artifacts={[block.artifact]}
+        />
+      )
+    }
+    if (block.kind === 'chart') {
+      return <ChartCard key={`chart-${index}`} chart={block.chart} />
+    }
+    return <StatsCard key={`stats-${index}`} stats={block.stats} />
+  })
 
   return (
     <div className="flex gap-3">
@@ -239,6 +372,35 @@ function AssistantMessage({
           </span>
         </div>
 
+        {blocks.length > 0 ? (
+          <div className="space-y-3">{blockNodes}</div>
+        ) : (
+          <>
+            {message.tools && message.tools.length > 0 && (
+              <ToolStrip tools={message.tools} />
+            )}
+            {message.tools && message.tools.length > 0 && (
+              <ToolOutput tools={message.tools} />
+            )}
+            <div className="mb-4">
+              <ArtifactStrip artifacts={message.artifacts} />
+            </div>
+            {message.charts && message.charts.length > 0 ? (
+              <div className="mb-4 space-y-2.5">
+                {message.charts.map((chart, index) => (
+                  <ChartCard key={`${chart.title}-${index}`} chart={chart} />
+                ))}
+              </div>
+            ) : null}
+            {message.content ? (
+              <MarkdownText
+                text={message.content}
+                streaming={message.streaming}
+              />
+            ) : null}
+          </>
+        )}
+
         {approvals.map((entry) => (
           <ApprovalCard
             key={entry.request.id}
@@ -246,41 +408,11 @@ function AssistantMessage({
             onDecision={onApproval}
           />
         ))}
-        {message.tools && message.tools.length > 0 && (
-          <ToolStrip tools={message.tools} />
-        )}
-        {message.tools && message.tools.length > 0 && (
-          <ToolOutput tools={message.tools} />
-        )}
-        <ArtifactStrip artifacts={message.artifacts} />
-        {message.charts && message.charts.length > 0 ? (
-          <div className="mb-4 space-y-2.5">
-            {message.charts.map((chart, index) => (
-              <ChartCard key={`${chart.title}-${index}`} chart={chart} />
-            ))}
-          </div>
-        ) : null}
 
         {waiting ? <StatusLine label="Waiting for your approval" /> : null}
         {working && !waiting ? (
           <StatusLine status={message.status} />
-        ) : (
-          message.content && (
-            <div className="chat-markdown">
-              <ReactMarkdown
-                remarkPlugins={[remarkGfm]}
-                components={{
-                  a: (props) => (
-                    <a {...props} target="_blank" rel="noreferrer" />
-                  ),
-                }}
-              >
-                {message.content}
-              </ReactMarkdown>
-              {message.streaming && <span className="stream-cursor" />}
-            </div>
-          )
-        )}
+        ) : null}
 
         {!message.streaming && message.usage && (
           <div className="mt-3 flex items-center gap-2 font-mono text-[11px] text-muted-foreground">
@@ -485,6 +617,10 @@ export function ChatPanel({
   running,
   busyElsewhere,
   ssh,
+  conversations,
+  activeThreadId,
+  onSelectThread,
+  onNewThread,
   onSshReconnect,
   onSshDisconnect,
   onSend,
@@ -494,6 +630,8 @@ export function ChatPanel({
 }: ChatPanelProps) {
   const [draft, setDraft] = useState('')
   const [awayFromBottom, setAwayFromBottom] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const historyRef = useRef<HTMLDivElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   // Follow the stream only while the user is at the bottom; scrolling up
@@ -507,7 +645,26 @@ export function ChatPanel({
     setDraft('')
     stickToBottom.current = true
     setAwayFromBottom(false)
+    setHistoryOpen(false)
   }, [project?.id])
+
+  // The history panel closes like a menu: outside press or Escape.
+  useEffect(() => {
+    if (!historyOpen) return
+    const onPointerDown = (event: MouseEvent) => {
+      if (historyRef.current?.contains(event.target as Node)) return
+      setHistoryOpen(false)
+    }
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') setHistoryOpen(false)
+    }
+    document.addEventListener('mousedown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [historyOpen])
 
   const scrollToBottom = (behavior: ScrollBehavior) => {
     const node = scrollRef.current
@@ -529,6 +686,17 @@ export function ChatPanel({
     const last = messages[messages.length - 1]
     scrollToBottom(last?.role === 'user' ? 'smooth' : 'instant')
   }, [messages, running])
+
+  // A permission request must be in view even if the user scrolled up to read:
+  // pull the card at the end of the transcript back to the bottom.
+  const pendingApproval = messages.some((message) =>
+    (message.approvals ?? []).some((entry) => !entry.result),
+  )
+  useEffect(() => {
+    if (!pendingApproval) return
+    stickToBottom.current = true
+    scrollToBottom('smooth')
+  }, [pendingApproval])
 
   const handleScroll = (event: UIEvent<HTMLDivElement>) => {
     if (gliding.current) return
@@ -619,6 +787,95 @@ export function ChatPanel({
         </span>
 
         <div className="app-no-drag ml-auto flex shrink-0 items-center gap-2">
+          <div ref={historyRef} className="relative">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setHistoryOpen((open) => !open)}
+              aria-expanded={historyOpen}
+              aria-controls="conversation-menu"
+              aria-label="Conversations"
+              disabled={running || busyElsewhere}
+              className="gap-1.5"
+            >
+              <History className="size-3.5" />
+              <span className="hidden sm:inline">History</span>
+              <span className="rounded-sm bg-secondary px-1 font-mono text-[10px] text-muted-foreground">
+                {conversations.length}
+              </span>
+            </Button>
+
+            {historyOpen ? (
+              <div
+                id="conversation-menu"
+                role="menu"
+                aria-label="Conversations"
+                className="absolute top-full right-0 z-30 mt-1.5 w-80 overflow-hidden rounded-lg border border-border bg-popover shadow-2xl shadow-(--shadow-card)"
+              >
+                <div className="flex items-center justify-between gap-2 border-b border-border/70 px-3 py-2">
+                  <span className="text-[11px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
+                    Conversations
+                  </span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setHistoryOpen(false)
+                      onNewThread()
+                    }}
+                    className="h-7 gap-1 px-2 text-[12px]"
+                  >
+                    <Plus className="size-3.5" />
+                    New chat
+                  </Button>
+                </div>
+                <div className="max-h-80 overflow-y-auto p-1">
+                  {conversations.length === 0 ? (
+                    <p className="px-2 py-3 text-[12px] text-muted-foreground">
+                      No conversations yet.
+                    </p>
+                  ) : (
+                    conversations.map((thread) => {
+                      const active = thread.id === activeThreadId
+                      return (
+                        <button
+                          key={thread.id}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={active}
+                          onClick={() => {
+                            setHistoryOpen(false)
+                            if (!active) onSelectThread(thread.id)
+                          }}
+                          className={cn(
+                            'flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+                            active
+                              ? 'bg-accent text-accent-foreground'
+                              : 'text-foreground/80 hover:bg-accent/60 hover:text-foreground',
+                          )}
+                        >
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-[12px] leading-4 font-medium">
+                              {thread.title}
+                            </span>
+                            <span className="block text-[10px] leading-4 text-muted-foreground">
+                              {relativeTime(thread.updatedAt)}
+                            </span>
+                          </span>
+                          {active ? (
+                            <Check className="size-3.5 shrink-0 text-ring" />
+                          ) : null}
+                        </button>
+                      )
+                    })
+                  )}
+                </div>
+              </div>
+            ) : null}
+          </div>
+
           <Badge variant="outline" className="hidden lg:inline-flex">
             <MessageSquare className="size-3" />
             {turns} {turns === 1 ? 'turn' : 'turns'}
