@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import { db } from './db'
-import { isChartSpec, isStatsSpec } from '@rig/shared'
+import { isChartSpec, isDiagramSpec, isStatsSpec } from '@rig/shared'
 import type {
   AgentRun,
   ChatEvent,
   CreateProjectInput,
   Project,
   ProjectChart,
+  ProjectDiagram,
   ProjectStats,
   RunEvent,
   RunStatus,
@@ -810,4 +811,52 @@ export function listProjectStats(
     }
   }
   return stats
+}
+
+/**
+ * Diagrams the agent saved in one project, newest first. They live in the same
+ * run log as charts and tiles, so the Diagrams page and the agent's read tool
+ * see exactly what earlier runs produced.
+ */
+export function listProjectDiagrams(
+  userId: string,
+  projectId: string,
+  limit = 12,
+): ProjectDiagram[] {
+  const rows = db
+    .prepare(
+      `SELECT re.run_id, re.payload, re.created_at
+       FROM run_event re
+       JOIN run r ON r.id = re.run_id
+       WHERE r.project_id = ? AND r.user_id = ? AND re.type = 'diagram'
+       ORDER BY re.created_at DESC, re.seq DESC
+       LIMIT 200`,
+    )
+    .all(projectId, userId) as {
+    run_id: string
+    payload: string
+    created_at: number
+  }[]
+
+  const pageSize = Math.max(1, Math.min(limit, 50))
+  const diagrams: ProjectDiagram[] = []
+  const seen = new Set<string>()
+  for (const row of rows) {
+    try {
+      const payload = JSON.parse(row.payload) as { diagram?: unknown }
+      if (!isDiagramSpec(payload.diagram)) continue
+      // An edit keeps the same diagram id, so only the newest version shows.
+      if (seen.has(payload.diagram.id)) continue
+      seen.add(payload.diagram.id)
+      diagrams.push({
+        runId: row.run_id,
+        diagram: payload.diagram,
+        createdAt: row.created_at,
+      })
+      if (diagrams.length >= pageSize) break
+    } catch {
+      // A corrupt row must not hide the diagrams around it.
+    }
+  }
+  return diagrams
 }

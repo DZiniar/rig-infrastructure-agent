@@ -252,6 +252,15 @@ page lists what the agent saved from the project's run log — there is no mock
 dashboard. Charts and tiles never need an approval and stay available even when
 the project has no folder yet.
 
+`render_diagram` draws UML-style diagrams the same way: nodes and arrows as
+data, never SVG. Flow diagrams show boxes and dependencies, class diagrams add
+fields and methods, and sequence diagrams show participants and ordered
+messages. Every diagram is saved to the project's run log and listed on the
+Diagrams page, again with no mock content. Each diagram has a stable id.
+`read_diagrams` returns those saved specs as JSON, so the agent can extend an
+earlier diagram instead of guessing what it contained; passing the same id to
+`render_diagram` updates the saved version in place.
+
 An SSH target lives in the same project file. Add the host key first
 (`ssh-keyscan -H deploy.example.com >> ~/.ssh/known_hosts`), then enable it from
 the Permissions page or by hand:

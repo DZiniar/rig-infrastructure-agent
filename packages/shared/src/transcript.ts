@@ -7,8 +7,8 @@ import type { ChatEvent, TranscriptBlock } from './types'
  * the same event stream, so what the user saw live is exactly what a reopened
  * thread shows. Events that only affect tool state (`tool_output`, approvals,
  * status) leave the block list alone; text deltas extend the trailing text
- * block and every new tool call, artifact or chart is appended in arrival
- * order.
+ * block and every new tool call, artifact, chart or diagram is appended in
+ * arrival order.
  */
 export function appendTranscriptEvent(
   blocks: TranscriptBlock[],
@@ -39,6 +39,8 @@ export function appendTranscriptEvent(
       return [...blocks, { kind: 'chart', chart: event.chart }]
     case 'stats':
       return [...blocks, { kind: 'stats', stats: event.stats }]
+    case 'diagram':
+      return [...blocks, { kind: 'diagram', diagram: event.diagram }]
     case 'error':
       return [
         ...blocks,

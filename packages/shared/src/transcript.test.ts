@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { appendTranscriptEvent } from './transcript'
-import type { ChartSpec, ChatEvent, StatsSpec, TranscriptBlock } from './types'
+import type {
+  ChartSpec,
+  ChatEvent,
+  DiagramSpec,
+  StatsSpec,
+  TranscriptBlock,
+} from './types'
 
 const chart: ChartSpec = {
   title: 'Spend',
@@ -11,6 +17,17 @@ const chart: ChartSpec = {
 
 const stats: StatsSpec = {
   items: [{ label: 'Availability', value: '99.98%', hint: 'Last 30 days' }],
+}
+
+const diagram: DiagramSpec = {
+  id: 'd-request-flow',
+  title: 'Request flow',
+  kind: 'flow',
+  nodes: [
+    { id: 'client', label: 'Client', kind: 'actor' },
+    { id: 'api', label: 'API', kind: 'service' },
+  ],
+  edges: [{ from: 'client', to: 'api', label: 'HTTPS' }],
 }
 
 function fold(events: ChatEvent[]): TranscriptBlock[] {
@@ -96,6 +113,7 @@ describe('appendTranscriptEvent', () => {
       },
       { type: 'chart', chart },
       { type: 'stats', stats },
+      { type: 'diagram', diagram },
       { type: 'text', delta: 'After.' },
     ])
 
@@ -104,6 +122,7 @@ describe('appendTranscriptEvent', () => {
       { kind: 'artifact', artifact: expect.objectContaining({ id: 'art_1' }) },
       { kind: 'chart', chart },
       { kind: 'stats', stats },
+      { kind: 'diagram', diagram },
       { kind: 'text', text: 'After.' },
     ])
   })

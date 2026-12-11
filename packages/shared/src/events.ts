@@ -1,4 +1,9 @@
-import type { ChartSpec, ChatEvent, StatsSpec } from './types'
+import type {
+  ChartSpec,
+  ChatEvent,
+  DiagramSpec,
+  StatsSpec,
+} from './types'
 
 /**
  * The wire format between the agent service and its clients is NDJSON: one
@@ -15,6 +20,7 @@ const eventTypes = new Set([
   'approval_result',
   'chart',
   'stats',
+  'diagram',
   'text',
   'done',
   'error',
@@ -185,6 +191,103 @@ export function isStatsSpec(value: unknown): value is StatsSpec {
   })
 }
 
+/** Check the diagram spec shared by the agent tool, the run log and the UI. */
+export function isDiagramSpec(value: unknown): value is DiagramSpec {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const diagram = value as Record<string, unknown>
+  if (
+    typeof diagram.id !== 'string' ||
+    !/^[a-z0-9][a-z0-9_-]{0,39}$/i.test(diagram.id) ||
+    typeof diagram.title !== 'string' ||
+    !diagram.title.trim() ||
+    diagram.title.length > 120 ||
+    (diagram.kind !== 'flow' &&
+      diagram.kind !== 'class' &&
+      diagram.kind !== 'sequence') ||
+    !Array.isArray(diagram.nodes) ||
+    diagram.nodes.length < 1 ||
+    diagram.nodes.length > 16 ||
+    !Array.isArray(diagram.edges) ||
+    diagram.edges.length > 32
+  ) {
+    return false
+  }
+  if (
+    diagram.description !== undefined &&
+    (typeof diagram.description !== 'string' ||
+      diagram.description.length > 500)
+  ) {
+    return false
+  }
+
+  const nodeKinds = new Set([
+    'service',
+    'database',
+    'queue',
+    'actor',
+    'component',
+    'note',
+  ])
+  const ids = new Set<string>()
+  for (const node of diagram.nodes) {
+    if (!node || typeof node !== 'object' || Array.isArray(node)) return false
+    const entry = node as Record<string, unknown>
+    if (
+      typeof entry.id !== 'string' ||
+      !/^[a-z0-9][a-z0-9_-]{0,39}$/i.test(entry.id) ||
+      ids.has(entry.id) ||
+      typeof entry.label !== 'string' ||
+      !entry.label.trim() ||
+      entry.label.length > 80
+    ) {
+      return false
+    }
+    ids.add(entry.id)
+    if (
+      entry.kind !== undefined &&
+      (typeof entry.kind !== 'string' || !nodeKinds.has(entry.kind))
+    ) {
+      return false
+    }
+    if (
+      entry.detail !== undefined &&
+      (typeof entry.detail !== 'string' || entry.detail.length > 80)
+    ) {
+      return false
+    }
+    for (const key of ['fields', 'methods'] as const) {
+      const lines = entry[key]
+      if (lines === undefined) continue
+      if (
+        !Array.isArray(lines) ||
+        lines.length > 6 ||
+        lines.some(
+          (line) =>
+            typeof line !== 'string' || !line.trim() || line.length > 60,
+        )
+      ) {
+        return false
+      }
+    }
+  }
+
+  return diagram.edges.every((edge) => {
+    if (!edge || typeof edge !== 'object' || Array.isArray(edge)) return false
+    const entry = edge as Record<string, unknown>
+    return (
+      typeof entry.from === 'string' &&
+      ids.has(entry.from) &&
+      typeof entry.to === 'string' &&
+      ids.has(entry.to) &&
+      (entry.label === undefined ||
+        (typeof entry.label === 'string' && entry.label.length <= 80)) &&
+      (entry.style === undefined ||
+        entry.style === 'solid' ||
+        entry.style === 'dashed')
+    )
+  })
+}
+
 /** Parse one NDJSON line. Unknown types and malformed JSON are ignored. */
 export function parseChatEventLine(line: string): ChatEvent | null {
   const trimmed = line.trim()
@@ -202,6 +305,7 @@ export function parseChatEventLine(line: string): ChatEvent | null {
     result?: unknown
     chart?: unknown
     stats?: unknown
+    diagram?: unknown
   }
   if (typeof event.type !== 'string' || !eventTypes.has(event.type)) return null
   if (event.type === 'approval' && !validApproval(event.approval)) return null
@@ -210,6 +314,7 @@ export function parseChatEventLine(line: string): ChatEvent | null {
   }
   if (event.type === 'chart' && !isChartSpec(event.chart)) return null
   if (event.type === 'stats' && !isStatsSpec(event.stats)) return null
+  if (event.type === 'diagram' && !isDiagramSpec(event.diagram)) return null
   return parsed as ChatEvent
 }
 

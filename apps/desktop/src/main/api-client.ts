@@ -9,6 +9,7 @@ import type {
   CreateProjectInput,
   Project,
   ProjectChart,
+  ProjectDiagram,
   ProjectStats,
   RunStatus,
   SignInInput,
@@ -414,6 +415,16 @@ export async function listProjectStats(
     `/api/projects/${encodeURIComponent(projectId)}/stats`,
   )
   return body.stats
+}
+
+/** Diagrams the agent saved in one project, newest first. */
+export async function listProjectDiagrams(
+  projectId: string,
+): Promise<ProjectDiagram[]> {
+  const body = await request<{ diagrams: ProjectDiagram[] }>(
+    `/api/projects/${encodeURIComponent(projectId)}/diagrams`,
+  )
+  return body.diagrams
 }
 
 export async function createRun(input: {

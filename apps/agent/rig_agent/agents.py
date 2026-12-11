@@ -164,6 +164,19 @@ RIG_CHART_PROMPT = (
     "project Overview page."
 )
 
+RIG_DIAGRAM_PROMPT = (
+    "You can also draw UML-style diagrams. Call render_diagram for architecture "
+    "and request flows, class structure or message sequences: supply nodes and "
+    "arrows as data with unique node ids, never SVG or markup. Use kind='flow' "
+    "for boxes and arrows, kind='class' with fields and methods for classes, "
+    "and kind='sequence' for participants and ordered messages. Every diagram "
+    "is saved to the project Diagrams page. Call read_diagrams first when the "
+    "user refers to an earlier diagram or when you want to extend one; it "
+    "returns the saved specs with their ids as JSON. To edit a saved diagram, "
+    "pass that id to render_diagram with the full replacement spec: the saved "
+    "version is updated instead of duplicated."
+)
+
 RIG_PERMISSION_PROMPT = (
     "The project permissions file may leave a capability disabled. When you "
     "need one, call request_permission instead of guessing or asking the user "
@@ -251,6 +264,7 @@ def system_prompt(
         parts.append(RIG_PERMISSION_PROMPT)
     if charts:
         parts.append(RIG_CHART_PROMPT)
+        parts.append(RIG_DIAGRAM_PROMPT)
 
     if not parts:
         parts.append(RIG_NO_TOOLS_PROMPT)

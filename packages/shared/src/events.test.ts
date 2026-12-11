@@ -63,6 +63,14 @@ describe('parseChatEventLine', () => {
       type: 'stats',
       stats: { items: [{ label: 'Availability', value: '99.98%' }] },
     })
+    expect(
+      parseChatEventLine(
+        '{"type":"diagram","diagram":{"id":"d-request","title":"Request flow","kind":"flow","nodes":[{"id":"client","label":"Client","kind":"actor"},{"id":"api","label":"API"}],"edges":[{"from":"client","to":"api","label":"HTTPS"}]}}',
+      ),
+    ).toMatchObject({
+      type: 'diagram',
+      diagram: { title: 'Request flow', kind: 'flow' },
+    })
   })
 
   it('drops chart events without a usable spec', () => {
@@ -116,6 +124,30 @@ describe('parseChatEventLine', () => {
             value: String(index),
           })),
         )}}}`,
+      ),
+    ).toBeNull()
+  })
+
+  it('drops diagrams without a usable graph', () => {
+    expect(parseChatEventLine('{"type":"diagram"}')).toBeNull()
+    expect(
+      parseChatEventLine(
+        '{"type":"diagram","diagram":{"title":"Flow","kind":"flow","nodes":[],"edges":[]}}',
+      ),
+    ).toBeNull()
+    expect(
+      parseChatEventLine(
+        '{"type":"diagram","diagram":{"title":"Flow","kind":"flow","nodes":[{"id":"a","label":"A"},{"id":"a","label":"B"}],"edges":[]}}',
+      ),
+    ).toBeNull()
+    expect(
+      parseChatEventLine(
+        '{"type":"diagram","diagram":{"title":"Flow","kind":"flow","nodes":[{"id":"a","label":"A"}],"edges":[{"from":"a","to":"missing"}]}}',
+      ),
+    ).toBeNull()
+    expect(
+      parseChatEventLine(
+        '{"type":"diagram","diagram":{"title":"Flow","kind":"flow","nodes":[{"id":"a","label":""}],"edges":[]}}',
       ),
     ).toBeNull()
   })

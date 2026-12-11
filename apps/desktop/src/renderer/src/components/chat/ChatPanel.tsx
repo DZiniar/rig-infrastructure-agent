@@ -44,6 +44,7 @@ import type {
 } from '@rig/shared'
 import { ApprovalCard } from '@/components/chat/ApprovalCard'
 import { ChartCard } from '@/components/charts/ChartCard'
+import { DiagramCard } from '@/components/diagrams/DiagramCard'
 import { StatsCard } from '@/components/charts/StatsCard'
 import { ProjectEmptyState } from '@/components/ProjectEmptyState'
 import { Badge } from '@/components/ui/badge'
@@ -356,7 +357,10 @@ function AssistantMessage({
     if (block.kind === 'chart') {
       return <ChartCard key={`chart-${index}`} chart={block.chart} />
     }
-    return <StatsCard key={`stats-${index}`} stats={block.stats} />
+    if (block.kind === 'stats') {
+      return <StatsCard key={`stats-${index}`} stats={block.stats} />
+    }
+    return <DiagramCard key={`diagram-${index}`} diagram={block.diagram} />
   })
 
   return (

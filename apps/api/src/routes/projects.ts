@@ -13,6 +13,7 @@ import {
   getRun,
   getThread,
   listProjectCharts,
+  listProjectDiagrams,
   listProjectStats,
   listProjects,
   listRunEvents,
@@ -159,6 +160,13 @@ projectRoutes.get('/projects/:projectId/stats', (c) => {
   const detail = getProjectThread(userId(c), projectId)
   if (!detail) throw new HTTPException(404, { message: 'Project not found.' })
   return c.json({ stats: listProjectStats(userId(c), projectId) })
+})
+
+projectRoutes.get('/projects/:projectId/diagrams', (c) => {
+  const projectId = c.req.param('projectId')
+  const detail = getProjectThread(userId(c), projectId)
+  if (!detail) throw new HTTPException(404, { message: 'Project not found.' })
+  return c.json({ diagrams: listProjectDiagrams(userId(c), projectId) })
 })
 
 projectRoutes.get('/runs/:runId/events', (c) => {

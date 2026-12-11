@@ -69,14 +69,20 @@ still blocks deploy.
 - A run is persisted before streaming and finalized in one batch.
 - The renderer is sandboxed (`contextIsolation`, `sandbox`, no `nodeIntegration`)
   and talks only through the typed preload bridge.
-- `render_chart` and `render_stats` are pure Python tools: they validate the
-  spec, then emit a `chart` or `stats` event. Charts are bar, line, area or pie
-  with up to 24 points; metric tiles are one to eight preformatted values. The
-  desktop draws the spec itself; never accept SVG or markup from the model.
-  Saved charts and tiles live in `run_event` and are read back through
-  `GET /api/projects/:projectId/charts` and `/stats`, which the Overview page
-  loads. The Overview has no mock content: every card there was saved by the
-  agent.
+- `render_chart`, `render_stats` and `render_diagram` are pure Python tools:
+  they validate the spec, then emit a `chart`, `stats` or `diagram` event.
+  Charts are bar, line, area or pie with up to 24 points; metric tiles are one
+  to eight preformatted values; diagrams are flow, class or sequence graphs
+  with up to 16 nodes and 32 arrows. The desktop draws every spec itself; never
+  accept SVG or markup from the model. `read_diagrams` returns the project's
+  saved diagram specs, including their ids, as JSON; the desktop loads them
+  from the run log before each run and sends them with the request. Passing an
+  existing id to `render_diagram` replaces that diagram in place, so the
+  Diagrams page shows one newest version instead of duplicates. Saved charts,
+  tiles and diagrams live in `run_event` and are read back through
+  `GET /api/projects/:projectId/charts`, `/stats` and `/diagrams`, which the
+  Overview and Diagrams pages load. Neither page has mock content: every card
+  there was saved by the agent.
 - The read tool rejects paths outside the workspace unless
   `.rig/permissions.json` allows external reads, and always rejects `.env` and
   private keys. `write_file` stays inside the root and refuses secrets, `.git`

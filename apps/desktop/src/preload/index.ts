@@ -10,6 +10,7 @@ import type {
   PickedDirectory,
   Project,
   ProjectChart,
+  ProjectDiagram,
   ProjectPermissions,
   ProjectStats,
   ProjectPermissionsState,
@@ -84,6 +85,8 @@ const api: RigApi = {
     ipcRenderer.invoke('projects:charts', projectId),
   getProjectStats: (projectId: string): Promise<ProjectStats[]> =>
     ipcRenderer.invoke('projects:stats', projectId),
+  getProjectDiagrams: (projectId: string): Promise<ProjectDiagram[]> =>
+    ipcRenderer.invoke('projects:diagrams', projectId),
   sendChat: (request: ChatRequest): Promise<void> =>
     ipcRenderer.invoke('chat:send', request),
   cancelChat: (runId: string): Promise<void> =>

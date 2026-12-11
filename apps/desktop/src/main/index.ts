@@ -28,6 +28,7 @@ import {
   type PickedDirectory,
   type Project,
   type ProjectChart,
+  type ProjectDiagram,
   type ProjectPermissions,
   type ProjectStats,
   type ProjectPermissionsState,
@@ -57,6 +58,7 @@ import {
   getProjectThread,
   getThread as getThreadFromApi,
   listProjectCharts,
+  listProjectDiagrams,
   listProjectStats,
   listProjects as listProjectsFromApi,
   listThreads as listThreadsFromApi,
@@ -711,6 +713,16 @@ function registerIpc(): void {
   )
 
   ipcMain.handle(
+    'projects:diagrams',
+    async (_event, projectId: string): Promise<ProjectDiagram[]> => {
+      if (typeof projectId !== 'string') {
+        throw new Error('A project is required.')
+      }
+      return listProjectDiagrams(projectId)
+    },
+  )
+
+  ipcMain.handle(
     'chat:send',
     async (event, request: ChatRequest): Promise<void> => {
       const project = await ensureProject(request.projectId)
@@ -874,10 +886,19 @@ async function streamReply(
   try {
     // Prefer the live LangGraph service. It may be down or missing a key;
     // in that case fall back to the mock before anything reached the UI.
+    // Earlier diagrams travel with the request so the agent can read them
+    // back with read_diagrams before drawing a new one.
+    let diagrams = request.diagrams ?? []
+    try {
+      diagrams = await listProjectDiagrams(project.id)
+    } catch (error) {
+      console.warn('Could not load the saved diagrams:', error)
+    }
+    const agentRequest: ChatRequest = { ...request, diagrams }
     let useMock = false
     try {
       for await (const event of streamAgentRun(
-        request,
+        agentRequest,
         project,
         permissions,
         controller.signal,

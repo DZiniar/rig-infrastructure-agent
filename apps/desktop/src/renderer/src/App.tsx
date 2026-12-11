@@ -297,6 +297,12 @@ export default function App() {
               blocks: appendTranscriptEvent(message.blocks ?? [], event),
             }))
             break
+          case 'diagram':
+            patch((message) => ({
+              ...message,
+              blocks: appendTranscriptEvent(message.blocks ?? [], event),
+            }))
+            break
           case 'text':
             patch((message) => ({
               ...message,
