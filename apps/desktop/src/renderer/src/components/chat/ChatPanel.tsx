@@ -52,10 +52,18 @@ import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
 import { contextTokens } from '@/lib/context'
 import {
+  chatCommandsHelp,
+  matchingChatCommands,
+  resolveChatCommand,
+  type ChatCommand,
+} from '@/lib/chat-commands'
+import { setThemePreferenceFrom, useTheme } from '@/lib/theme'
+import {
   compactNumber,
   relativeTime,
   STATUS_LABEL,
   type UiMessage,
+  type WorkspacePage,
 } from '@/lib/types'
 
 type ChatPanelProps = {
@@ -76,6 +84,7 @@ type ChatPanelProps = {
   onSshDisconnect?: () => void
   onSend: (text: string) => void
   onCancel: () => void
+  onNavigate: (page: WorkspacePage) => void
   onApproval: (
     approvalId: string,
     decision: ApprovalDecision,
@@ -135,6 +144,66 @@ const toolStateLabel: Record<ToolCall['state'], string> = {
   waiting: 'waiting',
   done: 'done',
   error: 'failed',
+}
+
+/** Text of the newest assistant reply, used by the `/copy` command. */
+function lastAssistantText(messages: readonly UiMessage[]): string {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index]
+    if (!message || message.role !== 'assistant') continue
+    const text = message.content.trim()
+    if (text) return text
+  }
+
+  return ''
+}
+
+/**
+ * Command palette shown above the composer while the draft starts with a
+ * slash. Tab cycles the highlight, Enter runs the active command.
+ */
+function CommandMenu({
+  commands,
+  activeName,
+  onSelect,
+  onHover,
+}: {
+  commands: readonly ChatCommand[]
+  activeName: string | null
+  onSelect: (command: ChatCommand) => void
+  onHover: (command: ChatCommand) => void
+}) {
+  return (
+    <div
+      role="group"
+      aria-label="Chat commands"
+      className="absolute inset-x-0 bottom-full z-20 mb-2 overflow-hidden rounded-lg border border-border bg-card shadow-lg shadow-(--shadow-soft)"
+    >
+      {commands.map((command, index) => (
+        <button
+          key={command.name}
+          type="button"
+          aria-current={command.name === activeName ? 'true' : undefined}
+          // Keep the caret in the composer while picking with the mouse.
+          onMouseDown={(event) => event.preventDefault()}
+          onMouseEnter={() => onHover(command)}
+          onClick={() => onSelect(command)}
+          className={cn(
+            'flex w-full items-baseline gap-3 px-4 py-2 text-left transition-colors',
+            index === 0 ? '' : 'border-t border-border/60',
+            command.name === activeName ? 'bg-secondary' : 'hover:bg-secondary/60',
+          )}
+        >
+          <span className="min-w-16 font-mono text-[12px] font-semibold text-ring">
+            /{command.name}
+          </span>
+          <span className="text-[12px] leading-[1.4] text-muted-foreground">
+            {command.description}
+          </span>
+        </button>
+      ))}
+    </div>
+  )
 }
 
 /**
@@ -535,15 +604,25 @@ export function ChatPanel({
   onNewThread,
   onSend,
   onCancel,
+  onNavigate,
   onApproval,
   onCreateProject,
 }: ChatPanelProps) {
+  const { preference, setPreference } = useTheme()
   const [draft, setDraft] = useState('')
   const [awayFromBottom, setAwayFromBottom] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
+  const [commandOutput, setCommandOutput] = useState<string | null>(null)
+  const [highlighted, setHighlighted] = useState<string | null>(null)
   const historyRef = useRef<HTMLDivElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const composerRef = useRef<HTMLFormElement>(null)
+  const matchingCommands = matchingChatCommands(draft)
+  const activeCommandName =
+    matchingCommands.find((command) => command.name === highlighted)?.name ??
+    matchingCommands[0]?.name ??
+    null
   // Follow the stream only while the user is at the bottom; scrolling up
   // to read must not be undone by the next token.
   const stickToBottom = useRef(true)
@@ -642,10 +721,109 @@ export function ChatPanel({
     )
   }
 
+  /**
+   * Runs a slash command locally. Commands never reach `onSend`, so the agent
+   * only sees real prompts and the transcript stays clean.
+   */
+  const runCommand = (command: ChatCommand) => {
+    setDraft('')
+    setCommandOutput(null)
+    setHighlighted(null)
+
+    switch (command.name) {
+      case 'clear':
+        if (running || busyElsewhere) {
+          setCommandOutput('Stop the run before starting a new conversation.')
+          return
+        }
+        onNewThread()
+        return
+      case 'help':
+        setCommandOutput(chatCommandsHelp())
+        return
+      case 'stop':
+        if (running) onCancel()
+        else setCommandOutput('Nothing is running right now.')
+        return
+      case 'copy': {
+        const reply = lastAssistantText(messages)
+        if (!reply) {
+          setCommandOutput('There is no reply to copy yet.')
+          return
+        }
+        if (!navigator.clipboard) {
+          setCommandOutput('The clipboard is not available.')
+          return
+        }
+        void navigator.clipboard.writeText(reply).then(
+          () => setCommandOutput('Last reply copied to the clipboard.'),
+          () => setCommandOutput('The reply could not be copied.'),
+        )
+        return
+      }
+      case 'dark':
+      case 'light':
+      case 'system': {
+        if (preference === command.name) {
+          setCommandOutput(`The ${command.name} theme is already on.`)
+          return
+        }
+        const node = composerRef.current
+        if (node) setThemePreferenceFrom(node, command.name)
+        else setPreference(command.name)
+        return
+      }
+      case 'overview':
+        onNavigate('overview')
+        return
+      case 'diagrams':
+        onNavigate('diagrams')
+        return
+      case 'observability':
+        onNavigate('observability')
+        return
+      case 'actions':
+        onNavigate('actions')
+        return
+      case 'permissions':
+        onNavigate('permissions')
+        return
+      case 'settings':
+        onNavigate('settings')
+        return
+    }
+  }
+
   const submit = () => {
     const text = draft.trim()
-    if (!text || running || busyElsewhere) return
+    if (!text) return
+    // A lone slash only opens the command menu; Enter should not send it.
+    if (text === '/') return
+
+    const resolution = resolveChatCommand(text)
+    if (resolution) {
+      if (resolution.type === 'run') {
+        runCommand(resolution.command)
+        return
+      }
+      // An ambiguous prefix runs the highlighted entry when the menu is open.
+      const picked =
+        matchingCommands.find((command) => command.name === highlighted) ??
+        matchingCommands[0]
+      if (picked) {
+        runCommand(picked)
+        return
+      }
+      setDraft('')
+      setCommandOutput(
+        `Unknown command ${resolution.input}. Type /help to see the available commands.`,
+      )
+      return
+    }
+
+    if (running || busyElsewhere) return
     stickToBottom.current = true
+    setCommandOutput(null)
     onSend(text)
     setDraft('')
   }
@@ -656,6 +834,41 @@ export function ChatPanel({
   }
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    // Tab picks from the open command menu: it cycles the highlight when the
+    // prefix matches several commands, and runs the only match at once.
+    if (
+      event.key === 'Tab' &&
+      !event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      matchingCommands.length > 0
+    ) {
+      const only = matchingCommands.length === 1
+      // Shift+Tab walks backwards; with a single match it keeps the normal
+      // focus move so the user can still leave the composer.
+      if (only && event.shiftKey) return
+
+      event.preventDefault()
+      if (only) {
+        runCommand(matchingCommands[0]!)
+        return
+      }
+
+      const current = matchingCommands.findIndex(
+        (command) => command.name === activeCommandName,
+      )
+      const step = event.shiftKey ? -1 : 1
+      const nextIndex =
+        current === -1
+          ? step === 1
+            ? 0
+            : matchingCommands.length - 1
+          : (current + step + matchingCommands.length) %
+            matchingCommands.length
+      setHighlighted(matchingCommands[nextIndex]!.name)
+      return
+    }
+
     // An Enter that confirms an IME candidate ends the composition, not the
     // message.
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -849,12 +1062,37 @@ export function ChatPanel({
           aria-hidden="true"
           className="pointer-events-none absolute inset-x-0 -top-10 h-10 bg-gradient-to-t from-background to-transparent"
         />
-        <form onSubmit={handleSubmit} className="relative mx-auto w-full max-w-3xl">
+        <form
+          ref={composerRef}
+          onSubmit={handleSubmit}
+          className="relative mx-auto w-full max-w-3xl"
+        >
+          {matchingCommands.length > 0 && !busyElsewhere && (
+            <CommandMenu
+              commands={matchingCommands}
+              activeName={activeCommandName}
+              onSelect={runCommand}
+              onHover={(command) => setHighlighted(command.name)}
+            />
+          )}
+          {commandOutput && (
+            <div
+              role="status"
+              className="mb-2 max-h-60 overflow-y-auto rounded-lg border border-border bg-card px-4 py-3 text-[12px] leading-5 whitespace-pre-line text-muted-foreground shadow-lg shadow-(--shadow-soft)"
+            >
+              {commandOutput}
+            </div>
+          )}
           <div className="rounded-xl border border-border bg-card shadow-lg shadow-(--shadow-soft) transition-colors focus-within:border-ring/40 focus-within:shadow-(--shadow-lift)">
             <textarea
               ref={textareaRef}
               value={draft}
-              onChange={(event) => setDraft(event.target.value)}
+              onChange={(event) => {
+                setDraft(event.target.value)
+                // Command output belongs to the last command, not to the next
+                // draft the user starts typing.
+                if (commandOutput) setCommandOutput(null)
+              }}
               onKeyDown={handleKeyDown}
               rows={1}
               disabled={busyElsewhere}
@@ -923,8 +1161,8 @@ export function ChatPanel({
             </div>
           </div>
           <p className="mt-2.5 text-center text-[11px] leading-4 text-muted-foreground">
-            Rig is a demo. The live agent will ask for approval before changing
-            infrastructure.
+            Type / for commands. Rig is a demo; the live agent will ask for
+            approval before changing infrastructure.
           </p>
         </form>
       </div>
