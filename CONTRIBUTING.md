@@ -83,7 +83,7 @@ apps/web/          landing and user portal
 apps/backoffice/   admin console
 apps/desktop/      Electron harness
 packages/shared/   types, event protocol, permissions parser, mock agent
-tools/             Go read-only workspace tools (rig-fs)
+tools/             one Go tool per directory (rig-list-directory, rig-ssh-*, ...)
 examples/          checkout-lab mock target
 scripts/           dev runner and checks
 ```

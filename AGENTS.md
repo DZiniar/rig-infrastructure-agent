@@ -69,33 +69,48 @@ still blocks deploy.
 - A run is persisted before streaming and finalized in one batch.
 - The renderer is sandboxed (`contextIsolation`, `sandbox`, no `nodeIntegration`)
   and talks only through the typed preload bridge.
-- `render_chart` is a pure Python tool: it validates a title, unit, kind and up
-  to 24 points, then emits a `chart` event. The desktop draws the spec itself;
-  never accept SVG or markup from the model. Saved charts live in `run_event`
-  and are read back through `GET /api/projects/:projectId/charts`, which the
-  Overview page loads.
+- `render_chart` and `render_stats` are pure Python tools: they validate the
+  spec, then emit a `chart` or `stats` event. Charts are bar, line, area or pie
+  with up to 24 points; metric tiles are one to eight preformatted values. The
+  desktop draws the spec itself; never accept SVG or markup from the model.
+  Saved charts and tiles live in `run_event` and are read back through
+  `GET /api/projects/:projectId/charts` and `/stats`, which the Overview page
+  loads. The Overview has no mock content: every card there was saved by the
+  agent.
 - The read tool rejects paths outside the workspace unless
   `.rig/permissions.json` allows external reads, and always rejects `.env` and
-  private keys. `write_file` exists only with `write.workspace`, stays inside
-  the root and refuses secrets, `.git` and symlinks.
+  private keys. `write_file` stays inside the root and refuses secrets, `.git`
+  and symlinks.
+- Capability-gated tools (`write_file`, `run_command`, `ssh_*`, `infra_*`,
+  `docker_*`) are bound even when their switch is off, but fail closed with an
+  error that points the model at `request_permission`. That tool always asks the
+  user, regardless of the approval policy; allow once grants the capability for
+  the current run, and allow forever persists the switch in
+  `.rig/permissions.json` through desktop main before the agent continues.
 - Every `write_file` and `run_command` call pauses for an approval and fails
   closed on deny, timeout, cancel or disconnect; only the approval ID and the
   decision travel back, never the frozen arguments.
-- `run_command` exists only with `exec.enabled` and a non-empty command list;
-  it never uses a shell, inherits no stdin, and refuses paths, sudo, shells,
-  env and xargs on both the desktop and agent sides.
-- `ssh_*` tools exist only with a complete `ssh` block in
-  `.rig/permissions.json`. `rig-ssh` checks host keys against `known_hosts`,
+- `run_command` only accepts the project's command allowlist; it never uses a
+  shell, inherits no stdin, and refuses paths, sudo, shells, env and xargs on
+  both the desktop and agent sides. `ssh_run_command` shares the allowlist but
+  may run `sudo` when the remote host allows it without a password prompt. With
+  an empty list it fails closed and asks the model to request `exec` plus the
+  bare command names.
+- `ssh_*` tools are bound whenever the `rig-ssh-*` binaries exist; without a
+  complete `ssh` block they fail closed and point at `request_permission`. The
+  agent may propose the target itself (`ssh_host`, `ssh_user`, `ssh_workspace`,
+  optional port, key and known_hosts), and the user approves the exact target
+  once or permanently. The `rig-ssh-*` tools check host keys against `known_hosts`,
   never accepts a password, uses SFTP for files, keeps every path inside the
   remote workspace and refuses secrets. Remote writes and commands are separate
   switches, reuse the approval cards, and commands reuse `exec.commands`.
 - Host inventory (`infra_*`) exists only with `infra.enabled`, and Docker
   (`docker_*`) only with `infra.enabled` and `infra.docker`. Both are read-only:
-  `rig-infra` reads `/proc`, `/sys` and systemd, while `rig-docker` issues only
+  `rig-infra-*` reads `/proc`, `/sys` and systemd, while `rig-docker-*` issues only
   GET requests to the Docker Engine API and drops `Config.Env` from inspect.
   Neither tool writes, runs a shell or accepts arbitrary commands.
 - The SSH session is memory-only in desktop main and is verified with
-  `rig-ssh check` at onboarding, on project open and before a run; it is never
+  `rig-ssh-check` at onboarding, on project open and before a run; it is never
   assumed from the saved file. The chat banner shows connected, connecting and
   failed states with reconnect and disconnect. A target change or sign-out
   drops the session; the permissions file is the only persisted state.
