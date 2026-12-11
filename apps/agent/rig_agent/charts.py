@@ -47,9 +47,12 @@ class RenderChartInput(BaseModel):
     unit: ChartUnit = Field(
         description="Unit shown under the title, for example 'USD' or 'requests/s'."
     )
-    kind: Literal["bar", "line"] = Field(
+    kind: Literal["bar", "line", "area", "pie"] = Field(
         default="bar",
-        description="Bar for categories, line for an ordered series.",
+        description=(
+            "Bar for categories, line for an ordered series, area for a "
+            "filled trend and pie for a small share breakdown."
+        ),
     )
     points: list[ChartPoint] = Field(
         min_length=1,
@@ -89,7 +92,8 @@ def chart_summary(spec: dict[str, Any]) -> str:
     return (
         f'Rendered a {kind} chart "{spec.get("title")}" in '
         f'{spec.get("unit")} with {count} {noun}. The chart appears in '
-        "the reply and on the project Overview."
+        "the reply and on the project Overview. Use render_stats for a row of "
+        "headline metric tiles instead."
     )
 
 
@@ -106,7 +110,7 @@ def build_chart_tool(
         title: str,
         unit: str,
         points: list[ChartPoint],
-        kind: Literal["bar", "line"] = "bar",
+        kind: Literal["bar", "line", "area", "pie"] = "bar",
         description: str | None = None,
     ) -> str:
         payload = RenderChartInput(
@@ -119,6 +123,8 @@ def build_chart_tool(
         for point in payload.points:
             if not math.isfinite(point.value):
                 raise ValueError(f'Point "{point.label}" has a non-finite value.')
+        if payload.kind == "pie" and any(point.value <= 0 for point in payload.points):
+            raise ValueError("A pie chart needs positive values for every slice.")
         spec = chart_spec(payload)
         if emit is not None:
             emit({"type": "chart", "chart": spec})
@@ -128,12 +134,12 @@ def build_chart_tool(
         coroutine=render_chart,
         name=CHART_TOOL_NAME,
         description=(
-            "Draw a bar or line chart in the reply and save it to the project "
-            "Overview. Use it when the answer compares numbers: spend by "
-            "service, CPU over time, replicas per pool. Use only values that "
-            "came from tool output, the user's message or the project context; "
-            "never invent numbers. Bar suits categories, line suits an ordered "
-            "series. At most 24 points."
+            "Draw a chart in the reply and save it to the project Overview. "
+            "Use it when the answer compares numbers: spend by service, CPU "
+            "over time, replicas per pool. Use only values that came from tool "
+            "output, the user's message or the project context; never invent "
+            "numbers. Bar suits categories, line an ordered series, area a "
+            "filled trend and pie a small share breakdown. At most 24 points."
         ),
         args_schema=RenderChartInput,
     )

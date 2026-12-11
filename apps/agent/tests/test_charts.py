@@ -58,6 +58,18 @@ class ChartSpecTests(unittest.TestCase):
                 title="x", unit="y", points=[{"label": "a", "value": float("inf")}]
             )
 
+    def test_accepts_area_and_pie_kinds(self) -> None:
+        for kind in ("area", "pie"):
+            spec = chart_spec(
+                RenderChartInput(
+                    title="Spend",
+                    unit="USD",
+                    kind=kind,
+                    points=[{"label": "compute", "value": 10}],
+                )
+            )
+            self.assertEqual(spec["kind"], kind)
+
     def test_summary_names_the_chart(self) -> None:
         summary = chart_summary(
             {
@@ -95,3 +107,18 @@ class ChartToolTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(events[0]["chart"]["title"], "Spend by service")
         self.assertEqual(len(events[0]["chart"]["points"]), 2)
         self.assertIn("Spend by service", result)
+
+    async def test_pie_needs_positive_values(self) -> None:
+        events: list[dict] = []
+        tool = build_chart_tool(events.append)
+
+        with self.assertRaises(ValueError):
+            await tool.ainvoke(
+                {
+                    "title": "Mix",
+                    "unit": "USD",
+                    "kind": "pie",
+                    "points": [{"label": "compute", "value": 0}],
+                }
+            )
+        self.assertEqual(events, [])
