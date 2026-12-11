@@ -255,8 +255,12 @@ the project has no folder yet.
 `render_diagram` draws UML-style diagrams the same way: nodes and arrows as
 data, never SVG. Flow diagrams show boxes and dependencies, class diagrams add
 fields and methods, and sequence diagrams show participants and ordered
-messages. Every diagram is saved to the project's run log and listed on the
-Diagrams page, again with no mock content. Each diagram has a stable id.
+messages. The desktop ranks nodes in the direction of the arrows, spaces the
+layers, routes arrows around the boxes and labels every edge, so the model
+only supplies short labels and structure; the prompt asks for four to eight
+nodes and forward arrows instead of one crowded picture. Every diagram is saved
+to the project's run log and listed on the Diagrams page, again with no mock
+content. Each diagram has a stable id.
 `read_diagrams` returns those saved specs as JSON, so the agent can extend an
 earlier diagram instead of guessing what it contained; passing the same id to
 `render_diagram` updates the saved version in place.

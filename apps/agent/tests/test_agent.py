@@ -235,6 +235,8 @@ class PromptTests(unittest.TestCase):
         prompt = system_prompt(tools_available=True, charts=True)
         self.assertIn(RIG_CHART_PROMPT, prompt)
         self.assertIn(RIG_DIAGRAM_PROMPT, prompt)
+        self.assertIn("four to eight nodes", prompt)
+        self.assertIn("Avoid cycles", prompt)
 
         no_folder = system_prompt(tools_available=False, charts=True)
         self.assertIn(RIG_CHART_PROMPT, no_folder)

@@ -74,7 +74,10 @@ still blocks deploy.
   Charts are bar, line, area or pie with up to 24 points; metric tiles are one
   to eight preformatted values; diagrams are flow, class or sequence graphs
   with up to 16 nodes and 32 arrows. The desktop draws every spec itself; never
-  accept SVG or markup from the model. `read_diagrams` returns the project's
+  accept SVG or markup from the model. It ranks nodes in arrow order, spaces
+  layers, routes arrows and sizes the viewBox on its own, so the model only
+  supplies data and short labels; the prompt asks for four to eight nodes and
+  forward arrows. `read_diagrams` returns the project's
   saved diagram specs, including their ids, as JSON; the desktop loads them
   from the run log before each run and sends them with the request. Passing an
   existing id to `render_diagram` replaces that diagram in place, so the

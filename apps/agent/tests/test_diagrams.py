@@ -144,6 +144,13 @@ class DiagramSpecTests(unittest.TestCase):
 
 
 class DiagramToolTests(unittest.IsolatedAsyncioTestCase):
+    def test_tool_description_teaches_a_readable_diagram(self) -> None:
+        render_tool, _ = build_diagram_tools()
+        description = render_tool.description or ""
+        self.assertIn("four to eight nodes", description)
+        self.assertIn("avoid cycles", description)
+        self.assertIn("POST /checkout", description)
+
     async def test_emits_one_diagram_event_and_returns_a_summary(self) -> None:
         events: list[dict] = []
         render_tool, _ = build_diagram_tools(events.append)
