@@ -21,13 +21,13 @@ from fastapi.responses import StreamingResponse
 from langchain_core.messages import AIMessage, HumanMessage
 from pydantic import BaseModel, Field
 
-from .agents import project_context, system_prompt
+from .agents import project_context, saved_visuals_context, system_prompt
 from .approvals import ApprovalBroker, approval_policy
-from .charts import build_chart_tool
+from .charts import build_chart_tools
 from .config import settings
 from .diagrams import build_diagram_tools
 from .graph import build_graph, build_model
-from .stats import build_stats_tool
+from .stats import build_stats_tools
 from .tools import (
     build_workspace_tools,
     check_ssh_target,
@@ -118,6 +118,8 @@ class RunRequest(BaseModel):
     history: list[Turn] = Field(default_factory=list)
     project: ProjectContext | None = None
     diagrams: list[dict[str, Any]] = Field(default_factory=list)
+    charts: list[dict[str, Any]] = Field(default_factory=list)
+    stats: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class SshCheckRequest(BaseModel):
@@ -425,13 +427,15 @@ async def run_agent(body: RunRequest, request: Request) -> AsyncIterator[bytes]:
         run_id=body.runId,
         approve=broker.request,
     )
-    chart_tool = build_chart_tool(emit)
-    stats_tool = build_stats_tool(emit)
+    chart_tool, read_charts_tool = build_chart_tools(emit, body.charts)
+    stats_tool, read_stats_tool = build_stats_tools(emit, body.stats)
     diagram_tool, read_diagrams_tool = build_diagram_tools(emit, body.diagrams)
     tools = [
         chart_tool,
         stats_tool,
         diagram_tool,
+        read_charts_tool,
+        read_stats_tool,
         read_diagrams_tool,
         *(spec.tool for spec in specs),
     ]
@@ -439,6 +443,8 @@ async def run_agent(body: RunRequest, request: Request) -> AsyncIterator[bytes]:
         chart_tool.name: "read",
         stats_tool.name: "read",
         diagram_tool.name: "read",
+        read_charts_tool.name: "read",
+        read_stats_tool.name: "read",
         read_diagrams_tool.name: "read",
     }
     workspace_read, external_read = read_permissions(permissions_payload)
@@ -463,6 +469,9 @@ async def run_agent(body: RunRequest, request: Request) -> AsyncIterator[bytes]:
         docker_enabled=docker_enabled,
         permission_requests=True,
         charts=True,
+        saved_visuals=saved_visuals_context(
+            body.diagrams, body.charts, body.stats
+        ),
     )
     if context:
         prompt = f"{prompt}\n\n{context}"

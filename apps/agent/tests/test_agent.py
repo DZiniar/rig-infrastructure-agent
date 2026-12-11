@@ -15,10 +15,12 @@ from rig_agent.agents import (
     RIG_EXTERNAL_READ_PROMPT,
     RIG_NO_TOOLS_PROMPT,
     RIG_PERMISSION_PROMPT,
+    RIG_SAVED_VISUALS_PROMPT,
     RIG_SSH_PROMPT,
     RIG_SSH_SETUP_PROMPT,
     RIG_TOOLS_PROMPT,
     project_context,
+    saved_visuals_context,
     system_prompt,
 )
 from rig_agent.app import (
@@ -248,6 +250,76 @@ class PromptTests(unittest.TestCase):
         self.assertIn(RIG_PERMISSION_PROMPT, prompt)
         self.assertIn("call request_permission as your next action in the same turn", prompt)
         self.assertIn("Do not announce a request in prose", prompt)
+
+    def test_saved_visuals_summary_is_readable_without_tools(self) -> None:
+        context = saved_visuals_context(
+            [
+                {
+                    "id": "d-flow",
+                    "title": "Checkout architecture",
+                    "kind": "flow",
+                    "nodes": [
+                        {"id": "web", "label": "Web app", "kind": "actor"},
+                        {
+                            "id": "api",
+                            "label": "Checkout API",
+                            "kind": "service",
+                            "detail": "payments",
+                        },
+                        {"id": "db", "label": "Orders", "kind": "database"},
+                    ],
+                    "edges": [
+                        {"from": "web", "to": "api", "label": "HTTPS"},
+                        {"from": "api", "to": "db", "label": "SQL"},
+                    ],
+                }
+            ],
+            [
+                {
+                    "title": "Spend by service",
+                    "unit": "USD",
+                    "kind": "bar",
+                    "points": [{"label": "compute", "value": 412.8}],
+                }
+            ],
+            [
+                {
+                    "title": "Cluster",
+                    "items": [
+                        {
+                            "label": "Availability",
+                            "value": "99.98%",
+                            "hint": "30 days",
+                            "trend": "up",
+                            "change": "6.2%",
+                        }
+                    ],
+                }
+            ],
+        )
+
+        self.assertIn("Checkout architecture", context)
+        self.assertIn("id d-flow", context)
+        self.assertIn("Web app [actor]", context)
+        self.assertIn("web -> api (HTTPS)", context)
+        self.assertIn("compute=412.8", context)
+        self.assertIn("Availability=99.98%", context)
+        self.assertIn("6.2%", context)
+
+    def test_saved_visuals_summary_handles_an_empty_project(self) -> None:
+        self.assertEqual(
+            saved_visuals_context([], [], []),
+            "Saved project visuals: none yet.",
+        )
+
+    def test_prompt_includes_saved_visuals(self) -> None:
+        prompt = system_prompt(
+            tools_available=True,
+            charts=True,
+            saved_visuals="Saved project visuals: none yet.",
+        )
+        self.assertIn(RIG_SAVED_VISUALS_PROMPT, prompt)
+        self.assertIn("Saved project visuals: none yet.", prompt)
 
     def test_context_without_name_is_empty(self) -> None:
         self.assertEqual(

@@ -886,15 +886,22 @@ async function streamReply(
   try {
     // Prefer the live LangGraph service. It may be down or missing a key;
     // in that case fall back to the mock before anything reached the UI.
-    // Earlier diagrams travel with the request so the agent can read them
-    // back with read_diagrams before drawing a new one.
+    // Earlier diagrams and visuals travel with the request: the agent gets a
+    // compact summary in its prompt and can read the full specs back with
+    // read_diagrams, read_charts and read_stats before drawing a new one.
     let diagrams = request.diagrams ?? []
+    let charts = request.charts ?? []
+    let stats = request.stats ?? []
     try {
-      diagrams = await listProjectDiagrams(project.id)
+      ;[diagrams, charts, stats] = await Promise.all([
+        listProjectDiagrams(project.id),
+        listProjectCharts(project.id),
+        listProjectStats(project.id),
+      ])
     } catch (error) {
-      console.warn('Could not load the saved diagrams:', error)
+      console.warn('Could not load the saved project visuals:', error)
     }
-    const agentRequest: ChatRequest = { ...request, diagrams }
+    const agentRequest: ChatRequest = { ...request, diagrams, charts, stats }
     let useMock = false
     try {
       for await (const event of streamAgentRun(

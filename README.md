@@ -261,9 +261,14 @@ only supplies short labels and structure; the prompt asks for four to eight
 nodes and forward arrows instead of one crowded picture. Every diagram is saved
 to the project's run log and listed on the Diagrams page, again with no mock
 content. Each diagram has a stable id.
-`read_diagrams` returns those saved specs as JSON, so the agent can extend an
-earlier diagram instead of guessing what it contained; passing the same id to
-`render_diagram` updates the saved version in place.
+
+Before every run the desktop loads the project's saved diagrams, charts and
+metric tiles and sends them with the request. The agent gets a compact summary
+of that baseline in its system prompt, so it can answer a question the visuals
+already cover without calling a tool, and `read_diagrams`, `read_charts` and
+`read_stats` return the full specs as JSON when it needs exact values or older
+items. Passing an existing diagram id to `render_diagram` updates the saved
+version in place instead of duplicating it.
 
 An SSH target lives in the same project file. Add the host key first
 (`ssh-keyscan -H deploy.example.com >> ~/.ssh/known_hosts`), then enable it from

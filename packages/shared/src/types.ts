@@ -322,6 +322,10 @@ export type ChatRequest = {
   assistantMessageId: string
   /** Diagrams already saved for the project, so the agent can read them back. */
   diagrams?: ProjectDiagram[]
+  /** Charts already saved for the project, newest first. */
+  charts?: ProjectChart[]
+  /** Metric tile groups already saved for the project, newest first. */
+  stats?: ProjectStats[]
 }
 
 export type ChatEventEnvelope = {

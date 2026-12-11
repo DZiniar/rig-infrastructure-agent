@@ -1,13 +1,16 @@
 """Tests for the chart tool and its event contract."""
 
+import json
 import unittest
 
 from pydantic import ValidationError
 
 from rig_agent.charts import (
     CHART_TOOL_NAME,
+    READ_CHARTS_TOOL_NAME,
     RenderChartInput,
     build_chart_tool,
+    build_chart_tools,
     chart_spec,
     chart_summary,
 )
@@ -107,6 +110,39 @@ class ChartToolTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(events[0]["chart"]["title"], "Spend by service")
         self.assertEqual(len(events[0]["chart"]["points"]), 2)
         self.assertIn("Spend by service", result)
+
+    async def test_read_tool_returns_saved_and_new_charts(self) -> None:
+        existing = [
+            {
+                "title": "Old spend",
+                "unit": "USD",
+                "kind": "bar",
+                "points": [{"label": "compute", "value": 10}],
+            }
+        ]
+        render_tool, read_tool = build_chart_tools(None, existing)
+
+        before = json.loads(await read_tool.ainvoke({}))
+        self.assertEqual(before["count"], 1)
+        self.assertEqual(before["charts"][0]["title"], "Old spend")
+
+        await render_tool.ainvoke(
+            {
+                "title": "New spend",
+                "unit": "USD",
+                "points": [{"label": "storage", "value": 4}],
+            }
+        )
+
+        after = json.loads(await read_tool.ainvoke({"limit": 1}))
+        self.assertEqual(after["count"], 1)
+        self.assertEqual(after["saved"], 2)
+        self.assertEqual(after["charts"][0]["title"], "New spend")
+        self.assertEqual(read_tool.name, READ_CHARTS_TOOL_NAME)
+
+        found = json.loads(await read_tool.ainvoke({"title": "old"}))
+        self.assertEqual(found["count"], 1)
+        self.assertEqual(found["charts"][0]["title"], "Old spend")
 
     async def test_pie_needs_positive_values(self) -> None:
         events: list[dict] = []

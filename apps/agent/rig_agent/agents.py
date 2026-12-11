@@ -209,6 +209,144 @@ RIG_NO_TOOLS_PROMPT = (
     "cannot see a file or run a command."
 )
 
+RIG_SAVED_VISUALS_PROMPT = (
+    "The project's saved diagrams, charts and metric tiles are summarised "
+    "below. They are the baseline infrastructure picture the user already has, "
+    "so answer questions they cover directly from this block, without calling "
+    "a tool, and name the visual you used. The block lists the newest items; "
+    "call read_diagrams, read_charts or read_stats for the full JSON or for "
+    "older items. When a question needs a visual that is missing, inspect the "
+    "project with the available tools and save a baseline with render_diagram, "
+    "render_chart or render_stats so later runs start with it. Never describe "
+    "a visual that is not in this block or in tool output."
+)
+
+MAX_VISUALS_PER_KIND = 12
+
+
+def _one_line(value: Any, limit: int = 160) -> str:
+    text = " ".join(str(value or "").split())
+    return text if len(text) <= limit else f"{text[: limit - 1].rstrip()}…"
+
+
+def _format_diagram(spec: dict[str, Any]) -> str:
+    title = _one_line(spec.get("title"), 120)
+    kind = spec.get("kind", "flow")
+    identifier = _one_line(spec.get("id"), 40)
+    nodes: list[str] = []
+    for node in spec.get("nodes", [])[:16]:
+        label = _one_line(node.get("label") or node.get("id"), 80)
+        extras = [
+            _one_line(value, 80)
+            for value in (node.get("kind"), node.get("detail"))
+            if value
+        ]
+        nodes.append(f"{label} [{'; '.join(extras)}]" if extras else label)
+    edges: list[str] = []
+    for edge in spec.get("edges", [])[:32]:
+        edge_text = f'{edge.get("from")} -> {edge.get("to")}'
+        if edge.get("label"):
+            edge_text += f' ({_one_line(edge.get("label"), 80)})'
+        if edge.get("style") == "dashed":
+            edge_text += " dashed"
+        edges.append(edge_text)
+    links = "messages" if kind == "sequence" else "arrows"
+    head = f'- "{title}" ({kind}, id {identifier})'
+    details: list[str] = []
+    if nodes:
+        details.append(f'nodes: {", ".join(nodes)}')
+    if edges:
+        details.append(f'{links}: {", ".join(edges)}')
+    return f"{head}: {'; '.join(details)}" if details else head
+
+
+def _format_chart(spec: dict[str, Any]) -> str:
+    title = _one_line(spec.get("title"), 120)
+    kind = spec.get("kind", "bar")
+    unit = _one_line(spec.get("unit"), 40)
+    points = [
+        f'{_one_line(point.get("label"), 80)}={point.get("value")}'
+        for point in spec.get("points", [])[:24]
+    ]
+    return f'- "{title}" ({kind}, {unit}): {", ".join(points)}'
+
+
+def _format_stats(spec: dict[str, Any]) -> str:
+    title = _one_line(spec.get("title"), 120)
+    items: list[str] = []
+    for item in spec.get("items", [])[:8]:
+        label = _one_line(item.get("label"), 40)
+        value = _one_line(item.get("value"), 24)
+        extras = [
+            _one_line(part, 80)
+            for part in (
+                item.get("hint"),
+                (
+                    f'{item.get("trend")} {item.get("change") or ""}'.strip()
+                    if item.get("trend")
+                    else ""
+                ),
+            )
+            if part
+        ]
+        entry = f"{label}={value}"
+        if extras:
+            entry += f" ({'; '.join(extras)})"
+        items.append(entry)
+    name = f'"{title}"' if title else "Metric tiles"
+    return f"- {name}: {'; '.join(items)}"
+
+
+def saved_visuals_context(
+    diagrams: list[dict[str, Any]] | None,
+    charts: list[dict[str, Any]] | None,
+    stats: list[dict[str, Any]] | None,
+) -> str:
+    """A compact, model-readable summary of the project's saved visuals.
+
+    The full specs also travel to the read tools; this block is what the model
+    sees before its first token, so it can answer an infrastructure question
+    without a tool call.
+    """
+    diagrams = diagrams or []
+    charts = charts or []
+    stats = stats or []
+    if not diagrams and not charts and not stats:
+        return "Saved project visuals: none yet."
+
+    lines = ["Saved project visuals (newest first):"]
+    sections = (
+        (
+            "Diagrams",
+            [
+                _format_diagram(spec)
+                for spec in diagrams[:MAX_VISUALS_PER_KIND]
+            ],
+            len(diagrams),
+        ),
+        (
+            "Charts",
+            [_format_chart(spec) for spec in charts[:MAX_VISUALS_PER_KIND]],
+            len(charts),
+        ),
+        (
+            "Metric tiles",
+            [_format_stats(spec) for spec in stats[:MAX_VISUALS_PER_KIND]],
+            len(stats),
+        ),
+    )
+    for name, entries, total in sections:
+        if not entries:
+            continue
+        lines.append(f"{name}:")
+        lines.extend(entries)
+        if total > len(entries):
+            lines.append(
+                f"(showing the newest {len(entries)} of {total}; use the read "
+                "tools for the rest)"
+            )
+    return "\n".join(lines)
+
 
 def system_prompt(
     *,
@@ -223,6 +361,7 @@ def system_prompt(
     docker_enabled: bool = False,
     permission_requests: bool = False,
     charts: bool = False,
+    saved_visuals: str | None = None,
 ) -> str:
     """The full system prompt for one run."""
     commands = exec_commands or []
@@ -275,6 +414,9 @@ def system_prompt(
     if charts:
         parts.append(RIG_CHART_PROMPT)
         parts.append(RIG_DIAGRAM_PROMPT)
+    if saved_visuals is not None:
+        parts.append(RIG_SAVED_VISUALS_PROMPT)
+        parts.append(saved_visuals)
 
     if not parts:
         parts.append(RIG_NO_TOOLS_PROMPT)

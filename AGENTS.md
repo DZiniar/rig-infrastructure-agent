@@ -77,15 +77,17 @@ still blocks deploy.
   accept SVG or markup from the model. It ranks nodes in arrow order, spaces
   layers, routes arrows and sizes the viewBox on its own, so the model only
   supplies data and short labels; the prompt asks for four to eight nodes and
-  forward arrows. `read_diagrams` returns the project's
-  saved diagram specs, including their ids, as JSON; the desktop loads them
-  from the run log before each run and sends them with the request. Passing an
-  existing id to `render_diagram` replaces that diagram in place, so the
-  Diagrams page shows one newest version instead of duplicates. Saved charts,
-  tiles and diagrams live in `run_event` and are read back through
-  `GET /api/projects/:projectId/charts`, `/stats` and `/diagrams`, which the
-  Overview and Diagrams pages load. Neither page has mock content: every card
-  there was saved by the agent.
+  forward arrows. The desktop loads saved diagrams, charts and tiles from the
+  run log before each run and sends them with the request. The system prompt
+  carries a compact summary of that baseline, so the agent can answer a
+  covered infrastructure question without a tool; `read_diagrams`,
+  `read_charts` and `read_stats` return the full specs as JSON when it needs
+  exact values or older items. Passing an existing id to `render_diagram`
+  replaces that diagram in place, so the Diagrams page shows one newest version
+  instead of duplicates. Saved charts, tiles and diagrams live in `run_event`
+  and are read back through `GET /api/projects/:projectId/charts`, `/stats` and
+  `/diagrams`, which the Overview and Diagrams pages load. Neither page has
+  mock content: every card there was saved by the agent.
 - The read tool rejects paths outside the workspace unless
   `.rig/permissions.json` allows external reads, and always rejects `.env` and
   private keys. `write_file` stays inside the root and refuses secrets, `.git`
