@@ -20,10 +20,8 @@ import {
   Loader2,
   MessageSquare,
   Network,
-  PlugZap,
   Plus,
   Radar,
-  RefreshCw,
   Rocket,
   Sparkles,
   Square,
@@ -519,100 +517,6 @@ function EmptyState({
   )
 }
 
-function SshBanner({
-  session,
-  onReconnect,
-  onDisconnect,
-}: {
-  session: SshSession
-  onReconnect?: () => void
-  onDisconnect?: () => void
-}) {
-  if (session.status === 'disconnected') return null
-
-  const connected = session.status === 'connected'
-  const pending = session.status === 'connecting'
-  const target = `${session.user}@${session.host}:${session.port}`
-
-  return (
-    <div
-      role="status"
-      aria-live="polite"
-      className={cn(
-        'flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b px-5 py-2 text-[12px]',
-        connected
-          ? 'border-ring/30 bg-ring/10 text-foreground'
-          : pending
-            ? 'border-border/70 bg-secondary/40 text-muted-foreground'
-            : 'border-destructive/35 bg-destructive/10 text-danger-text',
-      )}
-    >
-      <span className="flex min-w-0 items-center gap-2">
-        <span
-          className={cn(
-            'grid size-6 shrink-0 place-items-center rounded-md border',
-            connected
-              ? 'border-ring/35 bg-ring/10 text-ring'
-              : pending
-                ? 'border-border/70 bg-background/50 text-muted-foreground'
-                : 'border-destructive/35 bg-destructive/10 text-destructive',
-          )}
-        >
-          {pending ? (
-            <Loader2 className="size-3.5 animate-spin" />
-          ) : connected ? (
-            <PlugZap className="size-3.5" />
-          ) : (
-            <AlertTriangle className="size-3.5" />
-          )}
-        </span>
-        <span className="font-medium">
-          {connected
-            ? 'Connected to SSH'
-            : pending
-              ? 'Connecting to SSH'
-              : 'SSH connection failed'}
-        </span>
-        <span className="truncate font-mono text-[11.5px] text-muted-foreground">
-          {target}
-        </span>
-        {connected && session.workspace ? (
-          <span className="hidden truncate font-mono text-[11px] text-muted-2 md:inline">
-            {session.workspace}
-          </span>
-        ) : null}
-        {!connected && session.error ? (
-          <span className="min-w-0 basis-full truncate text-[11px] sm:basis-auto">
-            {session.error}
-          </span>
-        ) : null}
-      </span>
-
-      <span className="ml-auto flex shrink-0 items-center gap-1">
-        {!pending && onReconnect ? (
-          <button
-            type="button"
-            onClick={onReconnect}
-            className="flex items-center gap-1 rounded-md border border-border/70 bg-background/40 px-2 py-1 text-[11px] font-medium transition-colors outline-none hover:border-ring/40 hover:text-ring focus-visible:border-ring/50 focus-visible:ring-2 focus-visible:ring-ring/40"
-          >
-            <RefreshCw className="size-3" />
-            Reconnect
-          </button>
-        ) : null}
-        {!pending && onDisconnect ? (
-          <button
-            type="button"
-            onClick={onDisconnect}
-            className="rounded-md px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40"
-          >
-            Disconnect
-          </button>
-        ) : null}
-      </span>
-    </div>
-  )
-}
-
 export function ChatPanel({
   project,
   messages,
@@ -620,13 +524,10 @@ export function ChatPanel({
   model,
   running,
   busyElsewhere,
-  ssh,
   conversations,
   activeThreadId,
   onSelectThread,
   onNewThread,
-  onSshReconnect,
-  onSshDisconnect,
   onSend,
   onCancel,
   onApproval,
@@ -890,14 +791,6 @@ export function ChatPanel({
           </Badge>
         </div>
       </header>
-
-      {ssh ? (
-        <SshBanner
-          session={ssh}
-          onReconnect={onSshReconnect}
-          onDisconnect={onSshDisconnect}
-        />
-      ) : null}
 
       <div className="relative flex min-h-0 flex-1 flex-col">
         <div
