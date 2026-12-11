@@ -190,11 +190,14 @@ passwords are not supported, and remote writes and commands are separate
 switches that still pass through the approval cards.
 
 **Side effects need a person.** Every write and command pauses the stream with
-an approval card showing the tool, target and preview. The decision goes back
-over a second authenticated route; deny, timeout, stop and disconnect all fail
-closed. Read tools never prompt. When a capability is disabled, the agent can
-call `request_permission`; the user may allow it for this run only or save it
-permanently in `.rig/permissions.json`.
+an approval card showing the tool, target and preview. Read-only Docker calls
+(`docker ps`, `stats`, `inspect`, `logs`, images, networks, volumes and the
+matching `docker compose` reads) are the exception when `infra.docker` is on:
+they count as reads and never prompt, while anything that changes state stays
+destructive. The decision goes back over a second authenticated route; deny,
+timeout, stop and disconnect all fail closed. Read tools never prompt. When a
+capability is disabled, the agent can call `request_permission`; the user may
+allow it for this run only or save it permanently in `.rig/permissions.json`.
 
 **Secrets stay server-side.** Model keys, the auth secret and the agent token
 exist only in the box's environment. Clients get a 15-minute JWT and an
@@ -243,7 +246,10 @@ The agent wraps each command as a LangGraph tool (`list_directory`, `read_file`,
 binary plus a thin Python wrapper; the wire protocol and the renderer do not
 change. Host inventory is opt-in with `infra.enabled`; Docker state needs both
 `infra.enabled` and `infra.docker`. Both are read-only, so they never pause for
-an approval.
+an approval. The same switch also lets the allowlisted `run_command` and
+`ssh_run_command` run read-only Docker calls (`docker ps`, `stats`, `inspect`,
+`logs`, `images`, `networks`, `volumes`, `docker compose ps`/`logs`/`config`)
+without a per-call card; state-changing Docker commands still ask.
 
 The agent can also draw charts with `render_chart` and headline metric tiles
 with `render_stats`. Both are pure Python tools because they read no files and

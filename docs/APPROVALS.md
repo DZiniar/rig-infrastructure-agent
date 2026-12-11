@@ -50,7 +50,11 @@ destructive tool behind this layer; both pause for a decision.
   `bin/rig-docker-*` binaries add read-only host and Docker state when
   `infra.enabled` (and `infra.docker`) opt in; they never pause, because they
   cannot change anything.
-  Writes and commands are approval-gated; reads are not.
+  Writes and commands are approval-gated; reads are not. A read-only Docker
+  command (`docker ps`, `stats`, `inspect`, `logs`, `images`, `networks`,
+  `volumes` and the matching `docker compose` reads) counts as a read while
+  `infra.docker` is on, so the agent does not ask for one card per check. Any
+  Docker command that can change state stays destructive and asks.
 - The graph is a single `answer -> tools -> answer` loop with
   `ToolNode(handle_tool_errors=True)`, so a denial reaches the model as an
   error (`apps/agent/rig_agent/graph.py`).
@@ -62,7 +66,7 @@ destructive tool behind this layer; both pause for a decision.
 
 | Term | Meaning |
 | --- | --- |
-| Risk | `read`, `write`, `destructive`; set by the tool definition, never by the model |
+| Risk | `read`, `write`, `destructive`; chosen by the tool implementation from the arguments, never by the model |
 | Policy | Which risks need a decision; from `.rig/permissions.json`, conservative default |
 | Approval | One pending request bound to one tool call and one run |
 | Scope | `once` allows this call only; `run` allows later calls of the same tool in this run; `forever` persists a permission request |

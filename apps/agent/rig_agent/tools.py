@@ -925,6 +925,63 @@ def command_summary(argv: list[str]) -> str:
     return " ".join(argv)[:160]
 
 
+# `docker ps`, `docker logs`, `docker inspect` and the like only read daemon
+# state. When the project already allows Docker reads, they run without a
+# per-call approval; anything that can change state stays destructive.
+DOCKER_READ_VERBS = {
+    "ps",
+    "stats",
+    "inspect",
+    "logs",
+    "images",
+    "version",
+    "info",
+    "top",
+    "port",
+    "diff",
+    "history",
+    "events",
+    "search",
+}
+DOCKER_READ_OBJECTS: dict[str, set[str]] = {
+    "container": {"ls", "ps", "inspect", "logs", "stats", "top", "port", "diff"},
+    "image": {"ls", "inspect", "history"},
+    "network": {"ls", "inspect"},
+    "volume": {"ls", "inspect"},
+    "system": {"df", "info", "events"},
+    "compose": {"ps", "logs", "config", "images", "ls", "top", "port", "version"},
+    "node": {"ls", "ps", "inspect"},
+    "service": {"ls", "ps", "inspect", "logs"},
+}
+
+
+def docker_read_only(argv: list[str]) -> bool:
+    """True when argv only reads Docker state, for example `docker ps -a`."""
+    if len(argv) < 2 or argv[0] != "docker":
+        return False
+    command = argv[1]
+    if command in DOCKER_READ_VERBS:
+        return True
+    allowed = DOCKER_READ_OBJECTS.get(command)
+    if allowed is None:
+        return False
+    return len(argv) >= 3 and argv[2] in allowed
+
+
+def command_risk(
+    argv: list[str], permissions: dict[str, Any] | None
+) -> ToolRisk:
+    """Risk of one allowlisted command.
+
+    Read-only Docker commands count as reads only while `infra.docker` is on,
+    so an opt-in project does not need an approval for every `docker ps`.
+    Everything else keeps the destructive per-call gate.
+    """
+    if infra_access(permissions)[1] and docker_read_only(argv):
+        return "read"
+    return "destructive"
+
+
 SECRET_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".jks", ".keystore")
 
 
@@ -2001,7 +2058,7 @@ def build_workspace_tools(
             summary = command_summary(argv)
             await gate(
                 "ssh_run_command",
-                "destructive",
+                command_risk(argv, permissions),
                 {
                     "argv": argv,
                     "timeout_seconds": timeout_seconds,
@@ -2205,7 +2262,7 @@ def build_workspace_tools(
 
             await gate(
                 "run_command",
-                "destructive",
+                command_risk(argv, permissions),
                 {"argv": argv, "timeout_seconds": timeout_seconds},
                 f"run_command {command_summary(argv)}",
                 {

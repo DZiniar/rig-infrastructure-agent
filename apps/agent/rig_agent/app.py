@@ -32,6 +32,7 @@ from .stats import build_stats_tools
 from .tools import (
     build_workspace_tools,
     check_ssh_target,
+    docker_read_only,
     exec_commands,
     infra_access,
     read_permissions,
@@ -239,11 +240,29 @@ def tool_detail(args: dict[str, Any]) -> str:
 STREAMING_TOOLS = {"run_command", "ssh_run_command"}
 
 
+def tool_risk(
+    name: str,
+    args: dict[str, Any],
+    risks: dict[str, str] | None,
+    docker_read: bool,
+) -> str | None:
+    """Risk shown on the tool card, matching the gate the tool actually used."""
+    risk = risks.get(name) if risks else None
+    if docker_read and name in STREAMING_TOOLS:
+        argv = args.get("argv")
+        if isinstance(argv, list) and docker_read_only(
+            [str(item) for item in argv]
+        ):
+            return "read"
+    return risk
+
+
 async def pump_graph(
     graph: Any,
     messages: list[Any],
     queue: asyncio.Queue[bytes | None],
     risks: dict[str, str] | None = None,
+    docker_read: bool = False,
 ) -> None:
     """Turn LangGraph events into ChatEvent lines on the run queue.
 
@@ -291,13 +310,15 @@ async def pump_graph(
                     "detail": detail,
                     "state": "running",
                 }
-                if risks and name in risks:
-                    tool["risk"] = risks[name]
+                risk = tool_risk(name, args, risks, docker_read)
+                if risk:
+                    tool["risk"] = risk
                 queue.put_nowait(encode({"type": "tool", "tool": tool}))
                 continue
 
             if kind == "on_tool_end":
                 name = str(event.get("name") or "")
+                args = tool_args(event)
                 run_id = str(event.get("run_id") or name)
                 text = chunk_text((event.get("data") or {}).get("output"))
                 if name not in STREAMING_TOOLS and text:
@@ -322,8 +343,9 @@ async def pump_graph(
                 # transcript and in the saved run.
                 if text:
                     tool["output"] = text
-                if risks and name in risks:
-                    tool["risk"] = risks[name]
+                risk = tool_risk(name, args, risks, docker_read)
+                if risk:
+                    tool["risk"] = risk
                 queue.put_nowait(encode({"type": "tool", "tool": tool}))
                 # The model reads the tool output next; show that it is working
                 # instead of leaving the old tool status on screen.
@@ -332,6 +354,7 @@ async def pump_graph(
 
             if kind == "on_tool_error":
                 name = str(event.get("name") or "")
+                args = tool_args(event)
                 run_id = str(event.get("run_id") or name)
                 tool = {
                     "id": run_id,
@@ -364,6 +387,25 @@ async def pump_graph(
                 continue
     except asyncio.CancelledError:
         raise
+    except GraphRecursionError:
+        # A long but legitimate run can hit the step limit; say so instead of
+        # the generic failure message.
+        logger.warning(
+            "Agent run hit the %d-step limit", settings.recursion_limit
+        )
+        queue.put_nowait(
+            encode(
+                {
+                    "type": "error",
+                    "message": (
+                        f"The run stopped after {settings.recursion_limit} "
+                        "steps. Ask for a narrower task, or raise "
+                        "AGENT_RECURSION_LIMIT."
+                    ),
+                }
+            )
+        )
+        return
     except Exception:
         logger.exception("Agent run failed")
         queue.put_nowait(
@@ -494,6 +536,7 @@ async def run_agent(body: RunRequest, request: Request) -> AsyncIterator[bytes]:
             messages,
             queue,
             risks,
+            docker_read=docker_enabled,
         )
     )
     try:

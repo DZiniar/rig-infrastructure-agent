@@ -101,9 +101,14 @@ still blocks deploy.
   user, regardless of the approval policy; allow once grants the capability for
   the current run, and allow forever persists the switch in
   `.rig/permissions.json` through desktop main before the agent continues.
-- Every `write_file` and `run_command` call pauses for an approval and fails
+- Every `write_file` call, and every `run_command` or `ssh_run_command` call
+  unless it is a read-only Docker command, pauses for an approval and fails
   closed on deny, timeout, cancel or disconnect; only the approval ID and the
-  decision travel back, never the frozen arguments.
+  decision travel back, never the frozen arguments. With `infra.docker` on,
+  `docker ps`, `stats`, `inspect`, `logs`, `images`, `networks`, `volumes` and
+  the matching `docker compose` reads count as `read` and run without a card;
+  anything that can change state (`docker rm`, `compose down`, ...) stays
+  destructive.
 - `run_command` only accepts the project's command allowlist; it never uses a
   shell, inherits no stdin, and refuses paths, sudo, shells, env and xargs on
   both the desktop and agent sides. `ssh_run_command` shares the allowlist but

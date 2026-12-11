@@ -36,6 +36,8 @@ from rig_agent.app import (
 from rig_agent.tools import (
     build_workspace_tools,
     check_ssh_target,
+    command_risk,
+    docker_read_only,
     exec_commands,
     grant_permission,
     infra_access,
@@ -135,6 +137,49 @@ class PumpGraphTests(unittest.IsolatedAsyncioTestCase):
                 break
             collected.append(json.loads(item))
         return collected
+
+    async def test_docker_read_commands_show_a_read_risk(self) -> None:
+        events = [
+            {
+                "event": "on_tool_start",
+                "name": "run_command",
+                "run_id": "d1",
+                "data": {"input": {"args": {"argv": ["docker", "ps"]}}},
+            },
+            {
+                "event": "on_tool_start",
+                "name": "run_command",
+                "run_id": "d2",
+                "data": {"input": {"args": {"argv": ["docker", "rm", "web"]}}},
+            },
+        ]
+
+        class FakeGraph:
+            async def astream_events(self, *_args, **_kwargs):
+                for event in events:
+                    yield event
+
+        queue: asyncio.Queue[bytes | None] = asyncio.Queue()
+        await pump_graph(
+            FakeGraph(),
+            [],
+            queue,
+            {"run_command": "destructive"},
+            docker_read=True,
+        )
+        collected: list[dict] = []
+        while True:
+            item = await queue.get()
+            if item is None:
+                break
+            collected.append(json.loads(item))
+        risks = {
+            event["tool"]["id"]: event["tool"].get("risk")
+            for event in collected
+            if event["type"] == "tool"
+        }
+        self.assertEqual(risks["d1"], "read")
+        self.assertEqual(risks["d2"], "destructive")
 
     async def test_replays_a_tool_result_before_marking_it_done(self) -> None:
         events = await self.collect(
@@ -820,6 +865,84 @@ class InfraToolTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ExecToolTests(unittest.IsolatedAsyncioTestCase):
+    def fake_exec(self, directory: str) -> str:
+        binary = os.path.join(directory, "rig-run-command")
+        with open(binary, "w", encoding="utf-8") as handle:
+            handle.write(
+                "#!/usr/bin/env python3\n"
+                "import json\n"
+                "print(json.dumps({'type':'start','argv':['fake']}))\n"
+                "print(json.dumps({'type':'output','stream':'stdout','data':'hello\\n'}))\n"
+                "print(json.dumps({'type':'exit','exitCode':0,'truncated':False,"
+                "'timedOut':False,'durationMs':3}))\n"
+            )
+        os.chmod(binary, 0o755)
+        return binary
+
+    def test_read_only_docker_commands_are_recognised(self) -> None:
+        for argv in (
+            ["docker", "ps"],
+            ["docker", "ps", "-a"],
+            ["docker", "stats", "--no-stream"],
+            ["docker", "inspect", "web"],
+            ["docker", "logs", "web"],
+            ["docker", "container", "ls"],
+            ["docker", "image", "inspect", "app"],
+            ["docker", "network", "ls"],
+            ["docker", "compose", "ps"],
+            ["docker", "compose", "logs", "gateway"],
+        ):
+            self.assertTrue(docker_read_only(argv), argv)
+        for argv in (
+            ["docker"],
+            ["docker", "rm", "web"],
+            ["docker", "compose", "down"],
+            ["docker", "network", "rm", "checkout"],
+            ["kubectl", "get", "pods"],
+        ):
+            self.assertFalse(docker_read_only(argv), argv)
+
+    def test_command_risk_follows_the_docker_switch(self) -> None:
+        enabled = {"infra": {"enabled": True, "docker": True}}
+        disabled = {"infra": {"enabled": True, "docker": False}}
+        self.assertEqual(command_risk(["docker", "ps"], enabled), "read")
+        self.assertEqual(command_risk(["docker", "ps"], disabled), "destructive")
+        self.assertEqual(
+            command_risk(["docker", "rm", "web"], enabled), "destructive"
+        )
+        self.assertEqual(command_risk(["git", "status"], enabled), "destructive")
+
+    async def test_read_only_docker_runs_without_an_approval(self) -> None:
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as bin_dir:
+            requests: list[dict] = []
+
+            async def approve(**request):
+                requests.append(request)
+                return {"decision": "allow", "scope": "once"}
+
+            binary = self.fake_exec(bin_dir)
+            permissions = {
+                "exec": {"enabled": True, "commands": ["docker"]},
+                "infra": {"enabled": True, "docker": True},
+            }
+            with patch.dict(os.environ, {"RIG_RUN_COMMAND_BINARY": binary}):
+                tools = build_workspace_tools(root, permissions, approve=approve)
+            tool = next(
+                spec.tool for spec in tools if spec.tool.name == "run_command"
+            )
+
+            result = await tool.ainvoke(
+                {"argv": ["docker", "ps"], "timeout_seconds": 5}
+            )
+            self.assertIn("exit 0", result)
+            self.assertEqual(requests, [])
+
+            await tool.ainvoke(
+                {"argv": ["docker", "rm", "web"], "timeout_seconds": 5}
+            )
+            self.assertEqual(requests[0]["tool"], "run_command")
+            self.assertEqual(requests[0]["risk"], "destructive")
+
     async def test_streams_output_and_saves_an_artifact(self) -> None:
         with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as bin_dir:
             binary = os.path.join(bin_dir, "rig-run-command")
