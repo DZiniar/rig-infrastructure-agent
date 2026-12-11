@@ -47,7 +47,8 @@ type NodeInteraction = {
   activeId: string | null
   panelId: string
   toggle: (id: string) => void
-  setActive: (id: string | null) => void
+  setHover: (id: string | null) => void
+  setFocus: (id: string | null) => void
 }
 
 function ArrowMarker({ id }: { id: string }) {
@@ -316,10 +317,10 @@ function NodeHit({
           interaction.toggle(node.id)
         }
       }}
-      onPointerEnter={() => interaction.setActive(node.id)}
-      onPointerLeave={() => interaction.setActive(null)}
-      onFocus={() => interaction.setActive(node.id)}
-      onBlur={() => interaction.setActive(null)}
+      onPointerEnter={() => interaction.setHover(node.id)}
+      onPointerLeave={() => interaction.setHover(null)}
+      onFocus={() => interaction.setFocus(node.id)}
+      onBlur={() => interaction.setFocus(null)}
     >
       <rect
         x={box.x - 4}
@@ -678,7 +679,8 @@ type DiagramCardProps = {
 /** Draw one agent diagram with the desktop tokens; data only, no markup. */
 export function DiagramCard({ diagram, className }: DiagramCardProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [activeId, setActiveId] = useState<string | null>(null)
+  const [hoverId, setHoverId] = useState<string | null>(null)
+  const [focusId, setFocusId] = useState<string | null>(null)
   const panelId = `diagram-details-${useId().replace(/:/g, '')}`
   const selectedNode =
     diagram.nodes.find((node) => node.id === selectedId) ?? null
@@ -686,11 +688,12 @@ export function DiagramCard({ diagram, className }: DiagramCardProps) {
 
   const interaction: NodeInteraction = {
     selectedId,
-    activeId,
+    activeId: hoverId ?? focusId,
     panelId,
     toggle: (id) =>
       setSelectedId((current) => (current === id ? null : id)),
-    setActive: setActiveId,
+    setHover: setHoverId,
+    setFocus: setFocusId,
   }
 
   return (
