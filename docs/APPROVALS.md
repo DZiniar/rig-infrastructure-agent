@@ -26,8 +26,12 @@ destructive tool behind this layer; both pause for a decision.
   reuse the same layer later.
 - No host-level sandbox. The Go binaries and the OS account remain the boundary;
   approvals are a user confirmation layer, not a security boundary on their own.
-- No "always allow" persistence in v1. Scope is `once` or the current run.
-- No approvals for read-only tools by default.
+- No implicit "always allow". The agent can ask for one capability with
+  `request_permission`; the user may allow it once (this run) or forever, and
+  forever is written to `.rig/permissions.json` by desktop main.
+- No approvals for read-only tools by default. A disabled read switch makes the
+  read tool fail closed until the user grants `read_workspace` or
+  `read_external`.
 
 ## Current state
 
@@ -37,11 +41,13 @@ destructive tool behind this layer; both pause for a decision.
 - `POST /run` is the stream. The API proxies it byte-for-byte and hides the
   agent token (`apps/api/src/routes/agent.ts`). The decision travels back over
   `POST /api/agent/runs/:runId/approvals/:approvalId`.
-- Tools are `StructuredTool` wrappers around `bin/rig-fs` (workspace reads and
-  `write_file`), `bin/rig-exec` (one allowlisted command, opt-in via
-  `exec.enabled`) and `bin/rig-ssh` (the same tools on one remote host over
-  SFTP; opt-in through the `ssh` block) (`apps/agent/rig_agent/tools.py`).
-  `bin/rig-infra` and `bin/rig-docker` add read-only host and Docker state when
+- Tools are `StructuredTool` wrappers around one Go binary per tool:
+  `bin/rig-list-directory`, `bin/rig-read-file`, `bin/rig-search-workspace` and
+  `bin/rig-write-file` for the workspace, `bin/rig-run-command` for one
+  allowlisted command (opt-in via `exec.enabled`), and the `bin/rig-ssh-*` set
+  for the same tools on one remote host over SFTP (opt-in through the `ssh`
+  block) (`apps/agent/rig_agent/tools.py`). The `bin/rig-infra-*` and
+  `bin/rig-docker-*` binaries add read-only host and Docker state when
   `infra.enabled` (and `infra.docker`) opt in; they never pause, because they
   cannot change anything.
   Writes and commands are approval-gated; reads are not.
@@ -59,8 +65,9 @@ destructive tool behind this layer; both pause for a decision.
 | Risk | `read`, `write`, `destructive`; set by the tool definition, never by the model |
 | Policy | Which risks need a decision; from `.rig/permissions.json`, conservative default |
 | Approval | One pending request bound to one tool call and one run |
-| Scope | `once` allows this call only; `run` allows later calls of the same tool in this run |
+| Scope | `once` allows this call only; `run` allows later calls of the same tool in this run; `forever` persists a permission request |
 | Decision | `allow` or `deny`; timeout and disconnect behave as `deny` |
+| Permission request | A `request_permission` approval asking for one disabled capability, not a concrete tool call |
 
 ## Rules
 
@@ -74,10 +81,33 @@ destructive tool behind this layer; both pause for a decision.
    `409`, unknown IDs return `404`.
 5. **Fail closed.** Timeout, abort, process exit and disconnect resolve pending
    approvals as `deny` and cancel the tool.
-6. **Secrets stay out of previews.** Reuse the `rig-fs` secret rules; redact
+6. **Secrets stay out of previews.** Reuse the workspace tools secret rules; redact
    values that look like tokens before an event leaves the agent.
 7. **Bound to the owner.** The API checks that the run belongs to the signed-in
    user before forwarding a decision; the agent checks its own run registry.
+
+## Agent-requested permissions
+
+The agent binds capability-gated tools even when their switch is off. Calling
+one raises a model-facing error that names `request_permission`. That tool takes
+a `capability` (`read_workspace`, `read_external`, `write`, `exec`, `ssh`,
+`ssh_write`, `ssh_exec`, `infra`, `docker`), a short `reason`, for `exec`
+the bare `commands` it needs, and for SSH an `ssh` target it proposes
+(`host`, `user`, `workspace`, optional `port`, `identityFile`, `knownHosts`).
+It always asks, even when the approval policy is `auto`. The SSH fields let the
+agent read the user's `~/.ssh/config` and propose a real target; the card shows
+the host, user and remote workspace before anything is granted.
+
+- `scope: "once"` updates only the run's permission view; the model retries the
+  blocked tool and later calls in the same run keep working.
+- `scope: "forever"` does the same for the run, and desktop main first applies
+  the request with `applyPermissionRequest` and saves the project file. A failed
+  save aborts the decision instead of letting the tool continue.
+- Deny, timeout and cancel grant nothing; the model must not retry without a new
+  user request.
+- The approval event carries `approval.permission` so the card can label it as a
+  permission request and offer **Allow forever**. Normal tool approvals never
+  show that button.
 
 ## Protocol
 

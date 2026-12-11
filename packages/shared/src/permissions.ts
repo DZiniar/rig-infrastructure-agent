@@ -37,7 +37,7 @@ export type ExecPermission = {
 export type SshPermission = {
   /** Explicit opt-in; a complete target alone does not enable the tool. */
   enabled: boolean
-  /** Host name or address, never `user@host` and never an option. */
+  /** Host name, address or ~/.ssh/config alias, never `user@host` or an option. */
   host: string
   port: number
   user: string
@@ -59,6 +59,44 @@ export type InfraPermission = {
   enabled: boolean
   /** Docker daemon state. Separate because the socket reveals host-wide data. */
   docker: boolean
+}
+
+/**
+ * One capability the agent can ask for when it is not enabled in the project
+ * file. The names match the switches in `ProjectPermissions`.
+ */
+export type PermissionCapability =
+  | 'read_workspace'
+  | 'read_external'
+  | 'write'
+  | 'exec'
+  | 'ssh'
+  | 'ssh_write'
+  | 'ssh_exec'
+  | 'infra'
+  | 'docker'
+
+/** What the `request_permission` tool asks the user to grant. */
+export type PermissionRequest = {
+  capability: PermissionCapability
+  /** Bare command names to add; only meaningful for `exec`. */
+  commands?: string[]
+  /**
+   * Target proposed for `ssh`, `ssh_write` and `ssh_exec`. The agent fills it
+   * from the user's SSH config; the approval card shows it before anything is
+   * saved. Ignored for other capabilities.
+   */
+  ssh?: SshTargetRequest
+}
+
+/** SSH target the agent may propose when asking for remote access. */
+export type SshTargetRequest = {
+  host: string
+  port?: number
+  user: string
+  workspace: string
+  identityFile?: string
+  knownHosts?: string
 }
 
 /** Whether a tool of one risk level runs directly or asks the user first. */
@@ -109,7 +147,6 @@ const forbiddenCommands = new Set([
   'pwsh',
   'sh',
   'su',
-  'sudo',
   'tcsh',
   'xargs',
   'zsh',
@@ -171,8 +208,9 @@ export function isSshConfigured(ssh: SshPermission): boolean {
 
 /**
  * Normalise one command allowlist entry. Paths, whitespace, shell syntax and
- * interpreter/sudo names are dropped: the agent only ever resolves a bare name
- * through PATH.
+ * interpreter names are dropped: the agent only ever resolves a bare name
+ * through PATH. `sudo` is kept so an SSH command can use it; the local runner
+ * still refuses it, and remote sudo only works without a password prompt.
  */
 export function normalizeCommand(value: string): string | null {
   const name = value.trim()
@@ -180,6 +218,92 @@ export function normalizeCommand(value: string): string | null {
   if (!commandName.test(name)) return null
   if (forbiddenCommands.has(name.toLowerCase())) return null
   return name
+}
+
+/**
+ * Apply one accepted permission request to a project config. Main uses this to
+ * persist an "allow forever" decision; the agent mirrors it for the run. An
+ * impossible request throws instead of writing a half-enabled switch.
+ */
+export function applyPermissionRequest(
+  config: ProjectPermissions,
+  request: PermissionRequest,
+): ProjectPermissions {
+  const next: ProjectPermissions = {
+    ...config,
+    read: { ...config.read },
+    write: { ...config.write },
+    exec: { ...config.exec, commands: [...config.exec.commands] },
+    ssh: { ...config.ssh },
+    infra: { ...config.infra },
+    approvals: { ...config.approvals },
+  }
+
+  switch (request.capability) {
+    case 'read_workspace':
+      next.read.workspace = true
+      break
+    case 'read_external':
+      next.read.external = true
+      break
+    case 'write':
+      next.write.workspace = true
+      break
+    case 'exec': {
+      const seen = new Set(next.exec.commands)
+      for (const raw of request.commands ?? []) {
+        const name = normalizeCommand(raw)
+        if (name) seen.add(name)
+      }
+      if (seen.size === 0) {
+        throw new Error('A command permission needs at least one command name.')
+      }
+      next.exec.enabled = true
+      next.exec.commands = [...seen].slice(0, 24)
+      break
+    }
+    case 'ssh':
+    case 'ssh_write':
+    case 'ssh_exec':
+      if (request.ssh) {
+        const host = sshText(request.ssh.host, 253)
+        const user = sshText(request.ssh.user, 32)
+        const workspace = sshText(request.ssh.workspace, 512)
+        if (sshHost.test(host)) next.ssh.host = host
+        if (sshUser.test(user)) next.ssh.user = user
+        if (workspace.startsWith('/')) next.ssh.workspace = workspace
+        if (
+          typeof request.ssh.port === 'number' &&
+          Number.isInteger(request.ssh.port) &&
+          request.ssh.port >= 1 &&
+          request.ssh.port <= 65535
+        ) {
+          next.ssh.port = request.ssh.port
+        }
+        const identityFile = sshPath(request.ssh.identityFile)
+        if (identityFile) next.ssh.identityFile = identityFile
+        const knownHosts = sshPath(request.ssh.knownHosts)
+        if (knownHosts) next.ssh.knownHosts = knownHosts
+      }
+      if (!isSshConfigured({ ...next.ssh, enabled: true })) {
+        throw new Error('Configure a complete SSH target before granting SSH access.')
+      }
+      next.ssh.enabled = true
+      if (request.capability === 'ssh_write') next.ssh.write = true
+      if (request.capability === 'ssh_exec') next.ssh.exec = true
+      break
+    case 'infra':
+      next.infra.enabled = true
+      break
+    case 'docker':
+      next.infra.enabled = true
+      next.infra.docker = true
+      break
+    default:
+      throw new Error('Unknown permission request.')
+  }
+
+  return next
 }
 
 function parseCommands(value: unknown): string[] {

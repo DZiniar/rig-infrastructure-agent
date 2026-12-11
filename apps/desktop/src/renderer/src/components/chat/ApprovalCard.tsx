@@ -74,6 +74,7 @@ export function ApprovalCard({
   ) => Promise<void>
 }) {
   const { request, result } = entry
+  const permission = request.permission
   const [sending, setSending] = useState<'allow' | 'deny' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [now, setNow] = useState(Date.now())
@@ -110,7 +111,11 @@ export function ApprovalCard({
   return (
     <section
       role="group"
-      aria-label={`Approval needed for ${request.tool}`}
+      aria-label={
+        permission
+          ? `Permission needed for ${permission.capability}`
+          : `Approval needed for ${request.tool}`
+      }
       aria-live="polite"
       className={cn(
         'mb-3 overflow-hidden rounded-lg border bg-card/70',
@@ -140,7 +145,7 @@ export function ApprovalCard({
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[12.5px] leading-5 font-medium">
-              Approval needed
+              {permission ? 'Permission needed' : 'Approval needed'}
             </span>
             <Badge
               variant="outline"
@@ -149,16 +154,18 @@ export function ApprovalCard({
                 riskBadge[request.risk],
               )}
             >
-              {riskLabel[request.risk]}
+              {permission ? 'permission' : riskLabel[request.risk]}
             </Badge>
             <span className="font-mono text-[11px] text-muted-2">
-              {request.tool}
+              {permission ? permission.capability : request.tool}
             </span>
             <span className="ml-auto">
               {result ? (
                 <span className="text-[10px] text-muted-2">
                   {decided === 'allow'
-                    ? 'Allowed'
+                    ? result?.scope === 'forever'
+                      ? 'Allowed forever'
+                      : 'Allowed'
                     : decided === 'timeout'
                       ? 'Expired — denied'
                       : 'Denied'}
@@ -196,15 +203,27 @@ export function ApprovalCard({
               )}
               Allow once
             </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={disabled}
-              onClick={() => void decide('allow', 'run')}
-            >
-              Allow {request.tool} for this run
-            </Button>
+            {permission ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={disabled}
+                onClick={() => void decide('allow', 'forever')}
+              >
+                Allow forever
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={disabled}
+                onClick={() => void decide('allow', 'run')}
+              >
+                Allow {request.tool} for this run
+              </Button>
+            )}
             <Button
               ref={denyRef}
               type="button"
@@ -217,7 +236,11 @@ export function ApprovalCard({
             </Button>
             {result ? (
               <span className="text-[10px] text-muted-2">
-                {result.scope === 'run' ? 'for this run' : 'once'}
+                {result.scope === 'forever'
+                  ? 'saved permanently'
+                  : result.scope === 'run'
+                    ? 'for this run'
+                    : 'once'}
               </span>
             ) : null}
           </div>

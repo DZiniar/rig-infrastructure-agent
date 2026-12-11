@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  applyPermissionRequest,
   defaultProjectPermissions,
   isSshConfigured,
   normalizeCommand,
@@ -120,6 +121,82 @@ describe('parseProjectPermissions', () => {
   })
 })
 
+describe('applyPermissionRequest', () => {
+  it('enables one switch without changing the others', () => {
+    const config = defaultProjectPermissions()
+    const next = applyPermissionRequest(config, { capability: 'write' })
+    expect(next.write.workspace).toBe(true)
+    expect(config.write.workspace).toBe(false)
+    expect(next.exec).toEqual(config.exec)
+  })
+
+  it('adds normalized commands for exec', () => {
+    const next = applyPermissionRequest(defaultProjectPermissions(), {
+      capability: 'exec',
+      commands: ['git', 'git', '/usr/bin/rm', 'sudo', 'docker'],
+    })
+    expect(next.exec).toEqual({ enabled: true, commands: ['git', 'sudo', 'docker'] })
+  })
+
+  it('refuses exec without a usable command', () => {
+    expect(() =>
+      applyPermissionRequest(defaultProjectPermissions(), {
+        capability: 'exec',
+        commands: ['bash'],
+      }),
+    ).toThrow(/command name/)
+  })
+
+  it('requires a complete SSH target', () => {
+    expect(() =>
+      applyPermissionRequest(defaultProjectPermissions(), {
+        capability: 'ssh_write',
+      }),
+    ).toThrow(/SSH target/)
+  })
+
+  it('accepts an SSH target proposed by the agent', () => {
+    const next = applyPermissionRequest(defaultProjectPermissions(), {
+      capability: 'ssh',
+      ssh: {
+        host: 'vps.example.com',
+        port: 2222,
+        user: 'deploy',
+        workspace: '/srv/app',
+        identityFile: '~/.ssh/rig',
+      },
+    })
+    expect(next.ssh).toMatchObject({
+      enabled: true,
+      host: 'vps.example.com',
+      port: 2222,
+      user: 'deploy',
+      workspace: '/srv/app',
+      identityFile: '~/.ssh/rig',
+    })
+  })
+
+  it('drops unsafe fields from a proposed SSH target', () => {
+    expect(() =>
+      applyPermissionRequest(defaultProjectPermissions(), {
+        capability: 'ssh',
+        ssh: {
+          host: 'vps;reboot',
+          user: 'deploy',
+          workspace: 'relative/path',
+        },
+      }),
+    ).toThrow(/SSH target/)
+  })
+
+  it('enables Docker only together with host inventory', () => {
+    const next = applyPermissionRequest(defaultProjectPermissions(), {
+      capability: 'docker',
+    })
+    expect(next.infra).toEqual({ enabled: true, docker: true })
+  })
+})
+
 describe('command allowlist', () => {
   it('keeps bare binary names only', () => {
     expect(normalizeCommand('git')).toBe('git')
@@ -131,10 +208,14 @@ describe('command allowlist', () => {
     expect(normalizeCommand('')).toBeNull()
   })
 
-  it('refuses shells, sudo and process wrappers', () => {
-    for (const name of ['sh', 'bash', 'sudo', 'env', 'xargs', 'powershell']) {
+  it('refuses shells and process wrappers', () => {
+    for (const name of ['sh', 'bash', 'env', 'xargs', 'powershell']) {
       expect(normalizeCommand(name)).toBeNull()
     }
+  })
+
+  it('keeps sudo so remote commands can use it', () => {
+    expect(normalizeCommand('sudo')).toBe('sudo')
   })
 
   it('deduplicates and caps the list', () => {

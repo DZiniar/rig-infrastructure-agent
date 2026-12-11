@@ -29,6 +29,7 @@ class Settings:
     org_id: str | None
     request_timeout: float
     approval_timeout: float
+    recursion_limit: int
     service_token: str | None
 
 
@@ -38,6 +39,16 @@ def _float_env(name: str, default: float) -> float:
         return default
     try:
         return float(raw)
+    except ValueError:
+        return default
+
+
+def _int_env(name: str, default: int) -> int:
+    raw = os.getenv(name)
+    if not raw:
+        return default
+    try:
+        return int(raw)
     except ValueError:
         return default
 
@@ -52,6 +63,10 @@ settings = Settings(
     org_id=os.getenv("OPENCODE_ORG_ID") or None,
     request_timeout=_float_env("AGENT_REQUEST_TIMEOUT", 120.0),
     approval_timeout=_float_env("RIG_APPROVAL_TIMEOUT", 120.0),
+    # LangGraph counts every model and tool node as one step, so a task that
+    # needs a handful of tool calls plus permission round-trips exceeds a small
+    # limit. The default leaves room for roughly 30 tool calls per run.
+    recursion_limit=_int_env("AGENT_RECURSION_LIMIT", 64),
     # Shared secret between the Node API and this service. Without it the
     # service accepts loopback callers only; set it whenever the two run on
     # different hosts.

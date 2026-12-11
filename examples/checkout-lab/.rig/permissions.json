@@ -3,5 +3,35 @@
   "read": {
     "workspace": true,
     "external": true
+  },
+  "write": {
+    "workspace": false
+  },
+  "exec": {
+    "enabled": true,
+    "commands": [
+      "ssh",
+      "find"
+    ]
+  },
+  "ssh": {
+    "enabled": true,
+    "host": "vps",
+    "port": 22,
+    "user": "admin",
+    "workspace": "/home/admin",
+    "identityFile": "~/.ssh/vps_admin_ed25519",
+    "knownHosts": "",
+    "write": false,
+    "exec": false
+  },
+  "infra": {
+    "enabled": true,
+    "docker": true
+  },
+  "approvals": {
+    "read": "auto",
+    "write": "ask",
+    "destructive": "ask"
   }
 }

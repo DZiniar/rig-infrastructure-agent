@@ -26,6 +26,7 @@ from .approvals import ApprovalBroker, approval_policy
 from .charts import build_chart_tool
 from .config import settings
 from .graph import build_graph, build_model
+from .stats import build_stats_tool
 from .tools import (
     build_workspace_tools,
     check_ssh_target,
@@ -125,7 +126,7 @@ class SshCheckRequest(BaseModel):
 
 class ApprovalDecision(BaseModel):
     decision: Literal["allow", "deny"]
-    scope: Literal["once", "run"] = "once"
+    scope: Literal["once", "run", "forever"] = "once"
 
 
 @dataclass
@@ -218,11 +219,16 @@ def chunk_usage(value: Any) -> tuple[int, int] | None:
 
 def tool_detail(args: dict[str, Any]) -> str:
     """A short, safe label for the tool strip."""
-    for key in ("command", "resource", "query", "path", "name", "title"):
+    for key in ("capability", "command", "resource", "query", "path", "name", "title"):
         value = args.get(key)
         if isinstance(value, str) and value.strip():
             return value.strip()[:160]
     return "read-only"
+
+
+# These tools stream their own output while they run; replaying the return
+# value after they finish would show the same text twice.
+STREAMING_TOOLS = {"run_command", "ssh_run_command"}
 
 
 async def pump_graph(
@@ -244,7 +250,7 @@ async def pump_graph(
         async for event in graph.astream_events(
             {"messages": messages},
             version="v2",
-            config={"recursion_limit": 16},
+            config={"recursion_limit": settings.recursion_limit},
         ):
             kind = event.get("event")
 
@@ -280,6 +286,19 @@ async def pump_graph(
 
             if kind == "on_tool_end":
                 name = str(event.get("name") or "")
+                if name not in STREAMING_TOOLS:
+                    text = chunk_text((event.get("data") or {}).get("output"))
+                    if text:
+                        queue.put_nowait(
+                            encode(
+                                {
+                                    "type": "tool_output",
+                                    "name": name,
+                                    "stream": "stdout",
+                                    "delta": text,
+                                }
+                            )
+                        )
                 tool = {
                     "id": str(event.get("run_id") or name),
                     "name": name,
@@ -392,16 +411,21 @@ async def run_agent(body: RunRequest, request: Request) -> AsyncIterator[bytes]:
         approve=broker.request,
     )
     chart_tool = build_chart_tool(emit)
-    tools = [chart_tool, *(spec.tool for spec in specs)]
+    stats_tool = build_stats_tool(emit)
+    tools = [chart_tool, stats_tool, *(spec.tool for spec in specs)]
     risks = {spec.tool.name: spec.risk for spec in specs} | {
-        chart_tool.name: "read"
+        chart_tool.name: "read",
+        stats_tool.name: "read",
     }
     workspace_read, external_read = read_permissions(permissions_payload)
     workspace_write = write_permissions(permissions_payload)
     commands = exec_commands(permissions_payload)
     remote = ssh_target(permissions_payload)
     infra_enabled, docker_enabled = infra_access(permissions_payload)
-    if not any(spec.tool.name.startswith("ssh_") for spec in specs):
+    ssh_available = any(
+        spec.tool.name.startswith("ssh_") for spec in specs
+    )
+    if not ssh_available:
         remote = None
     prompt = system_prompt(
         tools_available=bool(specs),
@@ -410,8 +434,10 @@ async def run_agent(body: RunRequest, request: Request) -> AsyncIterator[bytes]:
         write_workspace=workspace_write,
         exec_commands=commands,
         ssh_target=remote,
+        ssh_available=ssh_available,
         infra_enabled=infra_enabled,
         docker_enabled=docker_enabled,
+        permission_requests=True,
         charts=True,
     )
     if context:

@@ -120,6 +120,34 @@ class BrokerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["decision"], "timeout")
         self.assertEqual(events[-1]["result"]["decision"], "timeout")
 
+    async def test_forced_permission_request_ignores_auto_policy(self) -> None:
+        events: list[dict] = []
+        broker = ApprovalBroker(
+            "run_1",
+            events.append,
+            {"read": "auto", "write": "auto", "destructive": "ask"},
+            1.0,
+        )
+        task = asyncio.create_task(
+            broker.request(
+                tool="request_permission",
+                risk="write",
+                summary="Allow workspace writes",
+                args={"capability": "write"},
+                permission={"capability": "write"},
+                force=True,
+            )
+        )
+        await asyncio.sleep(0)
+        self.assertEqual(events[0]["type"], "approval")
+        self.assertEqual(
+            events[0]["approval"]["permission"], {"capability": "write"}
+        )
+        broker.resolve(events[0]["approval"]["id"], "allow", "forever")
+        result = await task
+        self.assertEqual(result["scope"], "forever")
+        self.assertNotIn("request_permission", broker.allowed_tools)
+
     async def test_deny_all_resolves_pending_futures(self) -> None:
         events: list[dict] = []
         broker = self.broker(events)

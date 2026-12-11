@@ -1,6 +1,6 @@
 /**
  * SSH session contracts and the parser that turns a project's access notes
- * into a connection hint. The desktop verifies the target with `rig-ssh check`
+ * into a connection hint. The desktop verifies the target with `rig-ssh-check`
  * and remembers the session in main; the renderer only sees this state.
  */
 

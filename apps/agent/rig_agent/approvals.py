@@ -18,7 +18,7 @@ from typing import Any, Literal
 
 ToolRisk = Literal["read", "write", "destructive"]
 ApprovalDecision = Literal["allow", "deny"]
-ApprovalScope = Literal["once", "run"]
+ApprovalScope = Literal["once", "run", "forever"]
 
 DEFAULT_TIMEOUT = 120.0
 MAX_ARGS_BYTES = 4_096
@@ -103,6 +103,36 @@ def sanitize_args(args: dict[str, Any]) -> dict[str, Any]:
     return {"summary": "Arguments were clipped for display."}
 
 
+def sanitize_permission(
+    permission: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    """A permission request is small, but it still crosses the wire."""
+    if not isinstance(permission, dict):
+        return None
+    capability = permission.get("capability")
+    if not isinstance(capability, str) or not capability:
+        return None
+    clean: dict[str, Any] = {"capability": capability[:40]}
+    commands = permission.get("commands")
+    if isinstance(commands, list):
+        clean["commands"] = [
+            item[:64] for item in commands if isinstance(item, str)
+        ][:24]
+    ssh = permission.get("ssh")
+    if isinstance(ssh, dict):
+        target: dict[str, Any] = {}
+        for key in ("host", "user", "workspace", "identityFile", "knownHosts"):
+            value = ssh.get(key)
+            if isinstance(value, str) and value:
+                target[key] = value[:512]
+        port = ssh.get("port")
+        if isinstance(port, int) and not isinstance(port, bool) and 1 <= port <= 65535:
+            target["port"] = port
+        if target:
+            clean["ssh"] = target
+    return clean
+
+
 def sanitize_preview(
     preview: dict[str, Any] | None,
 ) -> dict[str, Any] | None:
@@ -151,11 +181,13 @@ class ApprovalBroker:
         summary: str,
         args: dict[str, Any],
         preview: dict[str, Any] | None = None,
+        permission: dict[str, Any] | None = None,
+        force: bool = False,
     ) -> dict[str, Any]:
         mode = self._policy.get(risk, "ask")
         if risk == "destructive":
             mode = "ask"
-        if mode == "auto" or tool in self.allowed_tools:
+        if not force and (mode == "auto" or tool in self.allowed_tools):
             return {"decision": "allow", "scope": "once", "reason": "auto"}
 
         approval_id = str(uuid.uuid4())
@@ -175,9 +207,12 @@ class ApprovalBroker:
                 "summary": redact_text(summary[:200]),
                 "args": sanitize_args(args),
                 "preview": sanitize_preview(preview),
+                "permission": sanitize_permission(permission),
                 "expiresAt": int((time.time() + self._timeout) * 1000),
             },
         }
+        if request["approval"]["permission"] is None:
+            del request["approval"]["permission"]
         self._emit(request)
 
         try:
@@ -200,6 +235,8 @@ class ApprovalBroker:
             raise KeyError(approval_id)
         if decision not in ("allow", "deny"):
             raise ValueError("Unknown decision.")
+        if scope not in ("once", "run", "forever"):
+            raise ValueError("Unknown scope.")
         if decision == "deny":
             scope = "once"
 
@@ -229,7 +266,7 @@ class ApprovalBroker:
         result: dict[str, Any] = {
             "id": approval_id,
             "decision": decision,
-            "scope": "once" if scope not in ("once", "run") else scope,
+            "scope": scope if scope in ("once", "run", "forever") else "once",
         }
         if reason:
             result["reason"] = reason

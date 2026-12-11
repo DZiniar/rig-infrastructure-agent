@@ -608,7 +608,7 @@ export function PermissionsPage({
                     Command access
                   </h2>
                   <p className="mt-0.5 text-[11px] leading-4 text-muted-2">
-                    Bare binary names only; no shell, paths or sudo
+                    Bare binary names only; no shell or paths. sudo is remote-only
                   </p>
                 </div>
                 {dirty ? (
@@ -651,7 +651,8 @@ export function PermissionsPage({
               />
               <p className="mt-1.5 text-[11px] leading-4 text-muted-2">
                 Entries become binary names resolved through PATH. Shells,
-                sudo, env, xargs and paths are dropped when the file is saved.
+                env, xargs and paths are dropped when the file is saved. sudo
+                is kept for remote SSH commands; the local runner refuses it.
               </p>
 
               {execEnabled ? (
