@@ -76,6 +76,11 @@ Composer → window.rig.sendChat({ runId, projectId, message, history })
   ← preload listener → App updates UiMessage
 ```
 
+The composer footer shows a context meter: the last finished run's input plus
+output against `AGENT_CONTEXT_WINDOW`, which the agent reports in `/health` and
+`app:info`. It turns amber at 75% and red at 90%, so a long thread is visible
+before the model starts dropping history.
+
 ## Setup
 
 1. `pnpm install`; install Node 20+, `uv` and Go 1.25+.

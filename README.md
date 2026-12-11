@@ -141,7 +141,10 @@ Composer → window.rig.sendChat(...)
 
 The desktop records the run before streaming (`POST /api/threads/:id/runs`), so
 a dropped connection cannot lose the prompt. Events are written in one batch
-with the final status and usage when the run finishes.
+with the final status and usage when the run finishes. The composer turns that
+usage into a context meter: the newest run's input plus output against the
+model's `AGENT_CONTEXT_WINDOW` (default 128000), amber from 75% and red from
+90%.
 
 ## Backend principles
 

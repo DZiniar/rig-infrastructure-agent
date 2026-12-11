@@ -35,6 +35,8 @@ export type AppInfo = {
   platform: string
   runtime: 'mock' | 'live'
   model?: string
+  /** Model context limit in tokens; older agent builds omit it. */
+  contextWindow?: number
 }
 
 export type CreateProjectInput = {

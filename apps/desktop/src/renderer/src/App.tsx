@@ -721,6 +721,7 @@ export default function App() {
             messages={activeMessages}
             runtime={appInfo?.runtime ?? 'mock'}
             model={appInfo?.model}
+            contextWindow={appInfo?.contextWindow}
             running={run !== null && run.projectId === activeProject?.id}
             busyElsewhere={run !== null && run.projectId !== activeProject?.id}
             ssh={activeSsh}

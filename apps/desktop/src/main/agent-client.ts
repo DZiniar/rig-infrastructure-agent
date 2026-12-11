@@ -30,6 +30,8 @@ export type AgentStatus = {
   live: boolean
   url: string
   model?: string
+  /** Model context limit in tokens, from the agent health payload. */
+  contextWindow?: number
 }
 
 /**
@@ -120,11 +122,16 @@ export async function probeAgent(): Promise<AgentStatus> {
       ok?: boolean
       configured?: boolean
       model?: string
+      contextWindow?: number
     }
     return {
       live: Boolean(body.ok) && Boolean(body.configured),
       url: agent.baseUrl,
       model: typeof body.model === 'string' ? body.model : undefined,
+      contextWindow:
+        typeof body.contextWindow === 'number' && body.contextWindow > 0
+          ? body.contextWindow
+          : undefined,
     }
   } catch {
     return { live: false, url: agent.baseUrl }

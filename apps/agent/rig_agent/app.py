@@ -516,6 +516,7 @@ async def health() -> dict[str, Any]:
         "ok": True,
         "service": "rig-agent",
         "model": settings.model,
+        "contextWindow": settings.context_window,
         "configured": settings.api_key is not None,
     }
 

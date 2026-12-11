@@ -26,6 +26,8 @@ class Settings:
     base_url: str
     api_key: str | None
     model: str
+    # Context limit of the model, shown by the desktop as a usage meter.
+    context_window: int
     org_id: str | None
     request_timeout: float
     approval_timeout: float
@@ -60,6 +62,9 @@ settings = Settings(
     # A personal API key or a service account key from the OpenCode Console.
     api_key=os.getenv("OPENCODE_API_KEY") or None,
     model=os.getenv("AGENT_MODEL", "hy4-flash"),
+    # Tokens a single request may carry. Only drives the desktop's context
+    # meter; the model still enforces its own limit.
+    context_window=_int_env("AGENT_CONTEXT_WINDOW", 128_000),
     org_id=os.getenv("OPENCODE_ORG_ID") or None,
     request_timeout=_float_env("AGENT_REQUEST_TIMEOUT", 120.0),
     approval_timeout=_float_env("RIG_APPROVAL_TIMEOUT", 120.0),

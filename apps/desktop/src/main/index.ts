@@ -326,6 +326,7 @@ function registerIpc(): void {
       platform: process.platform,
       runtime: agent.live ? 'live' : 'mock',
       model: agent.live ? agent.model : undefined,
+      contextWindow: agent.contextWindow,
     }
   })
 

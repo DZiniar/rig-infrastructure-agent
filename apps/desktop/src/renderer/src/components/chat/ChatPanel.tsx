@@ -41,6 +41,7 @@ import type {
   ToolCall,
 } from '@rig/shared'
 import { ApprovalCard } from '@/components/chat/ApprovalCard'
+import { ContextMeter } from '@/components/chat/ContextMeter'
 import { ChartCard } from '@/components/charts/ChartCard'
 import { DiagramCard } from '@/components/diagrams/DiagramCard'
 import { StatsCard } from '@/components/charts/StatsCard'
@@ -49,6 +50,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
+import { contextTokens } from '@/lib/context'
 import {
   compactNumber,
   relativeTime,
@@ -61,6 +63,8 @@ type ChatPanelProps = {
   messages: UiMessage[]
   runtime: AppInfo['runtime']
   model?: string
+  /** Model context limit in tokens, reported by the agent health probe. */
+  contextWindow?: number
   running: boolean
   busyElsewhere: boolean
   ssh?: SshSession | null
@@ -522,6 +526,7 @@ export function ChatPanel({
   messages,
   runtime,
   model,
+  contextWindow,
   running,
   busyElsewhere,
   conversations,
@@ -666,6 +671,7 @@ export function ChatPanel({
   }
 
   const turns = messages.filter((message) => message.role === 'user').length
+  const contextUsed = contextTokens(messages)
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -873,6 +879,11 @@ export function ChatPanel({
               </div>
 
               <div className="ml-auto flex items-center gap-2">
+                <ContextMeter used={contextUsed} limit={contextWindow} />
+                <span
+                  aria-hidden="true"
+                  className="hidden h-3.5 w-px bg-border/70 md:block"
+                />
                 <span className="hidden items-center gap-1.5 font-mono text-[11px] text-muted-foreground md:flex">
                   <CornerDownLeft className="size-3" />
                   send
