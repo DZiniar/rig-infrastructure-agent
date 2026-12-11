@@ -108,6 +108,7 @@ class ToolEventTests(unittest.TestCase):
     def test_detail_uses_the_first_meaningful_key(self) -> None:
         self.assertEqual(tool_detail({"path": "a", "command": "ls"}), "ls")
         self.assertEqual(tool_detail({"query": "  error  "}), "error")
+        self.assertEqual(tool_detail({"argv": ["free", "-h"]}), "free -h")
         self.assertEqual(tool_detail({}), "read-only")
 
     def test_detail_is_shortened(self) -> None:
@@ -161,6 +162,12 @@ class PumpGraphTests(unittest.IsolatedAsyncioTestCase):
         events = await self.collect(
             [
                 {
+                    "event": "on_tool_start",
+                    "name": "run_command",
+                    "run_id": "t2",
+                    "data": {"input": {"argv": ["uptime"]}},
+                },
+                {
                     "event": "on_tool_end",
                     "name": "run_command",
                     "run_id": "t2",
@@ -171,6 +178,13 @@ class PumpGraphTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(
             "tool_output", [event["type"] for event in events]
         )
+        done = next(
+            event["tool"]
+            for event in events
+            if event["type"] == "tool" and event["tool"]["state"] == "done"
+        )
+        self.assertEqual(done["output"], "$ fake\ndone")
+        self.assertEqual(done["detail"], "uptime")
 
 
 class LoopbackTests(unittest.TestCase):

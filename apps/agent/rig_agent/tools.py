@@ -1005,7 +1005,8 @@ def _format_overview(data: dict[str, Any]) -> str:
     memory = data.get("memory") or {}
     load = data.get("load") or {}
     lines = [
-        f"{data.get('hostname', '?')} · {data.get('os') or data.get('kernel', '?')}",
+        f"local host {data.get('hostname', '?')} · "
+        f"{data.get('os') or data.get('kernel', '?')}",
         f"kernel {data.get('kernel', '?')} · {data.get('arch', '?')}"
         + (" · container" if data.get("containerized") else ""),
         f"uptime {_format_duration(data.get('uptimeSeconds'))} · "
@@ -1032,6 +1033,7 @@ def _format_resources(data: dict[str, Any]) -> str:
     cpu = data.get("cpu") or {}
     memory = data.get("memory") or {}
     lines = [
+        f"local host {data.get('hostname', '?')}",
         f"CPU {cpu.get('totalPercent', '?')}% total · "
         f"user {cpu.get('userPercent', '?')}% · "
         f"system {cpu.get('systemPercent', '?')}% · "

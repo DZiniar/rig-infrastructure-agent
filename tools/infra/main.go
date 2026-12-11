@@ -99,6 +99,7 @@ type diskUsage struct {
 }
 
 type resourcesResult struct {
+	Hostname string        `json:"hostname"`
 	CPU      cpuUsage      `json:"cpu"`
 	Memory   memorySummary `json:"memory"`
 	Uptime   float64       `json:"uptimeSeconds"`
@@ -343,7 +344,9 @@ func runResources(args []string, stdout, stderr io.Writer) int {
 	load, _ := readLoad(*proc)
 	disks, warnings := readDisks(*proc)
 
+	hostname, _ := os.Hostname()
 	result := resourcesResult{
+		Hostname: hostname,
 		CPU:      cpuUsageFromSamples(first, second),
 		Memory:   mem,
 		Uptime:   round2(uptime),

@@ -219,6 +219,9 @@ def chunk_usage(value: Any) -> tuple[int, int] | None:
 
 def tool_detail(args: dict[str, Any]) -> str:
     """A short, safe label for the tool strip."""
+    argv = args.get("argv")
+    if isinstance(argv, list) and argv:
+        return " ".join(str(item) for item in argv)[:160]
     for key in ("capability", "command", "resource", "query", "path", "name", "title"):
         value = args.get(key)
         if isinstance(value, str) and value.strip():
@@ -243,6 +246,7 @@ async def pump_graph(
     the consumer sees one ordered stream.
     """
     statuses: set[str] = set()
+    details: dict[str, str] = {}
     answered = False
     usage = (0, 0)
 
@@ -273,10 +277,13 @@ async def pump_graph(
             if kind == "on_tool_start":
                 name = str(event.get("name") or "")
                 args = tool_args(event)
+                run_id = str(event.get("run_id") or name)
+                detail = tool_detail(args)
+                details[run_id] = detail
                 tool = {
-                    "id": str(event.get("run_id") or name),
+                    "id": run_id,
                     "name": name,
-                    "detail": tool_detail(args),
+                    "detail": detail,
                     "state": "running",
                 }
                 if risks and name in risks:
@@ -286,25 +293,30 @@ async def pump_graph(
 
             if kind == "on_tool_end":
                 name = str(event.get("name") or "")
-                if name not in STREAMING_TOOLS:
-                    text = chunk_text((event.get("data") or {}).get("output"))
-                    if text:
-                        queue.put_nowait(
-                            encode(
-                                {
-                                    "type": "tool_output",
-                                    "name": name,
-                                    "stream": "stdout",
-                                    "delta": text,
-                                }
-                            )
+                run_id = str(event.get("run_id") or name)
+                text = chunk_text((event.get("data") or {}).get("output"))
+                if name not in STREAMING_TOOLS and text:
+                    queue.put_nowait(
+                        encode(
+                            {
+                                "type": "tool_output",
+                                "name": name,
+                                "stream": "stdout",
+                                "delta": text,
+                            }
                         )
+                    )
                 tool = {
-                    "id": str(event.get("run_id") or name),
+                    "id": run_id,
                     "name": name,
-                    "detail": "done",
+                    "detail": details.pop(run_id, "done"),
                     "state": "done",
                 }
+                # Streaming tools already sent their chunks. Attach the final
+                # text to the completed call so the output survives in the
+                # transcript and in the saved run.
+                if text:
+                    tool["output"] = text
                 if risks and name in risks:
                     tool["risk"] = risks[name]
                 queue.put_nowait(encode({"type": "tool", "tool": tool}))
@@ -315,10 +327,11 @@ async def pump_graph(
 
             if kind == "on_tool_error":
                 name = str(event.get("name") or "")
+                run_id = str(event.get("run_id") or name)
                 tool = {
-                    "id": str(event.get("run_id") or name),
+                    "id": run_id,
                     "name": name,
-                    "detail": "denied or failed",
+                    "detail": details.pop(run_id, "denied or failed"),
                     "state": "error",
                 }
                 if risks and name in risks:
