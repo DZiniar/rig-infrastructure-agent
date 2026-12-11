@@ -19,7 +19,7 @@
     "host": "vps",
     "port": 22,
     "user": "admin",
-    "workspace": "/home/admin",
+    "workspace": "/home/admin/rig/examples/checkout-lab",
     "identityFile": "~/.ssh/vps_admin_ed25519",
     "knownHosts": "",
     "write": false,
