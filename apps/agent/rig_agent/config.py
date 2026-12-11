@@ -69,9 +69,11 @@ settings = Settings(
     request_timeout=_float_env("AGENT_REQUEST_TIMEOUT", 120.0),
     approval_timeout=_float_env("RIG_APPROVAL_TIMEOUT", 120.0),
     # LangGraph counts every model and tool node as one step, so a task that
-    # needs a handful of tool calls plus permission round-trips exceeds a small
-    # limit. The default leaves room for roughly 30 tool calls per run.
-    recursion_limit=_int_env("AGENT_RECURSION_LIMIT", 64),
+    # needs many tool calls plus approval round-trips exceeds a small limit.
+    # A real investigation (read files, then a dozen remote checks) runs past
+    # 60 steps easily: the old default of 64 failed mid-answer. 256 leaves room
+    # for roughly 125 tool calls per run.
+    recursion_limit=_int_env("AGENT_RECURSION_LIMIT", 256),
     # Shared secret between the Node API and this service. Without it the
     # service accepts loopback callers only; set it whenever the two run on
     # different hosts.

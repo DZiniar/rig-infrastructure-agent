@@ -45,6 +45,7 @@ from rig_agent.tools import (
     write_permissions,
 )
 from langchain_core.tools import ToolException
+from langgraph.errors import GraphRecursionError
 
 
 class EncodeTests(unittest.TestCase):
@@ -188,6 +189,27 @@ class PumpGraphTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(done["output"], "$ fake\ndone")
         self.assertEqual(done["detail"], "uptime")
+
+
+class RecursionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_reports_the_step_limit_instead_of_a_generic_failure(self) -> None:
+        class FakeGraph:
+            async def astream_events(self, *_args, **_kwargs):
+                if False:  # pragma: no cover - keeps this an async generator
+                    yield {}
+                raise GraphRecursionError("Recursion limit reached")
+
+        queue: asyncio.Queue[bytes | None] = asyncio.Queue()
+        await pump_graph(FakeGraph(), [], queue)
+        collected: list[dict] = []
+        while True:
+            item = await queue.get()
+            if item is None:
+                break
+            collected.append(json.loads(item))
+        self.assertEqual(collected[-1]["type"], "error")
+        self.assertIn("steps", collected[-1]["message"])
+        self.assertIn("AGENT_RECURSION_LIMIT", collected[-1]["message"])
 
 
 class LoopbackTests(unittest.TestCase):

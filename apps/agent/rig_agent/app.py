@@ -19,6 +19,7 @@ from typing import Any, Literal
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from langchain_core.messages import AIMessage, HumanMessage
+from langgraph.errors import GraphRecursionError
 from pydantic import BaseModel, Field
 
 from .agents import project_context, saved_visuals_context, system_prompt
@@ -338,8 +339,9 @@ async def pump_graph(
                     "detail": details.pop(run_id, "denied or failed"),
                     "state": "error",
                 }
-                if risks and name in risks:
-                    tool["risk"] = risks[name]
+                risk = tool_risk(name, args, risks, docker_read)
+                if risk:
+                    tool["risk"] = risk
                 queue.put_nowait(encode({"type": "tool", "tool": tool}))
                 queue.put_nowait(encode({"type": "status", "status": "thinking"}))
                 continue
