@@ -261,9 +261,13 @@ fields and methods, and sequence diagrams show participants and ordered
 messages. The desktop ranks nodes in the direction of the arrows, spaces the
 layers, routes arrows around the boxes and labels every edge, so the model
 only supplies short labels and structure; the prompt asks for four to eight
-nodes and forward arrows instead of one crowded picture. Every diagram is saved
-to the project's run log and listed on the Diagrams page, again with no mock
-content. Each diagram has a stable id.
+nodes and forward arrows instead of one crowded picture. Nodes are
+interactive: selecting a box opens a panel with the service description and
+short facts such as runtime, port, repository path, health endpoint, owner or
+status, and the agent is told to fill those from tool output only, omitting
+what it cannot verify. Every diagram is saved to the project's run log and
+listed on the Diagrams page, again with no mock content. Each diagram has a
+stable id.
 
 Before every run the desktop loads the project's saved diagrams, charts and
 metric tiles and sends them with the request. The agent gets a compact summary

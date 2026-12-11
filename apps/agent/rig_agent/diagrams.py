@@ -23,6 +23,7 @@ READ_DIAGRAMS_TOOL_NAME = "read_diagrams"
 MAX_NODES = 16
 MAX_EDGES = 32
 MAX_CLASS_LINES = 6
+MAX_NODE_DETAILS = 8
 
 NodeId = Annotated[
     str,
@@ -46,9 +47,29 @@ ClassLine = Annotated[
 EdgeLabel = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)
 ]
+NodeDescription = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=600)
+]
+NodeFactLabel = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)
+]
+NodeFactValue = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)
+]
 DiagramTitle = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)
 ]
+
+
+class NodeFact(BaseModel):
+    """One short label/value fact shown in a node's details panel."""
+
+    label: NodeFactLabel = Field(
+        description="Fact name, for example 'Port', 'Runtime' or 'Status'."
+    )
+    value: NodeFactValue = Field(
+        description="Fact value as text, for example '8080', 'Go 1.24' or 'healthy'."
+    )
 
 
 class DiagramNode(BaseModel):
@@ -71,6 +92,22 @@ class DiagramNode(BaseModel):
     detail: NodeDetail | None = Field(
         default=None,
         description="Optional one-line subtitle, for example a namespace or protocol.",
+    )
+    description: NodeDescription | None = Field(
+        default=None,
+        description=(
+            "What this service or component does, in one or two plain "
+            "sentences. Shown when the user clicks the node."
+        ),
+    )
+    details: list[NodeFact] | None = Field(
+        default=None,
+        max_length=MAX_NODE_DETAILS,
+        description=(
+            "Up to eight short facts shown when the user clicks the node, for "
+            "example port, runtime, repository path, health endpoint, owner or "
+            "status. Use only facts from tool output or the user."
+        ),
     )
     fields: list[ClassLine] | None = Field(
         default=None,
@@ -182,6 +219,13 @@ def diagram_spec(payload: RenderDiagramInput) -> dict[str, Any]:
         }
         if node.detail:
             entry["detail"] = node.detail
+        if node.description:
+            entry["description"] = node.description
+        if node.details:
+            entry["details"] = [
+                {"label": detail.label, "value": detail.value}
+                for detail in node.details
+            ]
         if node.fields:
             entry["fields"] = list(node.fields)
         if node.methods:
@@ -329,14 +373,23 @@ def build_diagram_tools(
             "follows the arrows, so avoid cycles and backward arrows. "
             "kind='flow' draws boxes and arrows, kind='class' adds up to four "
             "fields and four methods per box, and kind='sequence' draws "
-            "participants and ordered messages (dashed for replies). To edit an "
+            "participants and ordered messages (dashed for replies). Nodes are "
+            "interactive: clicking one opens its details panel, so fill each "
+            "node's description with one or two sentences about what the "
+            "service does, and details with up to eight short label/value "
+            "facts such as runtime, port, repository path, health endpoint, "
+            "owner or status. Use only facts from tool output or the user; "
+            "omit what you do not know instead of inventing it. To edit an "
             "existing diagram, call read_diagrams first, then pass its id and "
-            "the full replacement spec; the saved diagram is updated in place "
+            "the full replacement spec, including the descriptions you want to "
+            "keep; the saved diagram is updated in place "
             "instead of duplicated. Omit id for a new diagram. At most 16 nodes "
             "and 32 arrows, but prefer far fewer. Example: title='Checkout "
             "flow', kind='flow', nodes=[{id:'web',label:'Web app',"
             "kind:'actor'},{id:'api',label:'Checkout API',kind:'service',"
-            "detail:'payments-svc'},{id:'db',label:'Orders DB',"
+            "detail:'payments-svc',description:'Validates carts and creates "
+            "orders.',details:[{label:'Runtime',value:'Node 22'},{label:"
+            "'Port',value:'8080'}]},{id:'db',label:'Orders DB',"
             "kind:'database',detail:'Postgres'}], edges=[{from:'web',to:'api',"
             "label:'POST /checkout'},{from:'api',to:'db',label:'insert'}]."
         ),

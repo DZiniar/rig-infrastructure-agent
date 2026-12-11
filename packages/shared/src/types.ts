@@ -236,6 +236,12 @@ export type DiagramNodeKind =
 
 export type DiagramEdgeStyle = 'solid' | 'dashed'
 
+/** One label/value fact shown when a diagram node is opened. */
+export type DiagramNodeDetail = {
+  label: string
+  value: string
+}
+
 /** One box, participant or class in an agent diagram. */
 export type DiagramNode = {
   /** Unique, short identifier used by the edges. */
@@ -244,6 +250,10 @@ export type DiagramNode = {
   kind?: DiagramNodeKind
   /** Optional one-line subtitle, for example a namespace or protocol. */
   detail?: string
+  /** What the service does; shown when the node is selected. */
+  description?: string
+  /** Short facts about the service, for example a port, runtime or status. */
+  details?: DiagramNodeDetail[]
   /** Class diagram fields; ignored by the other kinds. */
   fields?: string[]
   /** Class diagram methods; ignored by the other kinds. */

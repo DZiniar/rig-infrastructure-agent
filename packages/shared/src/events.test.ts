@@ -128,6 +128,54 @@ describe('parseChatEventLine', () => {
     ).toBeNull()
   })
 
+  it('keeps node descriptions and service facts', () => {
+    const event = parseChatEventLine(
+      '{"type":"diagram","diagram":{"id":"d-api","title":"API","kind":"flow","nodes":[{"id":"api","label":"API","description":"Validates carts and creates orders.","details":[{"label":"Runtime","value":"Node 22"},{"label":"Port","value":"8080"}]}],"edges":[]}}',
+    )
+    expect(event).toMatchObject({
+      type: 'diagram',
+      diagram: {
+        nodes: [
+          {
+            description: 'Validates carts and creates orders.',
+            details: [
+              { label: 'Runtime', value: 'Node 22' },
+              { label: 'Port', value: '8080' },
+            ],
+          },
+        ],
+      },
+    })
+  })
+
+  it('drops diagrams with broken node facts', () => {
+    const base =
+      '{"type":"diagram","diagram":{"title":"API","kind":"flow","nodes":['
+    expect(
+      parseChatEventLine(
+        `${base}{"id":"a","label":"A","description":"   "}],"edges":[]}}`,
+      ),
+    ).toBeNull()
+    expect(
+      parseChatEventLine(
+        `${base}{"id":"a","label":"A","description":"${'x'.repeat(601)}"}],"edges":[]}}`,
+      ),
+    ).toBeNull()
+    expect(
+      parseChatEventLine(
+        `${base}{"id":"a","label":"A","details":[{"label":"Port","value":""}]}],"edges":[]}}`,
+      ),
+    ).toBeNull()
+    expect(
+      parseChatEventLine(
+        `${base}{"id":"a","label":"A","details":[${Array.from(
+          { length: 9 },
+          (_, index) => `{"label":"Fact ${index}","value":"v"}`,
+        ).join(',')}]}],"edges":[]}}`,
+      ),
+    ).toBeNull()
+  })
+
   it('drops diagrams without a usable graph', () => {
     expect(parseChatEventLine('{"type":"diagram"}')).toBeNull()
     expect(

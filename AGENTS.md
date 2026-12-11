@@ -77,7 +77,10 @@ still blocks deploy.
   accept SVG or markup from the model. It ranks nodes in arrow order, spaces
   layers, routes arrows and sizes the viewBox on its own, so the model only
   supplies data and short labels; the prompt asks for four to eight nodes and
-  forward arrows. The desktop loads saved diagrams, charts and tiles from the
+  forward arrows. Nodes are focusable buttons: selecting one opens a details
+  panel with its `description` and up to eight `details` label/value facts
+  (runtime, port, path, health endpoint, owner, status). The prompt requires
+  those facts to come from tool output, never invention. The desktop loads saved diagrams, charts and tiles from the
   run log before each run and sends them with the request. The system prompt
   carries a compact summary of that baseline, so the agent can answer a
   covered infrastructure question without a tool; `read_diagrams`,

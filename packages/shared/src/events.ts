@@ -255,6 +255,35 @@ export function isDiagramSpec(value: unknown): value is DiagramSpec {
     ) {
       return false
     }
+    if (
+      entry.description !== undefined &&
+      (typeof entry.description !== 'string' ||
+        !entry.description.trim() ||
+        entry.description.length > 600)
+    ) {
+      return false
+    }
+    if (
+      entry.details !== undefined &&
+      (!Array.isArray(entry.details) ||
+        entry.details.length > 8 ||
+        entry.details.some((detail) => {
+          if (!detail || typeof detail !== 'object' || Array.isArray(detail)) {
+            return true
+          }
+          const fact = detail as Record<string, unknown>
+          return (
+            typeof fact.label !== 'string' ||
+            !fact.label.trim() ||
+            fact.label.length > 40 ||
+            typeof fact.value !== 'string' ||
+            !fact.value.trim() ||
+            fact.value.length > 120
+          )
+        }))
+    ) {
+      return false
+    }
     for (const key of ['fields', 'methods'] as const) {
       const lines = entry[key]
       if (lines === undefined) continue

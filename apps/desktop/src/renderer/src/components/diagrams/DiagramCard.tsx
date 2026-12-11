@@ -1,5 +1,6 @@
-import { useId } from 'react'
-import type { DiagramNode, DiagramSpec } from '@rig/shared'
+import { useId, useState, type ReactNode } from 'react'
+import { X } from 'lucide-react'
+import type { DiagramNode, DiagramNodeDetail, DiagramSpec } from '@rig/shared'
 import { cn } from '@/lib/utils'
 import {
   describeDiagram,
@@ -26,8 +27,27 @@ const NODE_ACCENT: Record<NonNullable<DiagramNode['kind']>, string> = {
   note: 'var(--muted-2)',
 }
 
-function nodeAccent(node: DiagramNode): string {
+const focusRing =
+  'outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
+
+function nodeAccent(node: Pick<DiagramNode, 'kind'>): string {
   return NODE_ACCENT[node.kind ?? 'service']
+}
+
+function nodeFacts(node: DiagramNode): DiagramNodeDetail[] {
+  return node.details ?? []
+}
+
+function hasNodeDetails(node: DiagramNode): boolean {
+  return Boolean(node.description?.trim()) || nodeFacts(node).length > 0
+}
+
+type NodeInteraction = {
+  selectedId: string | null
+  activeId: string | null
+  panelId: string
+  toggle: (id: string) => void
+  setActive: (id: string | null) => void
 }
 
 function ArrowMarker({ id }: { id: string }) {
@@ -89,12 +109,17 @@ function EdgeLabel({
 function GraphEdge({
   edge,
   markerId,
+  dimmed,
 }: {
   edge: LayoutEdge
   markerId: string
+  dimmed: boolean
 }) {
   return (
-    <g>
+    <g
+      opacity={dimmed ? 0.22 : 1}
+      className="transition-opacity duration-150"
+    >
       <path
         d={edge.path}
         fill="none"
@@ -259,14 +284,77 @@ function FlowNode({ node }: { node: LayoutNode }) {
   )
 }
 
-function GraphDiagram({ diagram }: { diagram: DiagramSpec }) {
+/** One focusable node: click or Enter opens its details, Escape closes them. */
+function NodeHit({
+  node,
+  box,
+  interaction,
+  children,
+}: {
+  node: Pick<DiagramNode, 'id' | 'label' | 'kind'>
+  box: { x: number; y: number; width: number; height: number }
+  interaction: NodeInteraction
+  children: ReactNode
+}) {
+  const selected = interaction.selectedId === node.id
+  const active = interaction.activeId === node.id
+  return (
+    <g
+      role="button"
+      tabIndex={0}
+      aria-label={`${node.label}, ${node.kind ?? 'service'}`}
+      aria-expanded={selected}
+      aria-controls={selected ? interaction.panelId : undefined}
+      className="cursor-pointer outline-none"
+      onClick={() => interaction.toggle(node.id)}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          interaction.toggle(node.id)
+        }
+        if (event.key === 'Escape' && selected) {
+          interaction.toggle(node.id)
+        }
+      }}
+      onPointerEnter={() => interaction.setActive(node.id)}
+      onPointerLeave={() => interaction.setActive(null)}
+      onFocus={() => interaction.setActive(node.id)}
+      onBlur={() => interaction.setActive(null)}
+    >
+      <rect
+        x={box.x - 4}
+        y={box.y - 4}
+        width={box.width + 8}
+        height={box.height + 8}
+        rx={13}
+        fill="var(--ring)"
+        fillOpacity={selected ? 0.07 : 0}
+        stroke={nodeAccent(node)}
+        strokeWidth={2}
+        strokeOpacity={selected ? 1 : active ? 0.5 : 0}
+        className="transition-[stroke-opacity,fill-opacity] duration-150"
+      />
+      {children}
+    </g>
+  )
+}
+
+function GraphDiagram({
+  diagram,
+  interaction,
+}: {
+  diagram: DiagramSpec
+  interaction: NodeInteraction
+}) {
   const markerId = `arrow-${useId().replace(/:/g, '')}`
   const layout = layoutGraph(diagram)
+  const nodeById = new Map(diagram.nodes.map((node) => [node.id, node]))
+  const focusId = interaction.selectedId ?? interaction.activeId
 
   return (
     <svg
       viewBox={`0 0 ${layout.width} ${layout.height}`}
-      role="img"
+      role="group"
       aria-label={describeDiagram(diagram)}
       className="h-auto w-full"
     >
@@ -274,17 +362,35 @@ function GraphDiagram({ diagram }: { diagram: DiagramSpec }) {
         <ArrowMarker id={markerId} />
       </defs>
       {layout.edges.map((edge, index) => (
-        <GraphEdge key={`edge-${edge.from}-${edge.to}-${index}`} edge={edge} markerId={markerId} />
+        <GraphEdge
+          key={`edge-${edge.from}-${edge.to}-${index}`}
+          edge={edge}
+          markerId={markerId}
+          dimmed={
+            focusId !== null &&
+            edge.from !== focusId &&
+            edge.to !== focusId
+          }
+        />
       ))}
-      {layout.nodes.map((node) => (
-        <g key={`node-${node.id}`}>
-          {diagram.kind === 'class' ? (
-            <ClassNode node={node} />
-          ) : (
-            <FlowNode node={node} />
-          )}
-        </g>
-      ))}
+      {layout.nodes.map((node) => {
+        const source = nodeById.get(node.id)
+        if (!source) return null
+        return (
+          <NodeHit
+            key={`node-${node.id}`}
+            node={source}
+            box={node}
+            interaction={interaction}
+          >
+            {diagram.kind === 'class' ? (
+              <ClassNode node={node} />
+            ) : (
+              <FlowNode node={node} />
+            )}
+          </NodeHit>
+        )
+      })}
     </svg>
   )
 }
@@ -292,13 +398,18 @@ function GraphDiagram({ diagram }: { diagram: DiagramSpec }) {
 function SequenceMessageLine({
   message,
   markerId,
+  dimmed,
 }: {
   message: SequenceMessage
   markerId: string
+  dimmed: boolean
 }) {
   if (message.self) {
     return (
-      <g>
+      <g
+        opacity={dimmed ? 0.22 : 1}
+        className="transition-opacity duration-150"
+      >
         <path
           d={`M${message.fromX} ${message.y} h30 v-20 h-30`}
           fill="none"
@@ -322,7 +433,10 @@ function SequenceMessageLine({
     )
   }
   return (
-    <g>
+    <g
+      opacity={dimmed ? 0.22 : 1}
+      className="transition-opacity duration-150"
+    >
       <line
         x1={message.fromX}
         y1={message.y}
@@ -347,17 +461,25 @@ function SequenceMessageLine({
   )
 }
 
-function SequenceDiagram({ diagram }: { diagram: DiagramSpec }) {
+function SequenceDiagram({
+  diagram,
+  interaction,
+}: {
+  diagram: DiagramSpec
+  interaction: NodeInteraction
+}) {
   const markerId = `arrow-${useId().replace(/:/g, '')}`
   const layout = layoutSequence(diagram)
+  const nodeById = new Map(diagram.nodes.map((node) => [node.id, node]))
   const headerTop = 14
   const headerHeight = 40
   const footerTop = layout.height - 30 - 10
+  const focusId = interaction.selectedId ?? interaction.activeId
 
   return (
     <svg
       viewBox={`0 0 ${layout.width} ${layout.height}`}
-      role="img"
+      role="group"
       aria-label={describeDiagram(diagram)}
       className="h-auto w-full"
     >
@@ -374,6 +496,10 @@ function SequenceDiagram({ diagram }: { diagram: DiagramSpec }) {
             stroke="var(--border)"
             strokeWidth="1"
             strokeDasharray="3 5"
+            opacity={
+              focusId === null || focusId === participant.id ? 1 : 0.3
+            }
+            className="transition-opacity duration-150"
           />
         </g>
       ))}
@@ -382,62 +508,165 @@ function SequenceDiagram({ diagram }: { diagram: DiagramSpec }) {
           key={`message-${index}`}
           message={message}
           markerId={markerId}
+          dimmed={
+            focusId !== null &&
+            message.from !== focusId &&
+            message.to !== focusId
+          }
         />
       ))}
-      {layout.participants.map((participant) => (
-        <g key={`participant-${participant.id}`}>
-          <rect
-            x={participant.x - participant.width / 2}
-            y={headerTop}
-            width={participant.width}
-            height={headerHeight}
-            rx="8"
-            fill="var(--card)"
-            stroke="var(--border)"
-            strokeWidth="1"
-          />
-          <path
-            d={`M${participant.x - participant.width / 2 + 1} ${headerTop + 8} a7 7 0 0 1 7 -7 h${participant.width - 16} a7 7 0 0 1 7 7`}
-            fill="none"
-            stroke={nodeAccent(participant)}
-            strokeWidth="2.5"
-            strokeLinecap="round"
-            opacity="0.85"
-          />
-          <text
-            x={participant.x}
-            y={headerTop + headerHeight / 2 + 1}
-            textAnchor="middle"
-            dominantBaseline="middle"
-            fontSize="11.5"
-            fontWeight="600"
-            fill="var(--foreground)"
-          >
-            {participant.label}
-          </text>
-          <rect
-            x={participant.x - participant.width / 2}
-            y={footerTop}
-            width={participant.width}
-            height="30"
-            rx="7"
-            fill="var(--card)"
-            stroke="var(--border)"
-            strokeWidth="1"
-          />
-          <text
-            x={participant.x}
-            y={footerTop + 16}
-            textAnchor="middle"
-            dominantBaseline="middle"
-            fontSize="10.5"
-            fill="var(--muted-foreground)"
-          >
-            {participant.label}
-          </text>
-        </g>
-      ))}
+      {layout.participants.map((participant) => {
+        const node = nodeById.get(participant.id)
+        if (!node) return null
+        return (
+          <g key={`participant-${participant.id}`}>
+            <rect
+              x={participant.x - participant.width / 2}
+              y={footerTop}
+              width={participant.width}
+              height="30"
+              rx="7"
+              fill="var(--card)"
+              stroke="var(--border)"
+              strokeWidth="1"
+              opacity={focusId === null || focusId === participant.id ? 1 : 0.4}
+              className="transition-opacity duration-150"
+            />
+            <text
+              x={participant.x}
+              y={footerTop + 16}
+              textAnchor="middle"
+              dominantBaseline="middle"
+              fontSize="10.5"
+              fill="var(--muted-foreground)"
+              opacity={focusId === null || focusId === participant.id ? 1 : 0.4}
+              className="transition-opacity duration-150"
+            >
+              {participant.label}
+            </text>
+            <NodeHit
+              node={node}
+              box={{
+                x: participant.x - participant.width / 2,
+                y: headerTop,
+                width: participant.width,
+                height: headerHeight,
+              }}
+              interaction={interaction}
+            >
+              <rect
+                x={participant.x - participant.width / 2}
+                y={headerTop}
+                width={participant.width}
+                height={headerHeight}
+                rx="8"
+                fill="var(--card)"
+                stroke="var(--border)"
+                strokeWidth="1"
+              />
+              <path
+                d={`M${participant.x - participant.width / 2 + 1} ${headerTop + 8} a7 7 0 0 1 7 -7 h${participant.width - 16} a7 7 0 0 1 7 7`}
+                fill="none"
+                stroke={nodeAccent(participant)}
+                strokeWidth="2.5"
+                strokeLinecap="round"
+                opacity="0.85"
+              />
+              <text
+                x={participant.x}
+                y={headerTop + headerHeight / 2 + 1}
+                textAnchor="middle"
+                dominantBaseline="middle"
+                fontSize="11.5"
+                fontWeight="600"
+                fill="var(--foreground)"
+              >
+                {participant.label}
+              </text>
+            </NodeHit>
+          </g>
+        )
+      })}
     </svg>
+  )
+}
+
+function NodeDetailsPanel({
+  node,
+  id,
+  onClose,
+}: {
+  node: DiagramNode
+  id: string
+  onClose: () => void
+}) {
+  const facts = nodeFacts(node)
+  return (
+    <div
+      id={id}
+      role="region"
+      aria-label={`${node.label} details`}
+      className="mt-3 rounded-lg border border-border/70 bg-background/50 p-3"
+    >
+      <div className="flex items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="text-[13px] leading-5 font-semibold">
+              {node.label}
+            </span>
+            <span className="rounded border border-border/70 px-1.5 py-0.5 font-mono text-[9px] tracking-[0.08em] text-muted-2 uppercase">
+              {node.kind ?? 'service'}
+            </span>
+            {node.detail ? (
+              <span className="font-mono text-[10.5px] text-muted-2">
+                {node.detail}
+              </span>
+            ) : null}
+          </div>
+          {node.description ? (
+            <p className="mt-2 text-[12.5px] leading-5 text-muted-foreground">
+              {node.description}
+            </p>
+          ) : (
+            <p className="mt-2 text-[12.5px] leading-5 text-muted-2">
+              No description saved for this node yet. Ask the agent to describe
+              this service.
+            </p>
+          )}
+          {facts.length > 0 ? (
+            <dl className="mt-3 grid gap-x-5 gap-y-1.5 sm:grid-cols-2">
+              {facts.map((fact, index) => (
+                <div
+                  key={`${fact.label}-${index}`}
+                  className="flex min-w-0 items-baseline justify-between gap-3 border-t border-border/50 pt-1.5"
+                >
+                  <dt className="shrink-0 font-mono text-[10px] tracking-[0.06em] text-muted-2 uppercase">
+                    {fact.label}
+                  </dt>
+                  <dd
+                    className="min-w-0 truncate text-right text-[12px] text-foreground"
+                    title={fact.value}
+                  >
+                    {fact.value}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          ) : null}
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close node details"
+          className={cn(
+            'grid size-6 shrink-0 place-items-center rounded-md text-muted-2 transition-colors hover:bg-accent/60 hover:text-foreground',
+            focusRing,
+          )}
+        >
+          <X className="size-3.5" strokeWidth={2} aria-hidden="true" />
+        </button>
+      </div>
+    </div>
   )
 }
 
@@ -448,6 +677,22 @@ type DiagramCardProps = {
 
 /** Draw one agent diagram with the desktop tokens; data only, no markup. */
 export function DiagramCard({ diagram, className }: DiagramCardProps) {
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [activeId, setActiveId] = useState<string | null>(null)
+  const panelId = `diagram-details-${useId().replace(/:/g, '')}`
+  const selectedNode =
+    diagram.nodes.find((node) => node.id === selectedId) ?? null
+  const inspectable = diagram.nodes.some(hasNodeDetails)
+
+  const interaction: NodeInteraction = {
+    selectedId,
+    activeId,
+    panelId,
+    toggle: (id) =>
+      setSelectedId((current) => (current === id ? null : id)),
+    setActive: setActiveId,
+  }
+
   return (
     <figure
       className={cn(
@@ -463,11 +708,23 @@ export function DiagramCard({ diagram, className }: DiagramCardProps) {
           {KIND_LABEL[diagram.kind]}
         </span>
       </figcaption>
+      {inspectable ? (
+        <p className="mb-1.5 text-[11px] leading-4 text-muted-2">
+          Select a box for service details.
+        </p>
+      ) : null}
       {diagram.kind === 'sequence' ? (
-        <SequenceDiagram diagram={diagram} />
+        <SequenceDiagram diagram={diagram} interaction={interaction} />
       ) : (
-        <GraphDiagram diagram={diagram} />
+        <GraphDiagram diagram={diagram} interaction={interaction} />
       )}
+      {selectedNode ? (
+        <NodeDetailsPanel
+          node={selectedNode}
+          id={panelId}
+          onClose={() => setSelectedId(null)}
+        />
+      ) : null}
     </figure>
   )
 }

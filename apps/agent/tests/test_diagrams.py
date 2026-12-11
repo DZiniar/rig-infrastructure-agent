@@ -84,6 +84,70 @@ class DiagramSpecTests(unittest.TestCase):
         self.assertEqual(spec["nodes"][0]["methods"], ["total(): Money"])
         self.assertEqual(spec["edges"], [])
 
+    def test_keeps_node_description_and_facts(self) -> None:
+        spec = diagram_spec(
+            RenderDiagramInput(
+                id="d-checkout",
+                title="Checkout",
+                kind="flow",
+                nodes=[
+                    {
+                        "id": "api",
+                        "label": "Checkout API",
+                        "description": " Validates carts and creates orders. ",
+                        "details": [
+                            {"label": " Runtime ", "value": " Node 22 "},
+                            {"label": "Port", "value": "8080"},
+                        ],
+                    }
+                ],
+            )
+        )
+
+        node = spec["nodes"][0]
+        self.assertEqual(
+            node["description"], "Validates carts and creates orders."
+        )
+        self.assertEqual(
+            node["details"],
+            [
+                {"label": "Runtime", "value": "Node 22"},
+                {"label": "Port", "value": "8080"},
+            ],
+        )
+
+    def test_rejects_bad_node_facts(self) -> None:
+        with self.assertRaises(ValidationError):
+            RenderDiagramInput(
+                title="x",
+                nodes=[
+                    {
+                        "id": "a",
+                        "label": "A",
+                        "details": [
+                            {"label": f"Fact {index}", "value": "v"}
+                            for index in range(9)
+                        ],
+                    }
+                ],
+            )
+        with self.assertRaises(ValidationError):
+            RenderDiagramInput(
+                title="x",
+                nodes=[
+                    {
+                        "id": "a",
+                        "label": "A",
+                        "details": [{"label": "Port", "value": ""}],
+                    }
+                ],
+            )
+        with self.assertRaises(ValidationError):
+            RenderDiagramInput(
+                title="x",
+                nodes=[{"id": "a", "label": "A", "description": "x" * 601}],
+            )
+
     def test_rejects_duplicate_ids_and_dangling_edges(self) -> None:
         with self.assertRaises(ValidationError):
             RenderDiagramInput(
@@ -150,6 +214,8 @@ class DiagramToolTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("four to eight nodes", description)
         self.assertIn("avoid cycles", description)
         self.assertIn("POST /checkout", description)
+        self.assertIn("description", description)
+        self.assertIn("details", description)
 
     async def test_emits_one_diagram_event_and_returns_a_summary(self) -> None:
         events: list[dict] = []
