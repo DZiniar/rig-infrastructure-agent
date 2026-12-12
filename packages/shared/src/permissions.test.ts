@@ -49,6 +49,11 @@ describe('parseProjectPermissions', () => {
         exec: true,
       },
       infra: { enabled: true, docker: true },
+      observability: {
+        enabled: false,
+        loki: { url: '', orgId: '' },
+        prometheus: { url: '' },
+      },
       approvals: { read: 'auto', write: 'ask', destructive: 'ask' },
     })
   })
@@ -118,6 +123,43 @@ describe('parseProjectPermissions', () => {
       '{"version":1,"read":{},"infra":{"enabled":true,"docker":true}}',
     )
     expect(both.infra).toEqual({ enabled: true, docker: true })
+  })
+
+  it('parses observability endpoints and drops unsafe URLs', () => {
+    const config = parseProjectPermissions(
+      JSON.stringify({
+        version: 1,
+        read: {},
+        observability: {
+          enabled: true,
+          loki: { url: 'https://logs.example.com/', orgId: 'team' },
+          prometheus: { url: 'https://prom.example.com' },
+        },
+      }),
+    )
+    expect(config.observability).toEqual({
+      enabled: true,
+      loki: { url: 'https://logs.example.com', orgId: 'team' },
+      prometheus: { url: 'https://prom.example.com' },
+    })
+
+    const unsafe = parseProjectPermissions(
+      JSON.stringify({
+        version: 1,
+        read: {},
+        observability: {
+          enabled: true,
+          loki: { url: 'http://user:pass@host:3100/loki' },
+          prometheus: { url: 'ftp://host:9090' },
+        },
+      }),
+    )
+    expect(unsafe.observability).toEqual({
+      enabled: true,
+      loki: { url: '', orgId: '' },
+      prometheus: { url: '' },
+    })
+    expect(unsafe.observability.enabled).toBe(true)
   })
 })
 

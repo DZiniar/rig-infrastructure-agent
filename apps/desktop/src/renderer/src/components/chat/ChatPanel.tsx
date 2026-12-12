@@ -44,6 +44,7 @@ import { ApprovalCard } from '@/components/chat/ApprovalCard'
 import { ContextMeter } from '@/components/chat/ContextMeter'
 import { ChartCard } from '@/components/charts/ChartCard'
 import { DiagramCard } from '@/components/diagrams/DiagramCard'
+import { ObservabilityCard } from '@/components/observability/ObservabilityCard'
 import { StatsCard } from '@/components/charts/StatsCard'
 import { ProjectEmptyState } from '@/components/ProjectEmptyState'
 import { Badge } from '@/components/ui/badge'
@@ -430,6 +431,14 @@ function AssistantMessage({
     }
     if (block.kind === 'stats') {
       return <StatsCard key={`stats-${index}`} stats={block.stats} />
+    }
+    if (block.kind === 'observability') {
+      return (
+        <ObservabilityCard
+          key={`observability-${index}`}
+          observability={block.observability}
+        />
+      )
     }
     return <DiagramCard key={`diagram-${index}`} diagram={block.diagram} />
   })

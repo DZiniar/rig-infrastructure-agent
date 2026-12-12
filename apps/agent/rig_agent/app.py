@@ -28,6 +28,10 @@ from .charts import build_chart_tools
 from .config import settings
 from .diagrams import build_diagram_tools
 from .graph import build_graph, build_model
+from .observability import (
+    build_observability_dashboard_tools,
+    build_observability_tools,
+)
 from .stats import build_stats_tools
 from .tools import (
     build_workspace_tools,
@@ -81,6 +85,21 @@ class InfraPermissions(BaseModel):
     docker: bool = False
 
 
+class LokiPermissions(BaseModel):
+    url: str = ""
+    orgId: str = ""
+
+
+class PrometheusPermissions(BaseModel):
+    url: str = ""
+
+
+class ObservabilityPermissions(BaseModel):
+    enabled: bool = False
+    loki: LokiPermissions = Field(default_factory=LokiPermissions)
+    prometheus: PrometheusPermissions = Field(default_factory=PrometheusPermissions)
+
+
 class ApprovalPermissions(BaseModel):
     read: Literal["auto", "ask"] = "auto"
     write: Literal["auto", "ask"] = "ask"
@@ -96,6 +115,9 @@ class PermissionsContext(BaseModel):
     exec: ExecPermissions = Field(default_factory=ExecPermissions)
     ssh: SshPermissions = Field(default_factory=SshPermissions)
     infra: InfraPermissions = Field(default_factory=InfraPermissions)
+    observability: ObservabilityPermissions = Field(
+        default_factory=ObservabilityPermissions
+    )
     approvals: ApprovalPermissions = Field(default_factory=ApprovalPermissions)
 
 
@@ -118,10 +140,13 @@ class RunRequest(BaseModel):
     projectId: str | None = None
     message: str = Field(min_length=1, max_length=4000)
     history: list[Turn] = Field(default_factory=list)
+    # Ask for a briefing that replaces the older history on the next turn.
+    compact: bool = False
     project: ProjectContext | None = None
     diagrams: list[dict[str, Any]] = Field(default_factory=list)
     charts: list[dict[str, Any]] = Field(default_factory=list)
     stats: list[dict[str, Any]] = Field(default_factory=list)
+    observability: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class SshCheckRequest(BaseModel):
@@ -474,6 +499,10 @@ async def run_agent(body: RunRequest, request: Request) -> AsyncIterator[bytes]:
     chart_tool, read_charts_tool = build_chart_tools(emit, body.charts)
     stats_tool, read_stats_tool = build_stats_tools(emit, body.stats)
     diagram_tool, read_diagrams_tool = build_diagram_tools(emit, body.diagrams)
+    observability_tools, observability_sources = build_observability_tools(
+        permissions_payload
+    )
+    dashboard_tools = build_observability_dashboard_tools(emit, body.observability)
     tools = [
         chart_tool,
         stats_tool,
@@ -481,6 +510,8 @@ async def run_agent(body: RunRequest, request: Request) -> AsyncIterator[bytes]:
         read_charts_tool,
         read_stats_tool,
         read_diagrams_tool,
+        *observability_tools,
+        *dashboard_tools,
         *(spec.tool for spec in specs),
     ]
     risks = {spec.tool.name: spec.risk for spec in specs} | {
@@ -491,14 +522,14 @@ async def run_agent(body: RunRequest, request: Request) -> AsyncIterator[bytes]:
         read_stats_tool.name: "read",
         read_diagrams_tool.name: "read",
     }
+    risks.update({tool.name: "read" for tool in observability_tools})
+    risks.update({tool.name: "read" for tool in dashboard_tools})
     workspace_read, external_read = read_permissions(permissions_payload)
     workspace_write = write_permissions(permissions_payload)
     commands = exec_commands(permissions_payload)
     remote = ssh_target(permissions_payload)
     infra_enabled, docker_enabled = infra_access(permissions_payload)
-    ssh_available = any(
-        spec.tool.name.startswith("ssh_") for spec in specs
-    )
+    ssh_available = any(spec.tool.name.startswith("ssh_") for spec in specs)
     if not ssh_available:
         remote = None
     prompt = system_prompt(
@@ -511,10 +542,11 @@ async def run_agent(body: RunRequest, request: Request) -> AsyncIterator[bytes]:
         ssh_available=ssh_available,
         infra_enabled=infra_enabled,
         docker_enabled=docker_enabled,
+        observability_sources=observability_sources,
         permission_requests=True,
         charts=True,
         saved_visuals=saved_visuals_context(
-            body.diagrams, body.charts, body.stats
+            body.diagrams, body.charts, body.stats, body.observability
         ),
     )
     if context:

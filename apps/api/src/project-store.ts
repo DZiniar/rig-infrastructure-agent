@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { db } from './db'
-import { isChartSpec, isDiagramSpec, isStatsSpec } from '@rig/shared'
+import { isChartSpec, isDiagramSpec, isObservabilitySpec, isStatsSpec } from '@rig/shared'
 import type {
   AgentRun,
   ChatEvent,
@@ -8,6 +8,7 @@ import type {
   Project,
   ProjectChart,
   ProjectDiagram,
+  ProjectObservability,
   ProjectStats,
   RunEvent,
   RunStatus,
@@ -859,4 +860,50 @@ export function listProjectDiagrams(
     }
   }
   return diagrams
+}
+
+/**
+ * Observability dashboards the agent saved in one project, newest first. Like
+ * diagrams, an update keeps the same id and only the newest version shows.
+ */
+export function listProjectObservability(
+  userId: string,
+  projectId: string,
+  limit = 12,
+): ProjectObservability[] {
+  const rows = db
+    .prepare(
+      `SELECT re.run_id, re.payload, re.created_at
+       FROM run_event re
+       JOIN run r ON r.id = re.run_id
+       WHERE r.project_id = ? AND r.user_id = ? AND re.type = 'observability'
+       ORDER BY re.created_at DESC, re.seq DESC
+       LIMIT 200`,
+    )
+    .all(projectId, userId) as {
+    run_id: string
+    payload: string
+    created_at: number
+  }[]
+
+  const pageSize = Math.max(1, Math.min(limit, 50))
+  const dashboards: ProjectObservability[] = []
+  const seen = new Set<string>()
+  for (const row of rows) {
+    try {
+      const payload = JSON.parse(row.payload) as { observability?: unknown }
+      if (!isObservabilitySpec(payload.observability)) continue
+      if (seen.has(payload.observability.id)) continue
+      seen.add(payload.observability.id)
+      dashboards.push({
+        runId: row.run_id,
+        observability: payload.observability,
+        createdAt: row.created_at,
+      })
+      if (dashboards.length >= pageSize) break
+    } catch {
+      // A corrupt row must not hide the dashboards around it.
+    }
+  }
+  return dashboards
 }

@@ -877,6 +877,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "fastapi" },
+    { name = "httpx" },
     { name = "langchain-openai" },
     { name = "langgraph" },
     { name = "python-dotenv" },
@@ -886,6 +887,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "fastapi", specifier = ">=0.164.0" },
+    { name = "httpx", specifier = ">=0.28" },
     { name = "langchain-openai", specifier = ">=1.8.2" },
     { name = "langgraph", specifier = ">=1.2.22" },
     { name = "python-dotenv", specifier = ">=1.2.4" },

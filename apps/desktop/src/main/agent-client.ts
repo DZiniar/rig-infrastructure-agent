@@ -173,9 +173,13 @@ export async function* streamAgentRun(
         projectId: request.projectId,
         message: request.message,
         history: request.history,
+        compact: request.compact ?? false,
         diagrams: (request.diagrams ?? []).map((entry) => entry.diagram),
         charts: (request.charts ?? []).map((entry) => entry.chart),
         stats: (request.stats ?? []).map((entry) => entry.stats),
+        observability: (request.observability ?? []).map(
+          (entry) => entry.observability,
+        ),
         project: {
           id: project.id,
           name: project.name,

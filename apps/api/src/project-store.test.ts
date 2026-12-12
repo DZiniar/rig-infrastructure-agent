@@ -631,6 +631,76 @@ describe('deleteProject', () => {
     expect(store.listRunEvents(userA, 'run_1')).toEqual([])
   })
 
+  it('lists observability dashboards, keeps the newest version and scopes by user', () => {
+    const created = project(userA)
+    const other = project(userA, {
+      name: 'payments',
+      description: '',
+      environment: 'production',
+    })
+    const thread = store.listThreads(userA, created.id)[0]!
+    const base = {
+      id: 'obs-api',
+      title: 'checkout-api',
+      generatedAt: 1,
+      range: { from: 1, to: 2 },
+      source: 'loki' as const,
+      panels: [
+        {
+          id: 'requests',
+          title: 'Requests',
+          unit: 'rpm',
+          kind: 'line' as const,
+          series: [{ name: 'api', points: [{ t: 1, v: 10 }] }],
+        },
+      ],
+      logs: [
+        {
+          timestamp: 1,
+          level: 'error' as const,
+          service: 'checkout-api',
+          message: 'upstream timeout',
+        },
+      ],
+    }
+
+    store.createRun(userA, created.id, thread.id, {
+      id: 'run_obs',
+      userMessageId: 'msg_user_obs',
+      assistantMessageId: 'msg_assistant_obs',
+      message: 'scan observability',
+      runtime: 'live',
+    })
+    finishRun(userA, 'run_obs', {
+      status: 'done',
+      events: [
+        { type: 'observability', observability: base },
+        {
+          type: 'observability',
+          observability: { ...base, title: 'checkout-api (2)' },
+        },
+        { type: 'done' },
+      ],
+    })
+
+    const dashboards = store.listProjectObservability(userA, created.id)
+    expect(dashboards).toHaveLength(1)
+    expect(dashboards[0]).toMatchObject({
+      runId: 'run_obs',
+      observability: {
+        id: 'obs-api',
+        title: 'checkout-api (2)',
+        source: 'loki',
+      },
+    })
+    expect(dashboards[0]?.observability.panels).toHaveLength(1)
+    expect(dashboards[0]?.observability.logs).toHaveLength(1)
+    expect(dashboards[0]?.createdAt).toEqual(expect.any(Number))
+
+    expect(store.listProjectObservability(userB, created.id)).toEqual([])
+    expect(store.listProjectObservability(userA, other.id)).toEqual([])
+  })
+
   it('leaves another user\'s project and unknown ids alone', () => {
     const created = project(userA)
 

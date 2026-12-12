@@ -62,6 +62,18 @@ export type InfraPermission = {
 }
 
 /**
+ * Read-only observability endpoints. The agent queries them over HTTP GET
+ * only; the token never lives in this file, it comes from the agent host
+ * environment (`RIG_LOKI_TOKEN`, `RIG_PROMETHEUS_TOKEN`).
+ */
+export type ObservabilityPermission = {
+  /** Explicit opt-in; a URL alone does not enable the network tools. */
+  enabled: boolean
+  loki: { url: string; orgId: string }
+  prometheus: { url: string }
+}
+
+/**
  * One capability the agent can ask for when it is not enabled in the project
  * file. The names match the switches in `ProjectPermissions`.
  */
@@ -116,6 +128,7 @@ export type ProjectPermissions = {
   exec: ExecPermission
   ssh: SshPermission
   infra: InfraPermission
+  observability: ObservabilityPermission
   approvals: ApprovalPolicy
 }
 
@@ -175,6 +188,11 @@ export function defaultProjectPermissions(): ProjectPermissions {
       exec: false,
     },
     infra: { enabled: false, docker: false },
+    observability: {
+      enabled: false,
+      loki: { url: '', orgId: '' },
+      prometheus: { url: '' },
+    },
     approvals: { read: 'auto', write: 'ask', destructive: 'ask' },
   }
 }
@@ -194,6 +212,20 @@ function sshPath(value: unknown): string {
   if (!text) return ''
   if (!text.startsWith('/') && !text.startsWith('~/')) return ''
   return text
+}
+
+/** One http(s) base URL: no credentials, query, fragment or control bytes. */
+function httpUrl(value: unknown): string {
+  const text = sshText(value, 512)
+  if (!text) return ''
+  try {
+    const url = new URL(text)
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return ''
+    if (url.username || url.password || url.search || url.hash) return ''
+    return text.replace(/\/+$/, '')
+  } catch {
+    return ''
+  }
 }
 
 /** Whether a target has everything the SSH tools need to connect. */
@@ -236,6 +268,11 @@ export function applyPermissionRequest(
     exec: { ...config.exec, commands: [...config.exec.commands] },
     ssh: { ...config.ssh },
     infra: { ...config.infra },
+    observability: {
+      ...config.observability,
+      loki: { ...config.observability.loki },
+      prometheus: { ...config.observability.prometheus },
+    },
     approvals: { ...config.approvals },
   }
 
@@ -370,6 +407,24 @@ export function parseProjectPermissions(text: string): ProjectPermissions {
     record.infra && typeof record.infra === 'object' && !Array.isArray(record.infra)
       ? (record.infra as Record<string, unknown>)
       : {}
+  const observability =
+    record.observability &&
+    typeof record.observability === 'object' &&
+    !Array.isArray(record.observability)
+      ? (record.observability as Record<string, unknown>)
+      : {}
+  const loki =
+    observability.loki &&
+    typeof observability.loki === 'object' &&
+    !Array.isArray(observability.loki)
+      ? (observability.loki as Record<string, unknown>)
+      : {}
+  const prometheus =
+    observability.prometheus &&
+    typeof observability.prometheus === 'object' &&
+    !Array.isArray(observability.prometheus)
+      ? (observability.prometheus as Record<string, unknown>)
+      : {}
 
   const mode = (value: unknown, fallback: ApprovalMode): ApprovalMode =>
     value === 'auto' || value === 'ask' ? value : fallback
@@ -416,6 +471,16 @@ export function parseProjectPermissions(text: string): ProjectPermissions {
     infra: {
       enabled: infra.enabled === true,
       docker: infra.enabled === true && infra.docker === true,
+    },
+    observability: {
+      enabled: observability.enabled === true,
+      loki: {
+        url: httpUrl(loki.url),
+        orgId: sshText(loki.orgId, 128),
+      },
+      prometheus: {
+        url: httpUrl(prometheus.url),
+      },
     },
     approvals: {
       read: mode(approvals.read, 'auto'),

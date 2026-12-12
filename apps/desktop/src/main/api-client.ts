@@ -10,6 +10,7 @@ import type {
   Project,
   ProjectChart,
   ProjectDiagram,
+  ProjectObservability,
   ProjectStats,
   RunStatus,
   SignInInput,
@@ -425,6 +426,16 @@ export async function listProjectDiagrams(
     `/api/projects/${encodeURIComponent(projectId)}/diagrams`,
   )
   return body.diagrams
+}
+
+/** Observability dashboards the agent saved in one project, newest first. */
+export async function listProjectObservability(
+  projectId: string,
+): Promise<ProjectObservability[]> {
+  const body = await request<{ observability: ProjectObservability[] }>(
+    `/api/projects/${encodeURIComponent(projectId)}/observability`,
+  )
+  return body.observability
 }
 
 export async function createRun(input: {

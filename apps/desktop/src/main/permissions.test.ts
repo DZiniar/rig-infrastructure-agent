@@ -95,6 +95,11 @@ describe('saveProjectPermissions', () => {
         exec: true,
       },
       infra: { enabled: false, docker: false },
+      observability: {
+        enabled: false,
+        loki: { url: '', orgId: '' },
+        prometheus: { url: '' },
+      },
       approvals: { read: 'auto', write: 'ask', destructive: 'ask' },
     })
 
@@ -126,6 +131,11 @@ describe('saveProjectPermissions', () => {
         exec: true,
       },
       infra: { enabled: false, docker: false },
+      observability: {
+        enabled: false,
+        loki: { url: '', orgId: '' },
+        prometheus: { url: '' },
+      },
       approvals: { read: 'auto', write: 'ask', destructive: 'ask' },
     })
     expect(raw.endsWith('\n')).toBe(true)

@@ -253,6 +253,78 @@ describe('parseChatEventLine', () => {
   })
 })
 
+describe('observability events', () => {
+  const spec = {
+    id: 'obs-api',
+    title: 'checkout-api',
+    generatedAt: 1,
+    range: { from: 1, to: 2 },
+    source: 'loki',
+    panels: [
+      {
+        id: 'requests',
+        title: 'Requests',
+        unit: 'rpm',
+        kind: 'line',
+        series: [{ name: 'api', points: [{ t: 1, v: 10 }] }],
+      },
+    ],
+    logs: [
+      {
+        timestamp: 1,
+        level: 'error',
+        service: 'checkout-api',
+        message: 'upstream timeout',
+        labels: { host: 'api-1' },
+      },
+    ],
+    alerts: [{ level: 'warn', title: 'slow', at: 1 }],
+  }
+
+  it('accepts a valid dashboard snapshot', () => {
+    expect(
+      parseChatEventLine(
+        JSON.stringify({ type: 'observability', observability: spec }),
+      ),
+    ).toMatchObject({ type: 'observability', observability: { id: 'obs-api' } })
+  })
+
+  it('drops snapshots with an unusable range or panel', () => {
+    const cases = [
+      { ...spec, range: { from: 2, to: 2 } },
+      { ...spec, panels: [] },
+      { ...spec, panels: [{ ...spec.panels[0]!, kind: 'pie' }] },
+      { ...spec, logs: [{ ...spec.logs[0]!, level: 'trace' }] },
+      { ...spec, source: 'nagios' },
+      { ...spec, id: 'Bad Id!' },
+    ]
+    for (const value of cases) {
+      expect(
+        parseChatEventLine(
+          JSON.stringify({ type: 'observability', observability: value }),
+        ),
+      ).toBeNull()
+    }
+  })
+
+  it('drops points that go back in time', () => {
+    const value = {
+      ...spec,
+      panels: [
+        {
+          ...spec.panels[0]!,
+          series: [{ name: 'api', points: [{ t: 2, v: 1 }, { t: 1, v: 2 }] }],
+        },
+      ],
+    }
+    expect(
+      parseChatEventLine(
+        JSON.stringify({ type: 'observability', observability: value }),
+      ),
+    ).toBeNull()
+  })
+})
+
 describe('parseChatEventChunk', () => {
   it('returns complete lines and keeps the remainder', () => {
     const buffer = '{"type":"text","delta":"a"}\n{"type":"text","delta":"b"}\n{"type":"done"'

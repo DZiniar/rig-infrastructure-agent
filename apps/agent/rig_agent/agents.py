@@ -40,7 +40,14 @@ RIG_SYSTEM_PROMPT = (
     "short plan with the exact commands or changes and mark what would need "
     "approval. Never say you are requesting permission, waiting for approval "
     "or waiting for a result unless you have called the matching tool in this "
-    "turn."
+    "turn.\n\n"
+    "Prefer a purpose-built tool over a command whenever one covers the task: "
+    "list_directory, read_file and search_workspace for files, docker_* for "
+    "Docker, infra_* for local host facts and the ssh_* tools for the remote "
+    "workspace. Reach for run_command or ssh_run_command only when no native "
+    "tool can do it or the user asked for that exact command. Never wrap a "
+    "job a native tool already does in a shell command such as cat, ls, grep "
+    "or find."
 )
 
 RIG_TOOLS_PROMPT = (
@@ -148,6 +155,32 @@ RIG_DOCKER_PROMPT = (
     "secrets or personal data, so quote only the lines needed to answer."
 )
 
+RIG_OBSERVABILITY_PROMPT = (
+    "Observability tools are available for logs and metrics: "
+    "observability_sources, observability_logs and observability_metrics. Read "
+    "sources right now: {sources}. Call observability_sources first when you "
+    "do not know what is configured. When the user asks what happened, why a "
+    "service failed, what is slow or how load looks over time, query the source "
+    "instead of guessing. Use observability_logs with a real range (15m, 1h, "
+    "24h, 7d or RFC3339 timestamps), a pattern and a minimum level to narrow "
+    "large streams; it returns counts, repeated message patterns and exact "
+    "lines. Use observability_metrics for PromQL series over time and pass the "
+    "returned points to render_chart when a picture helps, or save a combined "
+    "view with render_observability: up to 8 panels and 500 exact log lines, "
+    "with the real range and source. Call read_observability before replacing "
+    "an existing dashboard, and pass its id to keep one version instead of a "
+    "duplicate. Docker logs cover "
+    "only the local host and only when infra.docker is on; Loki and Prometheus "
+    "are the project's configured endpoints. On an SSH target without Loki, "
+    "read `journalctl -o json` through ssh_run_command when that command is on "
+    "the allowlist, then summarize the returned lines. Never invent a line, a "
+    "timestamp, "
+    "a series or a missing value. Always name the source, the query and the "
+    "time range in the answer, and say when a source is not configured instead "
+    "of substituting local data. Logs can contain secrets or personal data, so "
+    "quote only the lines needed to answer."
+)
+
 RIG_CHART_PROMPT = (
     "You can draw charts and headline metrics in the reply. Call render_chart "
     "when the answer compares numbers, for example spend by service, CPU over "
@@ -161,7 +194,8 @@ RIG_CHART_PROMPT = (
     "memory into per-project slices unless a tool returned per-project memory; "
     "if only total, used, free or available are known, chart those and say the "
     "per-project split is unavailable. Charts and tiles also appear on the "
-    "project Overview page."
+    "project Overview page. Write every title, label and hint in the same "
+    "language as the user's message; never mix languages in one widget."
 )
 
 RIG_DIAGRAM_PROMPT = (
@@ -218,15 +252,17 @@ RIG_NO_TOOLS_PROMPT = (
 )
 
 RIG_SAVED_VISUALS_PROMPT = (
-    "The project's saved diagrams, charts and metric tiles are summarised "
+    "The project's saved diagrams, charts, metric tiles and observability "
+    "dashboards are summarised "
     "below. They are the baseline infrastructure picture the user already has, "
     "so answer questions they cover directly from this block, without calling "
     "a tool, and name the visual you used. The block lists the newest items; "
-    "call read_diagrams, read_charts or read_stats for the full JSON or for "
-    "older items. When a question needs a visual that is missing, inspect the "
-    "project with the available tools and save a baseline with render_diagram, "
-    "render_chart or render_stats so later runs start with it. Never describe "
-    "a visual that is not in this block or in tool output."
+    "call read_diagrams, read_charts, read_stats or read_observability for the "
+    "full JSON or for older items. When a question needs a visual that is "
+    "missing, inspect the project with the available tools and save a baseline "
+    "with render_diagram, render_chart, render_stats or render_observability "
+    "so later runs start with it. Never describe a visual that is not in this "
+    "block or in tool output."
 )
 
 MAX_VISUALS_PER_KIND = 12
@@ -252,9 +288,9 @@ def _format_diagram(spec: dict[str, Any]) -> str:
         nodes.append(f"{label} [{'; '.join(extras)}]" if extras else label)
     edges: list[str] = []
     for edge in spec.get("edges", [])[:32]:
-        edge_text = f'{edge.get("from")} -> {edge.get("to")}'
+        edge_text = f"{edge.get('from')} -> {edge.get('to')}"
         if edge.get("label"):
-            edge_text += f' ({_one_line(edge.get("label"), 80)})'
+            edge_text += f" ({_one_line(edge.get('label'), 80)})"
         if edge.get("style") == "dashed":
             edge_text += " dashed"
         edges.append(edge_text)
@@ -262,9 +298,9 @@ def _format_diagram(spec: dict[str, Any]) -> str:
     head = f'- "{title}" ({kind}, id {identifier})'
     details: list[str] = []
     if nodes:
-        details.append(f'nodes: {", ".join(nodes)}')
+        details.append(f"nodes: {', '.join(nodes)}")
     if edges:
-        details.append(f'{links}: {", ".join(edges)}')
+        details.append(f"{links}: {', '.join(edges)}")
     return f"{head}: {'; '.join(details)}" if details else head
 
 
@@ -273,7 +309,7 @@ def _format_chart(spec: dict[str, Any]) -> str:
     kind = spec.get("kind", "bar")
     unit = _one_line(spec.get("unit"), 40)
     points = [
-        f'{_one_line(point.get("label"), 80)}={point.get("value")}'
+        f"{_one_line(point.get('label'), 80)}={point.get('value')}"
         for point in spec.get("points", [])[:24]
     ]
     return f'- "{title}" ({kind}, {unit}): {", ".join(points)}'
@@ -290,7 +326,7 @@ def _format_stats(spec: dict[str, Any]) -> str:
             for part in (
                 item.get("hint"),
                 (
-                    f'{item.get("trend")} {item.get("change") or ""}'.strip()
+                    f"{item.get('trend')} {item.get('change') or ''}".strip()
                     if item.get("trend")
                     else ""
                 ),
@@ -305,10 +341,29 @@ def _format_stats(spec: dict[str, Any]) -> str:
     return f"- {name}: {'; '.join(items)}"
 
 
+def _format_observability(spec: dict[str, Any]) -> str:
+    title = _one_line(spec.get("title"), 120)
+    identifier = _one_line(spec.get("id"), 40)
+    source = _one_line(spec.get("source"), 20)
+    panels = spec.get("panels") or []
+    logs = spec.get("logs") or []
+    range_value = spec.get("range") or {}
+    span = ""
+    try:
+        hours = (float(range_value["to"]) - float(range_value["from"])) / 3_600_000
+        span = f", {hours:.1f}h" if hours < 24 else f", {hours / 24:.1f}d"
+    except KeyError, TypeError, ValueError:
+        span = ""
+    names = ", ".join(_one_line(panel.get("title"), 60) for panel in panels[:8])
+    head = f'- "{title}" ({source}{span}, {len(panels)} panels, {len(logs)} lines, id {identifier})'
+    return f"{head}: {names}" if names else head
+
+
 def saved_visuals_context(
     diagrams: list[dict[str, Any]] | None,
     charts: list[dict[str, Any]] | None,
     stats: list[dict[str, Any]] | None,
+    observability: list[dict[str, Any]] | None = None,
 ) -> str:
     """A compact, model-readable summary of the project's saved visuals.
 
@@ -319,17 +374,15 @@ def saved_visuals_context(
     diagrams = diagrams or []
     charts = charts or []
     stats = stats or []
-    if not diagrams and not charts and not stats:
+    observability = observability or []
+    if not diagrams and not charts and not stats and not observability:
         return "Saved project visuals: none yet."
 
     lines = ["Saved project visuals (newest first):"]
     sections = (
         (
             "Diagrams",
-            [
-                _format_diagram(spec)
-                for spec in diagrams[:MAX_VISUALS_PER_KIND]
-            ],
+            [_format_diagram(spec) for spec in diagrams[:MAX_VISUALS_PER_KIND]],
             len(diagrams),
         ),
         (
@@ -341,6 +394,14 @@ def saved_visuals_context(
             "Metric tiles",
             [_format_stats(spec) for spec in stats[:MAX_VISUALS_PER_KIND]],
             len(stats),
+        ),
+        (
+            "Observability dashboards",
+            [
+                _format_observability(spec)
+                for spec in observability[:MAX_VISUALS_PER_KIND]
+            ],
+            len(observability),
         ),
     )
     for name, entries, total in sections:
@@ -367,6 +428,7 @@ def system_prompt(
     ssh_available: bool = False,
     infra_enabled: bool = False,
     docker_enabled: bool = False,
+    observability_sources: list[str] | None = None,
     permission_requests: bool = False,
     charts: bool = False,
     saved_visuals: str | None = None,
@@ -417,6 +479,14 @@ def system_prompt(
         parts.append(RIG_INFRA_PROMPT)
     if docker_enabled:
         parts.append(RIG_DOCKER_PROMPT)
+    if observability_sources is not None:
+        parts.append(
+            RIG_OBSERVABILITY_PROMPT.format(
+                sources=", ".join(observability_sources)
+                if observability_sources
+                else "none configured yet"
+            )
+        )
     if permission_requests:
         parts.append(RIG_PERMISSION_PROMPT)
     if charts:
@@ -429,6 +499,7 @@ def system_prompt(
     if not parts:
         parts.append(RIG_NO_TOOLS_PROMPT)
     return f"{RIG_SYSTEM_PROMPT}\n\n" + "\n\n".join(parts)
+
 
 def project_context(
     *,

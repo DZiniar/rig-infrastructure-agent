@@ -277,6 +277,15 @@ class PromptTests(unittest.TestCase):
         self.assertIn(RIG_TOOLS_PROMPT, prompt)
         self.assertNotIn(RIG_EXTERNAL_READ_PROMPT, prompt)
 
+    def test_prompt_prefers_native_tools_over_commands(self) -> None:
+        prompt = system_prompt(
+            tools_available=True,
+            exec_commands=["docker", "git"],
+        )
+        self.assertIn("Prefer a purpose-built tool over a command", prompt)
+        self.assertIn("Reach for run_command or ssh_run_command only", prompt)
+        self.assertIn("cat, ls, grep", prompt)
+
     def test_workspace_and_external_prompt(self) -> None:
         prompt = system_prompt(
             tools_available=True, workspace_read=True, external_read=True
