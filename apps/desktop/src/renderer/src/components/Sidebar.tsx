@@ -20,6 +20,7 @@ import type { Account, AppInfo, Project } from '@rig/shared'
 import { Button } from '@/components/ui/button'
 import { ThemeToggle } from '@/components/ThemeToggle'
 import { cn } from '@/lib/utils'
+import { environmentLabel } from '@/lib/infra'
 import { relativeTime, type WorkspacePage } from '@/lib/types'
 
 function initials(name: string): string {
@@ -151,7 +152,7 @@ export function Sidebar({
                       environmentStyles[activeProject.environment],
                     )}
                   >
-                    {activeProject.environment.slice(0, 4)}
+                    {environmentLabel[activeProject.environment]}
                   </span>
                   <span className="text-border">/</span>
                   <span className="truncate">

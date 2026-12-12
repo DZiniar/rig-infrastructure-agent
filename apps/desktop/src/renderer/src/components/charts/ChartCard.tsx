@@ -1,4 +1,5 @@
 import type { ChartKind, ChartSpec } from '@rig/shared'
+import { relativeTime } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 const WIDTH = 640
@@ -74,11 +75,13 @@ function pieSlice(
 
 type ChartCardProps = {
   chart: ChartSpec
+  /** When the agent saved this chart, shown so older snapshots stay distinguishable. */
+  createdAt?: number
   className?: string
 }
 
 /** Draw one agent chart with the desktop tokens; data only, no markup. */
-export function ChartCard({ chart, className }: ChartCardProps) {
+export function ChartCard({ chart, createdAt, className }: ChartCardProps) {
   const isPie = chart.kind === 'pie'
   const values = chart.points.map((point) => point.value)
   const rawMax = Math.max(0, ...values)
@@ -123,7 +126,12 @@ export function ChartCard({ chart, className }: ChartCardProps) {
     )
   })
 
-  const rotate = chart.points.length > 6
+  // Rotate only when the labels would collide; short labels read better flat.
+  const longestLabel = Math.max(
+    0,
+    ...chart.points.map((point) => Math.min(point.label.length, 18)),
+  )
+  const rotate = longestLabel * 6 > slot - 6
   const labels = chart.points.map((point, index) => {
     const x = xFor(index)
     return (
@@ -288,6 +296,7 @@ export function ChartCard({ chart, className }: ChartCardProps) {
         </span>
         <span className="font-mono text-[11px] text-muted-2">{chart.unit}</span>
         <span className="ml-auto font-mono text-[10px] tracking-[0.08em] text-muted-2 uppercase">
+          {createdAt !== undefined ? `${relativeTime(createdAt)} · ` : null}
           {KIND_LABEL[chart.kind]}
         </span>
       </figcaption>
