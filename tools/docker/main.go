@@ -291,7 +291,7 @@ Usage:
   rig-docker overview
   rig-docker containers [--all] [--project NAME] [--limit N]
   rig-docker inspect  REF
-  rig-docker logs     REF [--tail N] [--timestamps]
+  rig-docker logs     REF [--tail N] [--timestamps] [--since TIME] [--until TIME]
   rig-docker stats    [REF]
   rig-docker images   [--limit N]
   rig-docker networks
@@ -706,6 +706,8 @@ func runLogs(args []string, stdout, stderr io.Writer) int {
 	flags.SetOutput(stderr)
 	tail := flags.Int("tail", 200, "lines from the end, 1-2000")
 	timestamps := flags.Bool("timestamps", false, "prefix each line with its timestamp")
+	since := flags.String("since", "", "start time, RFC3339 or unix seconds")
+	until := flags.String("until", "", "end time, RFC3339 or unix seconds")
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
@@ -727,6 +729,17 @@ func runLogs(args []string, stdout, stderr io.Writer) int {
 	if *tail > 2000 {
 		*tail = 2000
 	}
+	startAt, start, err := parseLogTime(*since)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	endAt, end, err := parseLogTime(*until)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	if !startAt.IsZero() && !endAt.IsZero() && startAt.After(endAt) {
+		return fail(stderr, errors.New("since must be earlier than until"))
+	}
 
 	client, err := connect()
 	if err != nil {
@@ -742,6 +755,12 @@ func runLogs(args []string, stdout, stderr io.Writer) int {
 	if *timestamps {
 		query.Set("timestamps", "1")
 	}
+	if start != "" {
+		query.Set("since", start)
+	}
+	if end != "" {
+		query.Set("until", end)
+	}
 	body, err := client.get(ctx, "/containers/"+url.PathEscape(ref)+"/logs", query)
 	if err != nil {
 		return fail(stderr, err)
@@ -754,6 +773,30 @@ func runLogs(args []string, stdout, stderr io.Writer) int {
 		Truncated:  truncated,
 		Timestamps: *timestamps,
 	})
+}
+
+// parseLogTime validates one --since/--until value and returns it in the form
+// the Docker API accepts: RFC3339Nano for timestamps, plain seconds for unix.
+func parseLogTime(value string) (time.Time, string, error) {
+	text := strings.TrimSpace(value)
+	if text == "" {
+		return time.Time{}, "", nil
+	}
+	if len(text) > 40 {
+		return time.Time{}, "", errors.New("log time is too long")
+	}
+	if seconds, err := strconv.ParseInt(text, 10, 64); err == nil {
+		if seconds < 0 {
+			return time.Time{}, "", errors.New("log time must not be negative")
+		}
+		return time.Unix(seconds, 0).UTC(), strconv.FormatInt(seconds, 10), nil
+	}
+	parsed, err := time.Parse(time.RFC3339Nano, text)
+	if err != nil {
+		return time.Time{}, "", errors.New("log time must be RFC3339 or unix seconds")
+	}
+	parsed = parsed.UTC()
+	return parsed, parsed.Format(time.RFC3339Nano), nil
 }
 
 // decodeLogStream handles Docker's multiplexed stream: an 8-byte header carries
