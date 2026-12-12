@@ -60,6 +60,7 @@ async function startStubs() {
 
   const payments = await stub(health('payments'))
   const notifications = await stub(health('notifications'))
+  const activity = await stub(health('activity'))
 
   const logger = await stub((req, res) => {
     if (req.method === 'POST' && req.url === '/logs') {
@@ -78,6 +79,7 @@ async function startStubs() {
     orders,
     payments,
     notifications,
+    activity,
     logger,
     close: async () => {
       await Promise.all([
@@ -85,6 +87,7 @@ async function startStubs() {
         orders.close(),
         payments.close(),
         notifications.close(),
+        activity.close(),
         logger.close(),
       ])
     },
@@ -99,6 +102,7 @@ function baseConfig(stubs) {
     paymentsUrl: stubs.payments.url,
     notificationsUrl: stubs.notifications.url,
     loggerUrl: stubs.logger.url,
+    activityUrl: stubs.activity.url,
     internalToken: 'test-internal-token',
     adminToken: 'test-admin-token',
     latencyMs: 0,
@@ -115,13 +119,37 @@ test('gateway aggregates health and proxies reads', async (t) => {
 
   const health = await fetch(`${base}/api/health`).then((res) => res.json())
   assert.equal(health.status, 'ok')
-  assert.equal(health.services.length, 5)
+  assert.equal(health.services.length, 6)
 
   const orders = await fetch(`${base}/api/orders`).then((res) => res.json())
   assert.equal(orders.orders[0].id, 'ord_1')
 
   const logs = await fetch(`${base}/api/logs?limit=5`).then((res) => res.json())
   assert.deepEqual(logs.events, [])
+})
+
+test('gateway serves the storefront and its assets', async (t) => {
+  const stubs = await startStubs()
+  t.after(() => stubs.close())
+
+  const server = createApp(baseConfig(stubs))
+  t.after(() => server.close())
+  const base = await listen(server)
+
+  const page = await fetch(`${base}/`)
+  assert.equal(page.status, 200)
+  assert.match(page.headers.get('content-type'), /text\/html/)
+  const html = await page.text()
+  assert.match(html, /Rig Shop/)
+  assert.match(html, /Placing order|Place order/)
+
+  const script = await fetch(`${base}/app.js`)
+  assert.equal(script.status, 200)
+  assert.match(script.headers.get('content-type'), /javascript/)
+
+  const css = await fetch(`${base}/style.css`)
+  assert.equal(css.status, 200)
+  assert.match(css.headers.get('content-type'), /text\/css/)
 })
 
 test('gateway admin reset requires the admin token', async (t) => {

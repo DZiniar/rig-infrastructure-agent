@@ -5,10 +5,10 @@ FROM golang:1.25-alpine AS build
 WORKDIR /src
 COPY go.mod ./
 COPY *.go ./
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags '-s -w' -o /out/noise .
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags '-s -w' -o /out/activity .
 
 FROM scratch
-COPY --from=build /out/noise /noise
+COPY --from=build /out/activity /activity
 USER 65532:65532
 EXPOSE 8090
-ENTRYPOINT ["/noise"]
+ENTRYPOINT ["/activity"]

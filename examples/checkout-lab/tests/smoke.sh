@@ -38,6 +38,12 @@ case "$health" in
   *) fail "health check returned: $health" ;;
 esac
 
+storefront="$(request "$BASE_URL/")"
+case "$storefront" in
+  *'Rig Shop'*) pass 'storefront is served by the gateway' ;;
+  *) fail "storefront was not served: $storefront" ;;
+esac
+
 order="$(
   request -X POST "$BASE_URL/api/orders" \
     -H 'content-type: application/json' \
@@ -66,19 +72,31 @@ esac
 
 logs="$(request "$BASE_URL/api/logs?service=orders&limit=10")"
 case "$logs" in
-  *'order '*) pass 'logger received order events' ;;
+  *'demo@example.test ordered'*) pass 'logger received order events' ;;
   *) fail "no order logs found: $logs" ;;
 esac
 
-noise=""
-for _ in $(seq 1 20); do
-  noise="$(request "$BASE_URL/api/logs?service=noise&limit=1")"
-  case "$noise" in *'"service":"noise"'*) break ;; esac
+payment_logs="$(request "$BASE_URL/api/logs?service=payments&limit=10")"
+case "$payment_logs" in
+  *'charged'*) pass 'orders called payments, which logged the charge' ;;
+  *) fail "no payment logs found: $payment_logs" ;;
+esac
+
+notification_logs="$(request "$BASE_URL/api/logs?service=notifications&limit=10")"
+case "$notification_logs" in
+  *'notification sent'*) pass 'payments called notifications, which logged the message' ;;
+  *) fail "no notification logs found: $notification_logs" ;;
+esac
+
+activity=""
+for _ in $(seq 1 40); do
+  activity="$(request "$BASE_URL/api/logs?service=activity&limit=1")"
+  case "$activity" in *'"service":"activity"'*) break ;; esac
   sleep 1
 done
-case "$noise" in
-  *'"service":"noise"'*) pass 'noise generated log events' ;;
-  *) fail "no noise logs found: $noise" ;;
+case "$activity" in
+  *'"service":"activity"'*) pass 'the simulated shopper placed an order' ;;
+  *) fail "no activity logs found: $activity" ;;
 esac
 
 request -X POST "$BASE_URL/admin/reset" -H "x-admin-token: $ADMIN_TOKEN" >/dev/null

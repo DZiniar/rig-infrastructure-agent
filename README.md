@@ -48,7 +48,7 @@ for teams that want the box managed; there is no billing integration yet.
 | `apps/agent` | FastAPI + LangGraph: NDJSON `/run`, `/health` |
 | `packages/shared` | types, event protocol, permission parser, mock agent |
 | `tools/` | one Go module; every access tool is its own `main.go` and binary (`rig-list-directory`, `rig-run-command`, `rig-ssh-*`, `rig-infra-*`, `rig-docker-*`); the chart tool is pure Python |
-| `examples/checkout-lab` | seven mock services to try a project against |
+| `examples/checkout-lab` | a small mock shop with a real service chain to try a project against |
 | `docs/screenshots` | UI captures used above and below |
 
 ## Architecture

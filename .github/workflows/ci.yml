@@ -125,13 +125,13 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version-file: examples/checkout-lab/services/noise/go.mod
+          go-version-file: examples/checkout-lab/services/activity/go.mod
           cache: false
 
       - name: Test
         working-directory: examples/checkout-lab
         run: npm test
 
-      - name: Test noise service
-        working-directory: examples/checkout-lab/services/noise
+      - name: Test activity service
+        working-directory: examples/checkout-lab/services/activity
         run: go test ./...

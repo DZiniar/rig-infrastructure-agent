@@ -5,6 +5,8 @@ import { pathToFileURL } from 'node:url'
 const seed = [
   { sku: 'SKU-TSHIRT', name: 'Rig T-shirt', priceCents: 1900, currency: 'EUR' },
   { sku: 'SKU-MUG', name: 'Rig mug', priceCents: 1200, currency: 'EUR' },
+  { sku: 'SKU-HOODIE', name: 'Rig hoodie', priceCents: 4900, currency: 'EUR' },
+  { sku: 'SKU-CAP', name: 'Rig cap', priceCents: 2400, currency: 'EUR' },
   { sku: 'SKU-STICKER', name: 'Sticker pack', priceCents: 300, currency: 'EUR' },
 ]
 

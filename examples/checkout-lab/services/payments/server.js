@@ -13,6 +13,9 @@ import { pathToFileURL } from 'node:url'
 function envConfig() {
   return {
     port: Number(process.env.PORT ?? 8082),
+    notificationsUrl:
+      process.env.NOTIFICATIONS_URL ?? 'http://127.0.0.1:8083',
+    loggerUrl: process.env.LOGGER_URL ?? '',
     internalToken: process.env.INTERNAL_TOKEN ?? 'dev-internal-token',
     webhookSecret: process.env.PAYMENT_WEBHOOK_SECRET ?? 'dev-webhook-secret',
     latencyMs: Number(process.env.MOCK_LATENCY_MS ?? 0),
@@ -50,6 +53,41 @@ function hasToken(req, expected) {
 
 function declined(card) {
   return String(card ?? '').replace(/\s+/g, '').endsWith('0002')
+}
+
+/** Fire-and-forget structured log; never blocks the charge path. */
+function log(config, level, message, meta) {
+  if (!config.loggerUrl) return
+  void fetch(`${config.loggerUrl}/logs`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-internal-token': config.internalToken,
+    },
+    body: JSON.stringify({ service: 'payments', level, message, meta }),
+    signal: AbortSignal.timeout(2000),
+  }).catch(() => {})
+}
+
+/** Downstream receipt: payments notifies, notifications records the message. */
+function sendReceipt(config, charge, customer) {
+  if (!config.notificationsUrl) return
+  const last4 = charge.card.slice(-4)
+  void fetch(`${config.notificationsUrl}/notify`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-internal-token': config.internalToken,
+    },
+    body: JSON.stringify({
+      channel: 'email',
+      to: customer,
+      subject: `Receipt for order ${charge.orderId}`,
+      body: `${(charge.amount / 100).toFixed(2)} ${charge.currency} charged to the card ending ${last4}`,
+      orderId: charge.orderId,
+    }),
+    signal: AbortSignal.timeout(2000),
+  }).catch(() => {})
 }
 
 export function createApp(config = envConfig()) {
@@ -97,20 +135,51 @@ export function createApp(config = envConfig()) {
       const charge = {
         id: `ch_${randomUUID().slice(0, 8)}`,
         orderId: body.orderId ?? null,
+        customer:
+          typeof body.customer === 'string' && body.customer.trim()
+            ? body.customer.trim()
+            : 'guest@example.test',
         amount: body.amount,
         currency: body.currency ?? 'EUR',
         card: String(body.card ?? '4242 4242 4242 4242').replace(/\s+/g, ''),
       }
+      const last4 = charge.card.slice(-4)
 
       if (declined(charge.card)) {
         const failed = { ...charge, status: 'declined', code: 'card_declined' }
         charges.push(failed)
+        log(
+          config,
+          'warn',
+          `card ending ${last4} declined for ${charge.orderId}`,
+          {
+            orderId: charge.orderId,
+            customer: charge.customer,
+            amount: charge.amount,
+            cardLast4: last4,
+            code: failed.code,
+          },
+        )
         sendJson(res, 402, failed)
         return
       }
 
       const succeeded = { ...charge, status: 'succeeded' }
       charges.push(succeeded)
+      log(
+        config,
+        'info',
+        `charged ${(charge.amount / 100).toFixed(2)} ${charge.currency} for ${charge.orderId}`,
+        {
+          orderId: charge.orderId,
+          customer: charge.customer,
+          chargeId: charge.id,
+          amount: charge.amount,
+          currency: charge.currency,
+          cardLast4: last4,
+        },
+      )
+      sendReceipt(config, succeeded, charge.customer)
       sendJson(res, 201, succeeded)
       return
     }

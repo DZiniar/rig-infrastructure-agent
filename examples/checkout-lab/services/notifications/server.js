@@ -11,6 +11,7 @@ const MAX_MESSAGES = 100
 function envConfig() {
   return {
     port: Number(process.env.PORT ?? 8083),
+    loggerUrl: process.env.LOGGER_URL ?? '',
     internalToken: process.env.INTERNAL_TOKEN ?? 'dev-internal-token',
     latencyMs: Number(process.env.MOCK_LATENCY_MS ?? 0),
     failureRate: Number(process.env.MOCK_FAILURE_RATE ?? 0),
@@ -52,6 +53,20 @@ async function readJson(req) {
 
 function hasToken(req, expected) {
   return req.headers['x-internal-token'] === expected
+}
+
+/** Fire-and-forget structured log; never blocks the request path. */
+function log(config, level, message, meta) {
+  if (!config.loggerUrl) return
+  void fetch(`${config.loggerUrl}/logs`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-internal-token': config.internalToken,
+    },
+    body: JSON.stringify({ service: 'notifications', level, message, meta }),
+    signal: AbortSignal.timeout(2000),
+  }).catch(() => {})
 }
 
 function escapeHtml(value) {
@@ -163,6 +178,17 @@ export function createApp(config = envConfig()) {
         messages.splice(0, messages.length - MAX_MESSAGES)
       }
       console.info(`[notifications] ${message.channel} -> ${message.to}: ${message.subject}`)
+      log(
+        config,
+        'info',
+        `notification sent to ${message.to}: ${message.subject}`,
+        {
+          messageId: message.id,
+          channel: message.channel,
+          to: message.to,
+          orderId: message.orderId,
+        },
+      )
       sendJson(res, 201, message)
       return
     }

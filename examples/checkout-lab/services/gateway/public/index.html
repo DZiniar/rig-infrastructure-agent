@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Rig Shop — checkout-lab</title>
+    <link rel="stylesheet" href="/style.css" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f172a'/%3E%3Cpath d='M9 11h14l-1.5 11h-11z' fill='none' stroke='%235de3ff' stroke-width='2'/%3E%3Cpath d='M12 11a4 4 0 0 1 8 0' fill='none' stroke='%235de3ff' stroke-width='2'/%3E%3C/svg%3E"
+    />
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="/">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24">
+            <path d="M6 8h12l-1 11H7z" />
+            <path d="M9 8a3 3 0 0 1 6 0" />
+          </svg>
+        </span>
+        Rig Shop
+      </a>
+      <nav aria-label="Sections">
+        <a href="#catalog">Catalog</a>
+        <a href="#orders">Orders</a>
+        <a href="#activity">Activity</a>
+        <a href="/inbox">Inbox</a>
+        <a href="/api/health">Health</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="hero">
+        <p class="eyebrow">checkout-lab</p>
+        <h1>A tiny shop with a real service chain.</h1>
+        <p class="lede">
+          The browser talks to one gateway. The gateway fans out to catalog,
+          orders, payments, notifications and the log sink. Orders depend on
+          payments, payments send the receipt through notifications, and every
+          service writes to the logger.
+        </p>
+        <ol class="chain" aria-label="Request chain">
+          <li>Frontend</li>
+          <li>Gateway</li>
+          <li class="branch">
+            <span>Catalog</span>
+            <span>Orders</span>
+            <span>Payments</span>
+            <span>Notifications</span>
+            <span>Logger</span>
+          </li>
+        </ol>
+      </section>
+
+      <div class="layout">
+        <section id="catalog" class="panel">
+          <header class="panel-head">
+            <h2>Catalog</h2>
+            <span id="catalog-status" class="muted">loading…</span>
+          </header>
+          <div id="products" class="products" aria-live="polite"></div>
+        </section>
+
+        <aside class="panel cart" aria-labelledby="cart-heading">
+          <header class="panel-head">
+            <h2 id="cart-heading">Cart</h2>
+            <span id="cart-count" class="muted">0 items</span>
+          </header>
+          <ul id="cart-items" class="cart-items"></ul>
+          <p id="cart-empty" class="muted">
+            Cart is empty. Add something from the catalog.
+          </p>
+          <dl class="totals">
+            <div>
+              <dt>Total</dt>
+              <dd id="cart-total">€0.00</dd>
+            </div>
+          </dl>
+          <form id="checkout" novalidate>
+            <label for="customer">Email</label>
+            <input
+              id="customer"
+              name="customer"
+              type="email"
+              autocomplete="email"
+              value="demo@example.test"
+              required
+            />
+            <label for="card">Card</label>
+            <select id="card" name="card">
+              <option value="4242 4242 4242 4242">
+                4242 4242 4242 4242 — succeeds
+              </option>
+              <option value="4000 0000 0000 0002">
+                4000 0000 0000 0002 — declined
+              </option>
+            </select>
+            <button type="submit" id="checkout-button" disabled>
+              Place order
+            </button>
+          </form>
+          <p id="checkout-status" class="status" role="status" hidden></p>
+        </aside>
+      </div>
+
+      <section id="orders" class="panel">
+        <header class="panel-head">
+          <h2>Recent orders</h2>
+          <span class="muted">refreshes every 5s</span>
+        </header>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Order</th>
+                <th scope="col">Customer</th>
+                <th scope="col">Items</th>
+                <th scope="col">Total</th>
+                <th scope="col">Status</th>
+                <th scope="col">Created</th>
+              </tr>
+            </thead>
+            <tbody id="orders-body">
+              <tr>
+                <td colspan="6" class="muted">loading…</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="activity" class="panel">
+        <header class="panel-head">
+          <h2>Activity</h2>
+          <span class="muted">one simulated shopper per minute</span>
+        </header>
+        <ol id="log-list" class="log-list" aria-live="polite">
+          <li class="muted">loading…</li>
+        </ol>
+      </section>
+    </main>
+
+    <footer>
+      <span>checkout-lab · in-memory mock stack</span>
+      <a href="/api">API index</a>
+    </footer>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
