@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import type { Account, AuthConfig } from '@rig/shared'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { ThemeToggle } from '@/components/ThemeToggle'
 import { cn } from '@/lib/utils'
 
 type LoginScreenProps = {
@@ -61,6 +62,9 @@ export function LoginScreen({ config, onSignedIn }: LoginScreenProps) {
   return (
     <div className="relative flex h-screen w-screen items-center justify-center overflow-hidden bg-background p-6">
       <div className="app-drag absolute inset-x-0 top-0 h-10" />
+      <div className="app-no-drag absolute top-3 right-3 z-10">
+        <ThemeToggle />
+      </div>
       <div
         aria-hidden="true"
         className="pointer-events-none absolute -top-1/3 left-1/2 size-[640px] -translate-x-1/2 rounded-full bg-ring/[0.08] blur-3xl"

@@ -18,7 +18,10 @@ import { LoginScreen } from '@/components/LoginScreen'
 import { NewProjectDialog } from '@/components/NewProjectDialog'
 import { OnboardingDialog } from '@/components/OnboardingDialog'
 import { DiagramsPage } from '@/components/pages/DiagramsPage'
-import { ObservabilityPage } from '@/components/pages/ObservabilityPage'
+import {
+  ObservabilityPage,
+  type ObservabilityFocus,
+} from '@/components/pages/ObservabilityPage'
 import { OverviewPage } from '@/components/pages/OverviewPage'
 import { PermissionsPage } from '@/components/pages/PermissionsPage'
 import { RecentActionsPage } from '@/components/pages/RecentActionsPage'
@@ -29,6 +32,11 @@ import {
   type UiMessage,
   type WorkspacePage,
 } from '@/lib/types'
+import { conversationHistory } from '@/lib/context'
+import { getModelPreference, pickModel, setModelPreference } from '@/lib/model'
+
+/** Prompts stored with a `/compact` exchange; the transcript hides the text. */
+const COMPACT_INSTRUCTION = 'Summarize the conversation so far.'
 
 function toUiMessages(detail: ThreadDetail): UiMessage[] {
   return detail.messages.map((message) => ({
@@ -40,12 +48,15 @@ function toUiMessages(detail: ThreadDetail): UiMessage[] {
     blocks: message.blocks,
     status: message.status,
     usage: message.usage,
+    compact: message.compact,
     streaming: false,
   }))
 }
 
 export default function App() {
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null)
+  /** Chat model chosen on this device; `null` until the agent reports its list. */
+  const [model, setModel] = useState<string | null>(null)
   // `undefined` means "checking the stored session"; `null` means signed out.
   const [account, setAccount] = useState<Account | null | undefined>(undefined)
   const [authConfig, setAuthConfig] = useState<AuthConfig | null>(null)
@@ -53,6 +64,9 @@ export default function App() {
   const [projects, setProjects] = useState<Project[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
   const [page, setPage] = useState<WorkspacePage>('chat')
+  // A service opened from a diagram node; the Observability page filters to it.
+  const [observabilityFocus, setObservabilityFocus] =
+    useState<ObservabilityFocus | null>(null)
   const [threads, setThreads] = useState<Record<string, UiMessage[]>>({})
   /** Conversations per project, newest activity first. */
   const [conversations, setConversations] = useState<Record<string, Thread[]>>(
@@ -95,6 +109,18 @@ export default function App() {
         setAccount((current) => current ?? null)
       })
   }, [])
+
+  // Keep the pick valid as the agent health probe changes: the stored model
+  // wins only while the deployment still allows it.
+  useEffect(() => {
+    const stored = getModelPreference()
+    setModel((current) => {
+      const allowed =
+        !appInfo?.models?.length ||
+        (current !== null && appInfo.models.includes(current))
+      return allowed && current ? current : pickModel(stored, appInfo)
+    })
+  }, [appInfo])
 
   // Open the newest conversation the first time a project is selected. The
   // list and the messages live in the API, so switching projects and back is
@@ -389,17 +415,23 @@ export default function App() {
     }
   }
 
-  const sendMessage = async (text: string) => {
+  const sendMessage = async (text: string) => sendTurn(text, false)
+
+  const selectModel = (next: string) => {
+    setModel(next)
+    setModelPreference(next)
+  }
+
+  /**
+   * Sends one turn. `/compact` reuses the run stream, so the agent's briefing
+   * arrives like any other reply; only the request flag and the stored marker
+   * differ. The next prompt starts at that exchange.
+   */
+  const sendTurn = async (text: string, compact: boolean) => {
     if (!activeProject || run) return
     const threadId = activeThreads[activeProject.id] ?? undefined
 
-    const history = (threads[activeProject.id] ?? [])
-      .filter((message) => message.content.trim().length > 0)
-      .slice(-20)
-      .map((message) => ({
-        role: message.role,
-        content: message.content,
-      }))
+    const history = conversationHistory(threads[activeProject.id] ?? [])
 
     const runId = crypto.randomUUID()
     const userMessage: UiMessage = {
@@ -407,6 +439,7 @@ export default function App() {
       role: 'user',
       content: text,
       createdAt: Date.now(),
+      compact: compact || undefined,
     }
     const assistantMessage: UiMessage = {
       id: crypto.randomUUID(),
@@ -417,6 +450,7 @@ export default function App() {
       blocks: [],
       approvals: [],
       status: 'planning',
+      compact: compact || undefined,
       streaming: true,
     }
 
@@ -441,7 +475,7 @@ export default function App() {
                 ? {
                     ...thread,
                     title:
-                      thread.title === 'New conversation'
+                      !compact && thread.title === 'New conversation'
                         ? title || thread.title
                         : thread.title,
                     updatedAt: Date.now(),
@@ -475,7 +509,9 @@ export default function App() {
         projectId: activeProject.id,
         threadId,
         message: text,
+        model: model ?? appInfo?.model,
         history,
+        compact,
         userMessageId: userMessage.id,
         assistantMessageId: assistantMessage.id,
       })
@@ -507,6 +543,10 @@ export default function App() {
         }
       })
     }
+  }
+
+  const compactConversation = () => {
+    void sendTurn(COMPACT_INSTRUCTION, true)
   }
 
   const cancelRun = () => {
@@ -696,8 +736,15 @@ export default function App() {
         page={page}
         appInfo={appInfo}
         account={account}
-        onSelect={setActiveId}
-        onNavigate={setPage}
+        onSelect={(projectId) => {
+          setActiveId(projectId)
+          setObservabilityFocus(null)
+        }}
+        onNavigate={(next) => {
+          setPage(next)
+          // Only a diagram node sets a focus; leaving it clears the filter.
+          setObservabilityFocus(null)
+        }}
         onCreate={() => setDialogOpen(true)}
         onDelete={(project) => {
           setDeleteError(null)
@@ -720,7 +767,9 @@ export default function App() {
             project={activeProject}
             messages={activeMessages}
             runtime={appInfo?.runtime ?? 'mock'}
-            model={appInfo?.model}
+            model={model ?? appInfo?.model}
+            models={appInfo?.models}
+            onSelectModel={selectModel}
             contextWindow={appInfo?.contextWindow}
             running={run !== null && run.projectId === activeProject?.id}
             busyElsewhere={run !== null && run.projectId !== activeProject?.id}
@@ -736,8 +785,13 @@ export default function App() {
             onSshReconnect={() => void reconnectSsh()}
             onSshDisconnect={() => void closeSsh()}
             onSend={(text) => void sendMessage(text)}
+            onCompact={compactConversation}
             onCancel={cancelRun}
             onNavigate={setPage}
+            onOpenService={(service) => {
+              setObservabilityFocus({ service, nonce: Date.now() })
+              setPage('observability')
+            }}
             onApproval={respondToApproval}
             onCreateProject={() => setDialogOpen(true)}
           />
@@ -752,6 +806,10 @@ export default function App() {
           <DiagramsPage
             project={activeProject}
             onCreateProject={() => setDialogOpen(true)}
+            onOpenService={(service) => {
+              setObservabilityFocus({ service, nonce: Date.now() })
+              setPage('observability')
+            }}
           />
         ) : null}
         {page === 'actions' ? (
@@ -764,6 +822,7 @@ export default function App() {
           <ObservabilityPage
             project={activeProject}
             onCreateProject={() => setDialogOpen(true)}
+            focus={observabilityFocus}
           />
         ) : null}
         {page === 'permissions' ? (

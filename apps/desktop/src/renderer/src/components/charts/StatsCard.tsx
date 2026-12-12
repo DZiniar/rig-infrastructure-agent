@@ -1,5 +1,6 @@
 import type { StatsSpec } from '@rig/shared'
 import { ArrowDownRight, ArrowUpRight, Minus } from 'lucide-react'
+import { relativeTime } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 function describe(stats: StatsSpec): string {
@@ -19,11 +20,13 @@ function columns(count: number): string {
 
 type StatsCardProps = {
   stats: StatsSpec
+  /** When the agent saved this group, shown so older snapshots stay distinguishable. */
+  createdAt?: number
   className?: string
 }
 
 /** One agent-written group of headline metric tiles. */
-export function StatsCard({ stats, className }: StatsCardProps) {
+export function StatsCard({ stats, createdAt, className }: StatsCardProps) {
   return (
     <figure
       className={cn(
@@ -32,9 +35,16 @@ export function StatsCard({ stats, className }: StatsCardProps) {
       )}
       aria-label={describe(stats)}
     >
-      {stats.title ? (
-        <figcaption className="mb-2.5 text-[13px] leading-5 font-semibold">
-          {stats.title}
+      {stats.title || createdAt !== undefined ? (
+        <figcaption className="mb-2.5 flex items-baseline justify-between gap-2">
+          <span className="min-w-0 text-[13px] leading-5 font-semibold">
+            {stats.title}
+          </span>
+          {createdAt !== undefined ? (
+            <span className="shrink-0 font-mono text-[10px] tracking-[0.08em] text-muted-2 uppercase">
+              {relativeTime(createdAt)}
+            </span>
+          ) : null}
         </figcaption>
       ) : null}
       <div className={cn('grid gap-2.5', columns(stats.items.length))}>
@@ -47,7 +57,12 @@ export function StatsCard({ stats, className }: StatsCardProps) {
               {item.label}
             </div>
             <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-              <span className="font-mono text-[24px] leading-7 font-medium tracking-tight tabular-nums">
+              <span
+                className={cn(
+                  'font-mono leading-7 font-medium tracking-tight tabular-nums',
+                  item.value.length > 12 ? 'text-[18px]' : 'text-[24px]',
+                )}
+              >
                 {item.value}
               </span>
               {item.change ? (

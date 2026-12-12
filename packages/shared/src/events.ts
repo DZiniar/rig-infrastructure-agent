@@ -2,6 +2,7 @@ import type {
   ChartSpec,
   ChatEvent,
   DiagramSpec,
+  ObservabilitySpec,
   StatsSpec,
 } from './types'
 
@@ -21,6 +22,7 @@ const eventTypes = new Set([
   'chart',
   'stats',
   'diagram',
+  'observability',
   'text',
   'done',
   'error',
@@ -264,6 +266,14 @@ export function isDiagramSpec(value: unknown): value is DiagramSpec {
       return false
     }
     if (
+      entry.service !== undefined &&
+      (typeof entry.service !== 'string' ||
+        !entry.service.trim() ||
+        entry.service.length > 80)
+    ) {
+      return false
+    }
+    if (
       entry.details !== undefined &&
       (!Array.isArray(entry.details) ||
         entry.details.length > 8 ||
@@ -317,6 +327,175 @@ export function isDiagramSpec(value: unknown): value is DiagramSpec {
   })
 }
 
+/** Check the observability snapshot shared by the agent, the run log and the UI. */
+export function isObservabilitySpec(value: unknown): value is ObservabilitySpec {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const spec = value as Record<string, unknown>
+  const finite = (item: unknown): item is number =>
+    typeof item === 'number' && Number.isFinite(item)
+  if (
+    typeof spec.id !== 'string' ||
+    !/^[a-z0-9][a-z0-9_-]{0,39}$/i.test(spec.id) ||
+    typeof spec.title !== 'string' ||
+    !spec.title.trim() ||
+    spec.title.length > 120 ||
+    !finite(spec.generatedAt) ||
+    !spec.range ||
+    typeof spec.range !== 'object' ||
+    Array.isArray(spec.range)
+  ) {
+    return false
+  }
+  const range = spec.range as Record<string, unknown>
+  if (!finite(range.from) || !finite(range.to) || range.from >= range.to) {
+    return false
+  }
+  if (
+    !['docker', 'ssh', 'file', 'loki', 'prometheus', 'mixed'].includes(
+      spec.source as string,
+    ) ||
+    !Array.isArray(spec.panels) ||
+    spec.panels.length < 1 ||
+    spec.panels.length > 8 ||
+    !Array.isArray(spec.logs) ||
+    spec.logs.length > 500
+  ) {
+    return false
+  }
+  if (
+    spec.description !== undefined &&
+    (typeof spec.description !== 'string' || spec.description.length > 500)
+  ) {
+    return false
+  }
+
+  const panelIds = new Set<string>()
+  for (const panel of spec.panels) {
+    if (!panel || typeof panel !== 'object' || Array.isArray(panel)) return false
+    const entry = panel as Record<string, unknown>
+    if (
+      typeof entry.id !== 'string' ||
+      !/^[a-z0-9][a-z0-9_-]{0,39}$/i.test(entry.id) ||
+      panelIds.has(entry.id) ||
+      typeof entry.title !== 'string' ||
+      !entry.title.trim() ||
+      entry.title.length > 120 ||
+      typeof entry.unit !== 'string' ||
+      !entry.unit.trim() ||
+      entry.unit.length > 40 ||
+      (entry.kind !== 'line' && entry.kind !== 'area' && entry.kind !== 'bar') ||
+      !Array.isArray(entry.series) ||
+      entry.series.length < 1 ||
+      entry.series.length > 6
+    ) {
+      return false
+    }
+    panelIds.add(entry.id)
+    for (const key of ['headline', 'query', 'description'] as const) {
+      const text = entry[key]
+      if (text === undefined) continue
+      const limit = key === 'headline' ? 40 : key === 'query' ? 1000 : 500
+      if (typeof text !== 'string' || text.length > limit) return false
+    }
+    if (
+      entry.status !== undefined &&
+      entry.status !== 'ok' &&
+      entry.status !== 'warn' &&
+      entry.status !== 'error'
+    ) {
+      return false
+    }
+    for (const series of entry.series) {
+      if (!series || typeof series !== 'object' || Array.isArray(series)) {
+        return false
+      }
+      const line = series as Record<string, unknown>
+      if (
+        typeof line.name !== 'string' ||
+        !line.name.trim() ||
+        line.name.length > 120 ||
+        !Array.isArray(line.points) ||
+        line.points.length < 1 ||
+        line.points.length > 240
+      ) {
+        return false
+      }
+      let previous = -Infinity
+      for (const point of line.points) {
+        if (!point || typeof point !== 'object' || Array.isArray(point)) {
+          return false
+        }
+        const item = point as Record<string, unknown>
+        if (!finite(item.t) || !finite(item.v) || item.t < previous) return false
+        previous = item.t
+      }
+    }
+  }
+
+  const levels = new Set(['debug', 'info', 'warn', 'error', 'fatal'])
+  for (const log of spec.logs) {
+    if (!log || typeof log !== 'object' || Array.isArray(log)) return false
+    const entry = log as Record<string, unknown>
+    if (
+      !finite(entry.timestamp) ||
+      typeof entry.level !== 'string' ||
+      !levels.has(entry.level) ||
+      typeof entry.service !== 'string' ||
+      !entry.service.trim() ||
+      entry.service.length > 64 ||
+      typeof entry.message !== 'string' ||
+      !entry.message.trim() ||
+      entry.message.length > 2000
+    ) {
+      return false
+    }
+    if (entry.labels !== undefined) {
+      if (
+        !entry.labels ||
+        typeof entry.labels !== 'object' ||
+        Array.isArray(entry.labels) ||
+        Object.keys(entry.labels).length > 8
+      ) {
+        return false
+      }
+      for (const [key, label] of Object.entries(entry.labels)) {
+        if (
+          typeof key !== 'string' ||
+          key.length > 40 ||
+          typeof label !== 'string' ||
+          label.length > 200
+        ) {
+          return false
+        }
+      }
+    }
+  }
+
+  if (spec.alerts !== undefined) {
+    if (!Array.isArray(spec.alerts) || spec.alerts.length > 20) return false
+    for (const alert of spec.alerts) {
+      if (!alert || typeof alert !== 'object' || Array.isArray(alert)) {
+        return false
+      }
+      const entry = alert as Record<string, unknown>
+      if (
+        (entry.level !== 'info' &&
+          entry.level !== 'warn' &&
+          entry.level !== 'critical') ||
+        typeof entry.title !== 'string' ||
+        !entry.title.trim() ||
+        entry.title.length > 120 ||
+        !finite(entry.at) ||
+        (entry.detail !== undefined &&
+          (typeof entry.detail !== 'string' || entry.detail.length > 500))
+      ) {
+        return false
+      }
+    }
+  }
+  return true
+}
+
 /** Parse one NDJSON line. Unknown types and malformed JSON are ignored. */
 export function parseChatEventLine(line: string): ChatEvent | null {
   const trimmed = line.trim()
@@ -335,6 +514,7 @@ export function parseChatEventLine(line: string): ChatEvent | null {
     chart?: unknown
     stats?: unknown
     diagram?: unknown
+    observability?: unknown
   }
   if (typeof event.type !== 'string' || !eventTypes.has(event.type)) return null
   if (event.type === 'approval' && !validApproval(event.approval)) return null
@@ -344,6 +524,12 @@ export function parseChatEventLine(line: string): ChatEvent | null {
   if (event.type === 'chart' && !isChartSpec(event.chart)) return null
   if (event.type === 'stats' && !isStatsSpec(event.stats)) return null
   if (event.type === 'diagram' && !isDiagramSpec(event.diagram)) return null
+  if (
+    event.type === 'observability' &&
+    !isObservabilitySpec(event.observability)
+  ) {
+    return null
+  }
   return parsed as ChatEvent
 }
 

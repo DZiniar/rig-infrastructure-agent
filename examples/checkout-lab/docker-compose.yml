@@ -1,5 +1,6 @@
-# checkout-lab: seven mocked services. Six sit behind one gateway; the seventh
-# is a tiny log generator that keeps the stack visibly alive.
+# checkout-lab: a small shop with a real request chain. The storefront and the
+# API live in the gateway; it fans out to catalog, orders, payments,
+# notifications, the logger and a simulated-shopper service.
 #
 # Everything is in memory on purpose. The stack exists to give Rig something
 # realistic to inspect on a test server, not to store real data.
@@ -27,6 +28,7 @@ services:
       PAYMENTS_URL: http://payments:8082
       NOTIFICATIONS_URL: http://notifications:8083
       LOGGER_URL: http://logger:8085
+      ACTIVITY_URL: http://activity:8090
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:-dev-internal-token}
       ADMIN_TOKEN: ${ADMIN_TOKEN:-dev-admin-token}
       MOCK_LATENCY_MS: ${MOCK_LATENCY_MS:-0}
@@ -42,6 +44,8 @@ services:
       notifications:
         condition: service_healthy
       logger:
+        condition: service_healthy
+      activity:
         condition: service_healthy
     healthcheck:
       test:
@@ -89,6 +93,15 @@ services:
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:-dev-internal-token}
       MOCK_LATENCY_MS: ${MOCK_LATENCY_MS:-0}
       MOCK_FAILURE_RATE: ${MOCK_FAILURE_RATE:-0}
+    depends_on:
+      catalog:
+        condition: service_healthy
+      payments:
+        condition: service_healthy
+      notifications:
+        condition: service_healthy
+      logger:
+        condition: service_healthy
     healthcheck:
       test:
         [
@@ -107,10 +120,17 @@ services:
     build: ./services/payments
     environment:
       PORT: 8082
+      NOTIFICATIONS_URL: http://notifications:8083
+      LOGGER_URL: http://logger:8085
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:-dev-internal-token}
       PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-dev-webhook-secret}
       MOCK_LATENCY_MS: ${MOCK_LATENCY_MS:-0}
       MOCK_FAILURE_RATE: ${MOCK_FAILURE_RATE:-0}
+    depends_on:
+      notifications:
+        condition: service_healthy
+      logger:
+        condition: service_healthy
     healthcheck:
       test:
         [
@@ -129,9 +149,13 @@ services:
     build: ./services/notifications
     environment:
       PORT: 8083
+      LOGGER_URL: http://logger:8085
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:-dev-internal-token}
       MOCK_LATENCY_MS: ${MOCK_LATENCY_MS:-0}
       MOCK_FAILURE_RATE: ${MOCK_FAILURE_RATE:-0}
+    depends_on:
+      logger:
+        condition: service_healthy
     healthcheck:
       test:
         [
@@ -166,21 +190,27 @@ services:
       retries: 5
       start_period: 5s
 
-  noise:
+  activity:
     <<: *service-defaults
-    build: ./services/noise
+    build: ./services/activity
     environment:
       HEALTH_PORT: 8090
+      CATALOG_URL: http://catalog:8084
+      ORDERS_URL: http://orders:8081
       LOGGER_URL: http://logger:8085
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:-dev-internal-token}
-      NOISE_MIN_MS: ${NOISE_MIN_MS:-800}
-      NOISE_MAX_MS: ${NOISE_MAX_MS:-4000}
-      NOISE_SEED: ${NOISE_SEED:-0}
+      ACTIVITY_INTERVAL_MS: ${ACTIVITY_INTERVAL_MS:-60000}
+      ACTIVITY_START_MS: ${ACTIVITY_START_MS:-3000}
+      ACTIVITY_SEED: ${ACTIVITY_SEED:-0}
     depends_on:
+      catalog:
+        condition: service_healthy
+      orders:
+        condition: service_healthy
       logger:
         condition: service_healthy
     healthcheck:
-      test: ['CMD', '/noise', '-check']
+      test: ['CMD', '/activity', '-check']
       interval: 15s
       timeout: 3s
       retries: 3

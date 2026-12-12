@@ -47,15 +47,68 @@ export function contextUsage(used: number, limit?: number | null): ContextUsage 
 /**
  * Context carried into the next turn. Input tokens of the newest finished run
  * already include the whole thread; its answer is part of the next prompt too.
+ * A compaction run measured the old, long thread, so its usage says nothing
+ * about the shortened prompt: the meter reads zero until the next answer.
  */
 export function contextTokens(
-  messages: Array<{ role: 'user' | 'assistant'; usage?: TokenUsage }>,
+  messages: Array<{
+    role: 'user' | 'assistant'
+    usage?: TokenUsage
+    compact?: boolean
+  }>,
 ): number {
+  let start = 0
   for (let index = messages.length - 1; index >= 0; index -= 1) {
+    if (messages[index]?.compact) {
+      start = index + 1
+      break
+    }
+  }
+
+  for (let index = messages.length - 1; index >= start; index -= 1) {
     const message = messages[index]
     if (message?.role === 'assistant' && message.usage) {
       return message.usage.inputTokens + message.usage.outputTokens
     }
   }
   return 0
+}
+
+/** Messages one request may carry; the desktop drops the oldest. */
+export const HISTORY_LIMIT = 20
+
+/**
+ * The thread sent with the next prompt. After `/compact` it starts at the
+ * newest briefing instead of the whole transcript, so the agent keeps the
+ * summary and the turns that came after it.
+ */
+export function conversationHistory(
+  messages: ReadonlyArray<{
+    role: 'user' | 'assistant'
+    content: string
+    compact?: boolean
+  }>,
+): { role: 'user' | 'assistant'; content: string }[] {
+  const usable = messages.filter((message) => message.content.trim().length > 0)
+  let start = Math.max(usable.length - HISTORY_LIMIT, 0)
+  for (let index = usable.length - 1; index >= 0; index -= 1) {
+    const message = usable[index]
+    // The briefing is the boundary. A failed compaction leaves an empty
+    // assistant message, which the filter above drops, so the old thread is
+    // kept rather than silently cut off.
+    if (!message || message.role !== 'assistant' || !message.compact) continue
+    // Keep the instruction too, so the briefing is a normal user → assistant
+    // turn rather than an assistant message that opens the prompt.
+    start =
+      usable[index - 1]?.compact && usable[index - 1]?.role === 'user'
+        ? index - 1
+        : index
+    break
+  }
+
+  // Keep the compact exchange (instruction and briefing) plus the newest turns.
+  const keep = usable[start]?.compact ? HISTORY_LIMIT - 2 : HISTORY_LIMIT
+  const head = usable[start]?.compact ? usable.slice(start, start + 2) : []
+  const tail = usable.slice(start + head.length).slice(-Math.max(keep, 0))
+  return [...head, ...tail].map(({ role, content }) => ({ role, content }))
 }

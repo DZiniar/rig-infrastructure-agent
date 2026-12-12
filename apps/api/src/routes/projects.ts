@@ -14,6 +14,7 @@ import {
   getThread,
   listProjectCharts,
   listProjectDiagrams,
+  listProjectObservability,
   listProjectStats,
   listProjects,
   listRunEvents,
@@ -169,6 +170,15 @@ projectRoutes.get('/projects/:projectId/diagrams', (c) => {
   return c.json({ diagrams: listProjectDiagrams(userId(c), projectId) })
 })
 
+projectRoutes.get('/projects/:projectId/observability', (c) => {
+  const projectId = c.req.param('projectId')
+  const detail = getProjectThread(userId(c), projectId)
+  if (!detail) throw new HTTPException(404, { message: 'Project not found.' })
+  return c.json({
+    observability: listProjectObservability(userId(c), projectId),
+  })
+})
+
 projectRoutes.get('/runs/:runId/events', (c) => {
   const runId = c.req.param('runId')
   if (!getRun(userId(c), runId)) {
@@ -201,6 +211,9 @@ projectRoutes.post('/threads/:threadId/runs', async (c) => {
   }
   if (body.runtime !== 'mock' && body.runtime !== 'live') {
     throw new HTTPException(400, { message: 'runtime must be mock or live.' })
+  }
+  if (body.compact !== undefined && typeof body.compact !== 'boolean') {
+    throw new HTTPException(400, { message: 'compact must be a boolean.' })
   }
 
   try {

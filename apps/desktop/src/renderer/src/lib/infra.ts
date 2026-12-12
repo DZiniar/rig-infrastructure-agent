@@ -36,6 +36,13 @@ export const healthDot: Record<Project['health'], string> = {
   offline: 'bg-destructive',
 }
 
+/** Short environment tag for tight surfaces such as the sidebar. */
+export const environmentLabel: Record<Project['environment'], string> = {
+  development: 'DEV',
+  staging: 'STG',
+  production: 'PROD',
+}
+
 export const capacity = [
   {
     id: 'cpu',

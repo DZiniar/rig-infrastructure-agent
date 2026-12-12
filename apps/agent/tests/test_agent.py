@@ -8,6 +8,9 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from langchain_core.tools import ToolException
+from langgraph.errors import GraphRecursionError
+
 from rig_agent.agents import (
     RIG_CHART_PROMPT,
     RIG_DIAGRAM_PROMPT,
@@ -36,6 +39,9 @@ from rig_agent.app import (
 from rig_agent.tools import (
     build_workspace_tools,
     check_ssh_target,
+    command_risk,
+    docker_read_only,
+    docker_ssh_env,
     exec_commands,
     grant_permission,
     infra_access,
@@ -44,7 +50,6 @@ from rig_agent.tools import (
     validate_argv,
     write_permissions,
 )
-from langchain_core.tools import ToolException
 
 
 class EncodeTests(unittest.TestCase):
@@ -135,6 +140,49 @@ class PumpGraphTests(unittest.IsolatedAsyncioTestCase):
             collected.append(json.loads(item))
         return collected
 
+    async def test_docker_read_commands_show_a_read_risk(self) -> None:
+        events = [
+            {
+                "event": "on_tool_start",
+                "name": "run_command",
+                "run_id": "d1",
+                "data": {"input": {"args": {"argv": ["docker", "ps"]}}},
+            },
+            {
+                "event": "on_tool_start",
+                "name": "run_command",
+                "run_id": "d2",
+                "data": {"input": {"args": {"argv": ["docker", "rm", "web"]}}},
+            },
+        ]
+
+        class FakeGraph:
+            async def astream_events(self, *_args, **_kwargs):
+                for event in events:
+                    yield event
+
+        queue: asyncio.Queue[bytes | None] = asyncio.Queue()
+        await pump_graph(
+            FakeGraph(),
+            [],
+            queue,
+            {"run_command": "destructive"},
+            docker_read=True,
+        )
+        collected: list[dict] = []
+        while True:
+            item = await queue.get()
+            if item is None:
+                break
+            collected.append(json.loads(item))
+        risks = {
+            event["tool"]["id"]: event["tool"].get("risk")
+            for event in collected
+            if event["type"] == "tool"
+        }
+        self.assertEqual(risks["d1"], "read")
+        self.assertEqual(risks["d2"], "destructive")
+
     async def test_replays_a_tool_result_before_marking_it_done(self) -> None:
         events = await self.collect(
             [
@@ -189,6 +237,55 @@ class PumpGraphTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(done["output"], "$ fake\ndone")
         self.assertEqual(done["detail"], "uptime")
 
+    async def test_tool_errors_keep_the_message(self) -> None:
+        events = await self.collect(
+            [
+                {
+                    "event": "on_tool_start",
+                    "name": "observability_logs",
+                    "run_id": "t3",
+                    "data": {"input": {"query": "web"}},
+                },
+                {
+                    "event": "on_tool_error",
+                    "name": "observability_logs",
+                    "run_id": "t3",
+                    "data": {
+                        "error": ToolException(
+                            "Loki is not configured for this project."
+                        )
+                    },
+                },
+            ]
+        )
+        failed = next(
+            event["tool"]
+            for event in events
+            if event["type"] == "tool" and event["tool"]["state"] == "error"
+        )
+        self.assertIn("Loki is not configured", failed["output"])
+
+
+class RecursionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_reports_the_step_limit_instead_of_a_generic_failure(self) -> None:
+        class FakeGraph:
+            async def astream_events(self, *_args, **_kwargs):
+                if False:  # pragma: no cover - keeps this an async generator
+                    yield {}
+                raise GraphRecursionError("Recursion limit reached")
+
+        queue: asyncio.Queue[bytes | None] = asyncio.Queue()
+        await pump_graph(FakeGraph(), [], queue)
+        collected: list[dict] = []
+        while True:
+            item = await queue.get()
+            if item is None:
+                break
+            collected.append(json.loads(item))
+        self.assertEqual(collected[-1]["type"], "error")
+        self.assertIn("steps", collected[-1]["message"])
+        self.assertIn("AGENT_RECURSION_LIMIT", collected[-1]["message"])
+
 
 class LoopbackTests(unittest.TestCase):
     def test_loopback_addresses(self) -> None:
@@ -209,6 +306,15 @@ class PromptTests(unittest.TestCase):
         prompt = system_prompt(tools_available=True, workspace_read=True)
         self.assertIn(RIG_TOOLS_PROMPT, prompt)
         self.assertNotIn(RIG_EXTERNAL_READ_PROMPT, prompt)
+
+    def test_prompt_prefers_native_tools_over_commands(self) -> None:
+        prompt = system_prompt(
+            tools_available=True,
+            exec_commands=["docker", "git"],
+        )
+        self.assertIn("Prefer a purpose-built tool over a command", prompt)
+        self.assertIn("Reach for run_command or ssh_run_command only", prompt)
+        self.assertIn("cat, ls, grep", prompt)
 
     def test_workspace_and_external_prompt(self) -> None:
         prompt = system_prompt(
@@ -232,6 +338,25 @@ class PromptTests(unittest.TestCase):
         )
         self.assertIn("infra_overview", prompt)
         self.assertIn("docker_containers", prompt)
+        self.assertIn("configured SSH target", prompt)
+        self.assertIn("instead of docker ps", prompt)
+
+    def test_ssh_prompt_routes_docker_to_the_native_tools(self) -> None:
+        prompt = system_prompt(
+            tools_available=True,
+            workspace_read=False,
+            docker_enabled=True,
+            ssh_target={
+                "user": "rig",
+                "host": "deploy.example.com",
+                "port": 22,
+                "workspace": "/srv/app",
+                "exec": True,
+            },
+            exec_commands=["docker"],
+        )
+        self.assertIn("docker_* follows this SSH target", prompt)
+        self.assertIn("use them for Docker on this host", prompt)
 
     def test_chart_prompt_with_and_without_workspace_tools(self) -> None:
         prompt = system_prompt(tools_available=True, charts=True)
@@ -784,6 +909,101 @@ class InfraToolTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("running", result)
             self.assertIn("healthy", result)
 
+    async def test_docker_tools_follow_the_ssh_target(self) -> None:
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as bin_dir:
+            docker = self.fake_binaries(
+                bin_dir,
+                (
+                    "rig-docker-overview",
+                    "rig-docker-containers",
+                    "rig-docker-inspect",
+                    "rig-docker-logs",
+                    "rig-docker-stats",
+                    "rig-docker-images",
+                    "rig-docker-networks",
+                    "rig-docker-volumes",
+                ),
+                "{}",
+            )
+            binary = docker["RIG_DOCKER_OVERVIEW_BINARY"]
+            with open(binary, "w", encoding="utf-8") as handle:
+                handle.write(
+                    "#!/usr/bin/env python3\n"
+                    "import json, os\n"
+                    "print(json.dumps({"
+                    "'serverVersion': os.environ.get('RIG_DOCKER_SSH_HOST', 'local'),"
+                    "'apiVersion': '1.55', 'operatingSystem': '',"
+                    "'containersRunning': 7, 'containersPaused': 0,"
+                    "'containersStopped': 0, 'images': 4, 'cpus': 8,"
+                    "'memoryTotalBytes': 2048,"
+                    "'socket': os.environ.get('RIG_DOCKER_SSH_HOST', 'local')"
+                    "}))\n"
+                )
+            os.chmod(binary, 0o755)
+            permissions = {
+                "read": {"workspace": True},
+                "infra": {"enabled": True, "docker": True},
+                "ssh": {
+                    "enabled": True,
+                    "host": "vps",
+                    "port": 2222,
+                    "user": "admin",
+                    "workspace": "/srv/app",
+                    "exec": True,
+                },
+            }
+            with patch.dict(os.environ, docker):
+                specs = build_workspace_tools(root, permissions)
+            tool = next(
+                spec.tool for spec in specs if spec.tool.name == "docker_overview"
+            )
+            result = await tool.ainvoke({})
+            self.assertIn("Docker vps", result)
+            self.assertIn("ssh://admin@vps", result)
+            self.assertEqual(
+                docker_ssh_env(ssh_target(permissions))[
+                    "RIG_DOCKER_SSH_PORT"
+                ],
+                "2222",
+            )
+
+    async def test_docker_tools_need_remote_commands_for_an_ssh_target(self) -> None:
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as bin_dir:
+            docker = self.fake_binaries(
+                bin_dir,
+                (
+                    "rig-docker-overview",
+                    "rig-docker-containers",
+                    "rig-docker-inspect",
+                    "rig-docker-logs",
+                    "rig-docker-stats",
+                    "rig-docker-images",
+                    "rig-docker-networks",
+                    "rig-docker-volumes",
+                ),
+                "{'containers':[],'total':0}",
+            )
+            permissions = {
+                "read": {"workspace": True},
+                "infra": {"enabled": True, "docker": True},
+                "ssh": {
+                    "enabled": True,
+                    "host": "vps",
+                    "port": 22,
+                    "user": "admin",
+                    "workspace": "/srv/app",
+                    "exec": False,
+                },
+            }
+            with patch.dict(os.environ, docker):
+                specs = build_workspace_tools(root, permissions)
+            tool = next(
+                spec.tool for spec in specs if spec.tool.name == "docker_containers"
+            )
+            with self.assertRaises(ToolException) as caught:
+                await tool.ainvoke({"all": True, "limit": 10})
+            self.assertIn("ssh_exec", str(caught.exception))
+
     def test_infra_switches_are_conservative(self) -> None:
         self.assertEqual(infra_access(None), (False, False))
         self.assertEqual(infra_access({"infra": {"docker": True}}), (False, False))
@@ -798,6 +1018,84 @@ class InfraToolTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ExecToolTests(unittest.IsolatedAsyncioTestCase):
+    def fake_exec(self, directory: str) -> str:
+        binary = os.path.join(directory, "rig-run-command")
+        with open(binary, "w", encoding="utf-8") as handle:
+            handle.write(
+                "#!/usr/bin/env python3\n"
+                "import json\n"
+                "print(json.dumps({'type':'start','argv':['fake']}))\n"
+                "print(json.dumps({'type':'output','stream':'stdout','data':'hello\\n'}))\n"
+                "print(json.dumps({'type':'exit','exitCode':0,'truncated':False,"
+                "'timedOut':False,'durationMs':3}))\n"
+            )
+        os.chmod(binary, 0o755)
+        return binary
+
+    def test_read_only_docker_commands_are_recognised(self) -> None:
+        for argv in (
+            ["docker", "ps"],
+            ["docker", "ps", "-a"],
+            ["docker", "stats", "--no-stream"],
+            ["docker", "inspect", "web"],
+            ["docker", "logs", "web"],
+            ["docker", "container", "ls"],
+            ["docker", "image", "inspect", "app"],
+            ["docker", "network", "ls"],
+            ["docker", "compose", "ps"],
+            ["docker", "compose", "logs", "gateway"],
+        ):
+            self.assertTrue(docker_read_only(argv), argv)
+        for argv in (
+            ["docker"],
+            ["docker", "rm", "web"],
+            ["docker", "compose", "down"],
+            ["docker", "network", "rm", "checkout"],
+            ["kubectl", "get", "pods"],
+        ):
+            self.assertFalse(docker_read_only(argv), argv)
+
+    def test_command_risk_follows_the_docker_switch(self) -> None:
+        enabled = {"infra": {"enabled": True, "docker": True}}
+        disabled = {"infra": {"enabled": True, "docker": False}}
+        self.assertEqual(command_risk(["docker", "ps"], enabled), "read")
+        self.assertEqual(command_risk(["docker", "ps"], disabled), "destructive")
+        self.assertEqual(
+            command_risk(["docker", "rm", "web"], enabled), "destructive"
+        )
+        self.assertEqual(command_risk(["git", "status"], enabled), "destructive")
+
+    async def test_read_only_docker_runs_without_an_approval(self) -> None:
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as bin_dir:
+            requests: list[dict] = []
+
+            async def approve(**request):
+                requests.append(request)
+                return {"decision": "allow", "scope": "once"}
+
+            binary = self.fake_exec(bin_dir)
+            permissions = {
+                "exec": {"enabled": True, "commands": ["docker"]},
+                "infra": {"enabled": True, "docker": True},
+            }
+            with patch.dict(os.environ, {"RIG_RUN_COMMAND_BINARY": binary}):
+                tools = build_workspace_tools(root, permissions, approve=approve)
+            tool = next(
+                spec.tool for spec in tools if spec.tool.name == "run_command"
+            )
+
+            result = await tool.ainvoke(
+                {"argv": ["docker", "ps"], "timeout_seconds": 5}
+            )
+            self.assertIn("exit 0", result)
+            self.assertEqual(requests, [])
+
+            await tool.ainvoke(
+                {"argv": ["docker", "rm", "web"], "timeout_seconds": 5}
+            )
+            self.assertEqual(requests[0]["tool"], "run_command")
+            self.assertEqual(requests[0]["risk"], "destructive")
+
     async def test_streams_output_and_saves_an_artifact(self) -> None:
         with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as bin_dir:
             binary = os.path.join(bin_dir, "rig-run-command")

@@ -11,6 +11,7 @@ import type {
   Project,
   ProjectChart,
   ProjectDiagram,
+  ProjectObservability,
   ProjectPermissions,
   ProjectStats,
   ProjectPermissionsState,
@@ -87,6 +88,8 @@ const api: RigApi = {
     ipcRenderer.invoke('projects:stats', projectId),
   getProjectDiagrams: (projectId: string): Promise<ProjectDiagram[]> =>
     ipcRenderer.invoke('projects:diagrams', projectId),
+  getProjectObservability: (projectId: string): Promise<ProjectObservability[]> =>
+    ipcRenderer.invoke('projects:observability', projectId),
   sendChat: (request: ChatRequest): Promise<void> =>
     ipcRenderer.invoke('chat:send', request),
   cancelChat: (runId: string): Promise<void> =>

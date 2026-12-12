@@ -48,7 +48,7 @@ for teams that want the box managed; there is no billing integration yet.
 | `apps/agent` | FastAPI + LangGraph: NDJSON `/run`, `/health` |
 | `packages/shared` | types, event protocol, permission parser, mock agent |
 | `tools/` | one Go module; every access tool is its own `main.go` and binary (`rig-list-directory`, `rig-run-command`, `rig-ssh-*`, `rig-infra-*`, `rig-docker-*`); the chart tool is pure Python |
-| `examples/checkout-lab` | seven mock services to try a project against |
+| `examples/checkout-lab` | a small mock shop with a real service chain to try a project against |
 | `docs/screenshots` | UI captures used above and below |
 
 ## Architecture
@@ -144,7 +144,13 @@ a dropped connection cannot lose the prompt. Events are written in one batch
 with the final status and usage when the run finishes. The composer turns that
 usage into a context meter: the newest run's input plus output against the
 model's `AGENT_CONTEXT_WINDOW` (default 128000), amber from 75% and red from
-90%.
+90%. The chat header lists the models the deployment allows (`AGENT_MODELS`,
+comma-separated, default model first); the pick stays on the device and travels
+with each run, while the agent falls back to `AGENT_MODEL` for an unknown id.
+`/compact` asks the agent for a briefing instead of an answer: the run is
+stored with a `compact` marker on both messages, the composer shows the briefing
+at the compaction point, and the next prompt starts there instead of carrying
+the older transcript, so the meter drops until the next answer sets it again.
 
 ## Backend principles
 
@@ -190,11 +196,14 @@ passwords are not supported, and remote writes and commands are separate
 switches that still pass through the approval cards.
 
 **Side effects need a person.** Every write and command pauses the stream with
-an approval card showing the tool, target and preview. The decision goes back
-over a second authenticated route; deny, timeout, stop and disconnect all fail
-closed. Read tools never prompt. When a capability is disabled, the agent can
-call `request_permission`; the user may allow it for this run only or save it
-permanently in `.rig/permissions.json`.
+an approval card showing the tool, target and preview. Read-only Docker calls
+(`docker ps`, `stats`, `inspect`, `logs`, images, networks, volumes and the
+matching `docker compose` reads) are the exception when `infra.docker` is on:
+they count as reads and never prompt, while anything that changes state stays
+destructive. The decision goes back over a second authenticated route; deny,
+timeout, stop and disconnect all fail closed. Read tools never prompt. When a
+capability is disabled, the agent can call `request_permission`; the user may
+allow it for this run only or save it permanently in `.rig/permissions.json`.
 
 **Secrets stay server-side.** Model keys, the auth secret and the agent token
 exist only in the box's environment. Clients get a 15-minute JWT and an
@@ -235,7 +244,7 @@ make test-go     # go test ./...
 | `rig-infra-ports [--max N]` | listening sockets with the owning process when the OS allows it |
 | `rig-infra-processes [--limit N] [--sort rss\|cpu]` | top processes by memory or CPU time |
 | `rig-infra-services [--user]` | systemd units and their state |
-| `rig-docker-overview`, `-containers`, `-inspect`, `-logs`, `-stats`, `-images`, `-networks`, `-volumes` | read-only Docker daemon state over the Engine API; inspect drops `Config.Env` |
+| `rig-docker-overview`, `-containers`, `-inspect`, `-logs`, `-stats`, `-images`, `-networks`, `-volumes` | read-only Docker daemon state over the Engine API, locally or through the configured SSH host; inspect drops `Config.Env` |
 
 The agent wraps each command as a LangGraph tool (`list_directory`, `read_file`,
 `search_workspace`, `write_file`, `run_command`, the `ssh_*` variants, the
@@ -243,7 +252,14 @@ The agent wraps each command as a LangGraph tool (`list_directory`, `read_file`,
 binary plus a thin Python wrapper; the wire protocol and the renderer do not
 change. Host inventory is opt-in with `infra.enabled`; Docker state needs both
 `infra.enabled` and `infra.docker`. Both are read-only, so they never pause for
-an approval.
+an approval. When the project has an SSH target with remote commands enabled,
+`docker_*` follows that host: `rig-docker-*` proxies the read-only Engine API
+through `ssh HOST docker system dial-stdio`, so the agent uses the Docker tools
+instead of wrapping `docker ps` in `ssh_run_command`. The same switch also lets
+the allowlisted `run_command` and `ssh_run_command` run read-only Docker calls
+(`docker ps`, `stats`, `inspect`, `logs`, `images`, `networks`, `volumes`,
+`docker compose ps`/`logs`/`config`) without a per-call card; state-changing
+Docker commands still ask.
 
 The agent can also draw charts with `render_chart` and headline metric tiles
 with `render_stats`. Both are pure Python tools because they read no files and
@@ -262,12 +278,19 @@ messages. The desktop ranks nodes in the direction of the arrows, spaces the
 layers, routes arrows around the boxes and labels every edge, so the model
 only supplies short labels and structure; the prompt asks for four to eight
 nodes and forward arrows instead of one crowded picture. Nodes are
-interactive: selecting a box opens a panel with the service description and
-short facts such as runtime, port, repository path, health endpoint, owner or
-status, and the agent is told to fill those from tool output only, omitting
+interactive: hovering a box previews its description and facts, and selecting
+one opens a panel with the service description and short facts such as runtime,
+port, repository path, health endpoint, owner or status. The panel also opens
+the node's service in the Observability page: the agent stores the exact Docker
+container, systemd unit or log service name in the node's `service` field, and
+the page filters the log stream to it (older diagrams fall back to matching the
+node label). The agent is told to fill those from tool output only, omitting
 what it cannot verify. Every diagram is saved to the project's run log and
 listed on the Diagrams page, again with no mock content. Each diagram has a
-stable id.
+stable id. The page shows one saved diagram at a time on a full-screen canvas:
+it opens fitted, drag pans, ctrl/command plus scroll zooms around the pointer,
+and `0` / `1` return to fit and actual size. The SVG is drawn at its natural
+size and only the camera scales, so labels stay readable at 100%.
 
 Before every run the desktop loads the project's saved diagrams, charts and
 metric tiles and sends them with the request. The agent gets a compact summary
@@ -322,19 +345,19 @@ docker compose up --build
 
 SQLite lives in the `rig-data` volume. `ADMIN_URL` points the portal at the
 backoffice; `APP_ORIGINS` must contain both public origins. Replace the compose
-`BETTER_AUTH_SECRET` outside local development. For SSH tools in Docker, mount
-the agent's key, `known_hosts` and ssh-agent socket (or set `identityFile` to a
-mounted key) into the `agent` service; the host paths in the permissions file
-are read inside that container. The frontend images proxy
+`BETTER_AUTH_SECRET` outside local development. For SSH and remote Docker tools
+in Docker, mount the agent's key, `known_hosts` and ssh-agent socket (or set
+`identityFile` to a mounted key) into the `agent` service; the host paths in the
+permissions file are read inside that container. The frontend images proxy
 `/api` to `api`, so only `web` and `admin` need to be exposed by a host reverse
 proxy.
 
 ## Demo target
 
-`examples/checkout-lab` is a self-contained mock platform for trying the project
-view against something that looks real: gateway, catalog, orders, payments,
-notifications, a logger and a tiny random-log generator, with health checks,
-tokens and webhook verification.
+`examples/checkout-lab` is a self-contained mock shop for trying the project
+view against something that looks real: a storefront served by the gateway,
+catalog, orders, payments, notifications, a logger and a simulated shopper,
+with a real request chain, health checks, tokens and webhook verification.
 
 ```sh
 cd examples/checkout-lab

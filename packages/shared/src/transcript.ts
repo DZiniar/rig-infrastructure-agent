@@ -41,6 +41,11 @@ export function appendTranscriptEvent(
       return [...blocks, { kind: 'stats', stats: event.stats }]
     case 'diagram':
       return [...blocks, { kind: 'diagram', diagram: event.diagram }]
+    case 'observability':
+      return [
+        ...blocks,
+        { kind: 'observability', observability: event.observability },
+      ]
     case 'error':
       return [
         ...blocks,

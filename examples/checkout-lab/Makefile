@@ -10,10 +10,10 @@ secrets: ## create .env with random demo secrets if it does not exist
 
 test: ## run unit tests (no Docker needed)
 	npm test
-	cd services/noise && go test ./...
+	cd services/activity && go test ./...
 
 up: secrets ## build and start the stack
-	docker compose up -d --build
+	docker compose up -d --build --remove-orphans
 
 down: ## stop the stack
 	docker compose down

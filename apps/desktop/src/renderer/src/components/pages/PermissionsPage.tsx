@@ -899,7 +899,7 @@ export function PermissionsPage({
                   title="Docker daemon"
                   description={
                     dockerEnabled
-                      ? 'docker_overview, docker_containers, docker_inspect, docker_logs, docker_stats, docker_images, docker_networks and docker_volumes may read the local Docker daemon. They cannot change a container.'
+                      ? 'docker_overview, docker_containers, docker_inspect, docker_logs, docker_stats, docker_images, docker_networks and docker_volumes may read the Docker daemon of the project host: the local machine, or the configured SSH target when SSH and remote commands are on. They cannot change a container.'
                       : 'Docker state is off. The socket is host-wide, so it stays a separate switch from host inventory.'
                   }
                   checked={dockerEnabled}
@@ -912,9 +912,10 @@ export function PermissionsPage({
               <p className="mt-3 flex items-start gap-2 rounded-md border border-warn/35 bg-warn/5 px-3 py-2 text-[11px] leading-4 text-muted-foreground">
                 <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warn" />
                 The tools run where the agent service runs, which may differ
-                from this desktop. Docker read access exposes container logs and
-                labels; the inspect tool deliberately omits environment
-                variables.
+                from this desktop. With an SSH target and remote commands on,
+                the Docker tools read that host instead of the local daemon.
+                Docker read access exposes container logs and labels; the
+                inspect tool deliberately omits environment variables.
               </p>
             </section>
 

@@ -108,6 +108,7 @@ class DiagramSpecTests(unittest.TestCase):
         self.assertEqual(
             node["description"], "Validates carts and creates orders."
         )
+        self.assertNotIn("service", node)
         self.assertEqual(
             node["details"],
             [
@@ -115,6 +116,30 @@ class DiagramSpecTests(unittest.TestCase):
                 {"label": "Port", "value": "8080"},
             ],
         )
+
+    def test_keeps_node_service_name(self) -> None:
+        spec = diagram_spec(
+            RenderDiagramInput(
+                title="Checkout",
+                kind="flow",
+                nodes=[
+                    {
+                        "id": "api",
+                        "label": "Checkout API",
+                        "service": " checkout-api ",
+                    }
+                ],
+            )
+        )
+
+        self.assertEqual(spec["nodes"][0]["service"], "checkout-api")
+
+    def test_rejects_blank_node_service(self) -> None:
+        with self.assertRaises(ValidationError):
+            RenderDiagramInput(
+                title="x",
+                nodes=[{"id": "a", "label": "A", "service": "  "}],
+            )
 
     def test_rejects_bad_node_facts(self) -> None:
         with self.assertRaises(ValidationError):

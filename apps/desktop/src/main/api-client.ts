@@ -10,6 +10,7 @@ import type {
   Project,
   ProjectChart,
   ProjectDiagram,
+  ProjectObservability,
   ProjectStats,
   RunStatus,
   SignInInput,
@@ -427,6 +428,16 @@ export async function listProjectDiagrams(
   return body.diagrams
 }
 
+/** Observability dashboards the agent saved in one project, newest first. */
+export async function listProjectObservability(
+  projectId: string,
+): Promise<ProjectObservability[]> {
+  const body = await request<{ observability: ProjectObservability[] }>(
+    `/api/projects/${encodeURIComponent(projectId)}/observability`,
+  )
+  return body.observability
+}
+
 export async function createRun(input: {
   runId: string
   projectId: string
@@ -436,6 +447,7 @@ export async function createRun(input: {
   assistantMessageId: string
   runtime: 'mock' | 'live'
   model?: string
+  compact?: boolean
 }): Promise<ThreadDetail> {
   return request<ThreadDetail>(
     `/api/threads/${encodeURIComponent(input.threadId)}/runs`,
@@ -449,6 +461,7 @@ export async function createRun(input: {
         assistantMessageId: input.assistantMessageId,
         runtime: input.runtime,
         model: input.model ?? null,
+        compact: input.compact ?? false,
       }),
     },
   )

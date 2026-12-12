@@ -52,6 +52,10 @@ function hasToken(req, expected) {
   return req.headers['x-internal-token'] === expected
 }
 
+function itemSummary(items) {
+  return items.map((item) => `${item.qty}× ${item.name}`).join(', ')
+}
+
 function seededOrders() {
   return [
     {
@@ -201,6 +205,7 @@ export function createApp(config = envConfig()) {
         method: 'POST',
         body: JSON.stringify({
           orderId: order.id,
+          customer,
           amount: totalCents,
           currency: order.currency,
           card: body.card ?? '4242 4242 4242 4242',
@@ -211,10 +216,17 @@ export function createApp(config = envConfig()) {
         order.status = 'payment_failed'
         order.failureCode = charge.body?.code ?? 'payment_error'
         orders.push(order)
-        log(config, 'warn', `payment failed for ${order.id}`, {
-          orderId: order.id,
-          code: order.failureCode,
-        })
+        log(
+          config,
+          'warn',
+          `payment failed for ${order.id} (${customer}): ${itemSummary(items)}`,
+          {
+            orderId: order.id,
+            customer,
+            items: items.map(({ sku, name, qty }) => ({ sku, name, qty })),
+            code: order.failureCode,
+          },
+        )
         sendJson(res, 201, order)
         return
       }
@@ -238,11 +250,20 @@ export function createApp(config = envConfig()) {
 
       order.notification = notification.ok ? 'sent' : 'failed'
       orders.push(order)
-      log(config, 'info', `order ${order.id} paid`, {
-        orderId: order.id,
-        totalCents,
-        notification: order.notification,
-      })
+      log(
+        config,
+        'info',
+        `${customer} ordered ${itemSummary(items)} (${order.id})`,
+        {
+          orderId: order.id,
+          customer,
+          items: items.map(({ sku, name, qty }) => ({ sku, name, qty })),
+          totalCents,
+          currency: order.currency,
+          paymentId: order.paymentId,
+          notification: order.notification,
+        },
+      )
       sendJson(res, 201, order)
       return
     }

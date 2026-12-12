@@ -19,6 +19,7 @@ import {
   History,
   Loader2,
   MessageSquare,
+  Minimize2,
   Network,
   Plus,
   Radar,
@@ -44,6 +45,7 @@ import { ApprovalCard } from '@/components/chat/ApprovalCard'
 import { ContextMeter } from '@/components/chat/ContextMeter'
 import { ChartCard } from '@/components/charts/ChartCard'
 import { DiagramCard } from '@/components/diagrams/DiagramCard'
+import { ObservabilityCard } from '@/components/observability/ObservabilityCard'
 import { StatsCard } from '@/components/charts/StatsCard'
 import { ProjectEmptyState } from '@/components/ProjectEmptyState'
 import { Badge } from '@/components/ui/badge'
@@ -71,6 +73,9 @@ type ChatPanelProps = {
   messages: UiMessage[]
   runtime: AppInfo['runtime']
   model?: string
+  /** Models the agent allows; more than one turns on the header picker. */
+  models?: string[]
+  onSelectModel?: (model: string) => void
   /** Model context limit in tokens, reported by the agent health probe. */
   contextWindow?: number
   running: boolean
@@ -83,8 +88,11 @@ type ChatPanelProps = {
   onSshReconnect?: () => void
   onSshDisconnect?: () => void
   onSend: (text: string) => void
+  onCompact: () => void
   onCancel: () => void
   onNavigate: (page: WorkspacePage) => void
+  /** Open a diagram node's service in the project observability page. */
+  onOpenService?: (service: string) => void
   onApproval: (
     approvalId: string,
     decision: ApprovalDecision,
@@ -151,6 +159,7 @@ function lastAssistantText(messages: readonly UiMessage[]): string {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index]
     if (!message || message.role !== 'assistant') continue
+    if (message.compact) continue
     const text = message.content.trim()
     if (text) return text
   }
@@ -378,11 +387,13 @@ function AssistantMessage({
   message,
   runtime,
   model,
+  onOpenService,
   onApproval,
 }: {
   message: UiMessage
   runtime: AppInfo['runtime']
   model?: string
+  onOpenService?: (service: string) => void
   onApproval: (
     approvalId: string,
     decision: ApprovalDecision,
@@ -431,7 +442,21 @@ function AssistantMessage({
     if (block.kind === 'stats') {
       return <StatsCard key={`stats-${index}`} stats={block.stats} />
     }
-    return <DiagramCard key={`diagram-${index}`} diagram={block.diagram} />
+    if (block.kind === 'observability') {
+      return (
+        <ObservabilityCard
+          key={`observability-${index}`}
+          observability={block.observability}
+        />
+      )
+    }
+    return (
+      <DiagramCard
+        key={`diagram-${index}`}
+        diagram={block.diagram}
+        onOpenService={onOpenService}
+      />
+    )
   })
 
   return (
@@ -526,8 +551,43 @@ function StatusLine({
   )
 }
 
-function UserMessage({ message }: { message: UiMessage }) {
+/**
+ * The `/compact` exchange. Its instruction stays hidden; the briefing marks the
+ * point after which the older transcript is no longer sent to the agent.
+ */
+function CompactedMessage({ message }: { message: UiMessage }) {
   return (
+    <div className="flex gap-3">
+      <div className="grid size-7 shrink-0 place-items-center rounded-md border border-border bg-card text-muted-foreground">
+        <Minimize2 className="size-3.5" strokeWidth={2.2} />
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="mb-2 flex items-center gap-2">
+          <span className="text-[13px] leading-5 font-medium">
+            Conversation compacted
+          </span>
+          <span className="font-mono text-[11px] tracking-wide text-muted-foreground uppercase">
+            summary
+          </span>
+        </div>
+        {message.content ? (
+          <MarkdownText
+            text={message.content}
+            streaming={Boolean(message.streaming)}
+          />
+        ) : message.streaming ? (
+          <StatusLine label="Compressing the conversation" />
+        ) : (
+          <p className="text-[13px] text-muted-foreground">
+            The conversation could not be compacted.
+          </p>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function UserMessage({ message }: { message: UiMessage }) {  return (
     <div className="flex justify-end pl-10">
       <div className="max-w-[85%] rounded-xl rounded-br-md border border-border/60 bg-secondary/70 px-4 py-2.5 text-[14px] leading-relaxed whitespace-pre-wrap">
         {message.content}
@@ -595,6 +655,8 @@ export function ChatPanel({
   messages,
   runtime,
   model,
+  models,
+  onSelectModel,
   contextWindow,
   running,
   busyElsewhere,
@@ -603,8 +665,10 @@ export function ChatPanel({
   onSelectThread,
   onNewThread,
   onSend,
+  onCompact,
   onCancel,
   onNavigate,
+  onOpenService,
   onApproval,
   onCreateProject,
 }: ChatPanelProps) {
@@ -738,6 +802,25 @@ export function ChatPanel({
         }
         onNewThread()
         return
+      case 'compact': {
+        if (running || busyElsewhere) {
+          setCommandOutput('Stop the run before compacting the conversation.')
+          return
+        }
+        let floor = 0
+        messages.forEach((message, index) => {
+          if (message.compact) floor = index + 1
+        })
+        const fresh = messages
+          .slice(floor)
+          .some((message) => message.role === 'user' && !message.compact)
+        if (!fresh) {
+          setCommandOutput('There is nothing new to compact yet.')
+          return
+        }
+        onCompact()
+        return
+      }
       case 'help':
         setCommandOutput(chatCommandsHelp())
         return
@@ -883,8 +966,14 @@ export function ChatPanel({
     onSend(prompt)
   }
 
-  const turns = messages.filter((message) => message.role === 'user').length
+  const turns = messages.filter(
+    (message) => message.role === 'user' && !message.compact,
+  ).length
   const contextUsed = contextTokens(messages)
+  // Older agent builds report no list: still show the active model as one
+  // disabled option instead of dropping the picker entirely.
+  const modelOptions =
+    models && models.length > 0 ? models : model ? [model] : []
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -1030,13 +1119,18 @@ export function ChatPanel({
             <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-6 py-6">
               {messages.map((message) =>
                 message.role === 'user' ? (
-                  <UserMessage key={message.id} message={message} />
+                  message.compact ? null : (
+                    <UserMessage key={message.id} message={message} />
+                  )
+                ) : message.compact ? (
+                  <CompactedMessage key={message.id} message={message} />
                 ) : (
                   <AssistantMessage
                     key={message.id}
                     message={message}
                     runtime={runtime}
                     model={model}
+                    onOpenService={onOpenService}
                     onApproval={onApproval}
                   />
                 ),
@@ -1105,15 +1199,63 @@ export function ChatPanel({
               className="max-h-40 min-h-[56px] w-full resize-none bg-transparent px-4 pt-3.5 pb-1.5 text-[14px] leading-6 outline-none placeholder:text-muted-foreground/70 disabled:cursor-not-allowed disabled:opacity-60"
             />
             <div className="flex items-center gap-2 px-3 pt-1 pb-2">
-              <div className="flex items-center gap-1.5 pl-1 text-[11px] text-muted-foreground">
-                <Sparkles className="size-3" />
-                <span className="hidden sm:inline">
-                  {busyElsewhere
-                    ? 'Waiting for the active run to finish'
-                    : runtime === 'live'
-                      ? `Live run · ${model ?? 'OpenCode Go'}`
-                      : 'Mock run · no tools, nothing changes'}
-                </span>
+              <div className="flex min-w-0 items-center gap-1.5 pl-1 text-[11px] text-muted-foreground">
+                <Sparkles className="size-3 shrink-0" />
+                {busyElsewhere ? (
+                  <span className="hidden sm:inline">
+                    Waiting for the active run to finish
+                  </span>
+                ) : runtime === 'live' ? (
+                  <>
+                    <span className="hidden shrink-0 sm:inline">Live run ·</span>
+                    {modelOptions.length > 0 ? (
+                      <label
+                        className="relative flex min-w-0 items-center"
+                        title={
+                          modelOptions.length > 1
+                            ? 'Model used for the next run'
+                            : 'The deployment allows only this model'
+                        }
+                      >
+                        <select
+                          value={model ?? modelOptions[0]}
+                          onChange={(event) =>
+                            onSelectModel?.(event.target.value)
+                          }
+                          disabled={
+                            running ||
+                            busyElsewhere ||
+                            modelOptions.length === 1
+                          }
+                          aria-label="Model"
+                          className="max-w-[11rem] cursor-pointer appearance-none truncate rounded-sm bg-transparent pr-4 font-mono text-[11px] text-foreground outline-none hover:text-ring focus-visible:ring-2 focus-visible:ring-ring/60 disabled:cursor-default disabled:hover:text-foreground"
+                        >
+                          {modelOptions.map((id) => (
+                            <option
+                              key={id}
+                              value={id}
+                              className="bg-card text-foreground"
+                            >
+                              {id}
+                            </option>
+                          ))}
+                        </select>
+                        {modelOptions.length > 1 ? (
+                          <ChevronDown
+                            className="pointer-events-none absolute right-0 size-3"
+                            aria-hidden
+                          />
+                        ) : null}
+                      </label>
+                    ) : (
+                      <span className="truncate">OpenCode Go</span>
+                    )}
+                  </>
+                ) : (
+                  <span className="hidden sm:inline">
+                    Mock run · no tools, nothing changes
+                  </span>
+                )}
               </div>
 
               <div className="ml-auto flex items-center gap-2">

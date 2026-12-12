@@ -12,25 +12,31 @@ import hmac
 import ipaddress
 import json
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from langchain_core.messages import AIMessage, HumanMessage
+from langgraph.errors import GraphRecursionError
 from pydantic import BaseModel, Field
 
 from .agents import project_context, saved_visuals_context, system_prompt
 from .approvals import ApprovalBroker, approval_policy
 from .charts import build_chart_tools
-from .config import settings
+from .config import resolve_model, settings
 from .diagrams import build_diagram_tools
 from .graph import build_graph, build_model
+from .observability import (
+    build_observability_dashboard_tools,
+    build_observability_tools,
+)
 from .stats import build_stats_tools
 from .tools import (
     build_workspace_tools,
     check_ssh_target,
+    docker_read_only,
     exec_commands,
     infra_access,
     read_permissions,
@@ -41,6 +47,20 @@ from .tools import (
 logger = logging.getLogger("rig_agent")
 
 app = FastAPI(title="Rig agent service", version="0.1.0")
+
+COMPACTION_PROMPT = """You compress a conversation with a person about their
+infrastructure so it can continue with a much shorter context.
+
+Write one briefing in Markdown, at most 400 words, that keeps:
+- what the person wants overall and every decision already made,
+- project facts the thread established: paths, hosts, ports, services, commands,
+  identifiers and tool findings, with exact values,
+- what is still open and the next step.
+
+Drop greetings, restated questions, apologies and anything the project context
+already states. Never invent facts. Do not call tools, do not ask questions and
+do not add a closing offer. Return only the briefing, starting with a short
+`## Conversation so far` heading."""
 
 
 class Turn(BaseModel):
@@ -79,6 +99,21 @@ class InfraPermissions(BaseModel):
     docker: bool = False
 
 
+class LokiPermissions(BaseModel):
+    url: str = ""
+    orgId: str = ""
+
+
+class PrometheusPermissions(BaseModel):
+    url: str = ""
+
+
+class ObservabilityPermissions(BaseModel):
+    enabled: bool = False
+    loki: LokiPermissions = Field(default_factory=LokiPermissions)
+    prometheus: PrometheusPermissions = Field(default_factory=PrometheusPermissions)
+
+
 class ApprovalPermissions(BaseModel):
     read: Literal["auto", "ask"] = "auto"
     write: Literal["auto", "ask"] = "ask"
@@ -94,6 +129,9 @@ class PermissionsContext(BaseModel):
     exec: ExecPermissions = Field(default_factory=ExecPermissions)
     ssh: SshPermissions = Field(default_factory=SshPermissions)
     infra: InfraPermissions = Field(default_factory=InfraPermissions)
+    observability: ObservabilityPermissions = Field(
+        default_factory=ObservabilityPermissions
+    )
     approvals: ApprovalPermissions = Field(default_factory=ApprovalPermissions)
 
 
@@ -115,11 +153,16 @@ class RunRequest(BaseModel):
     runId: str = Field(min_length=1, max_length=120)
     projectId: str | None = None
     message: str = Field(min_length=1, max_length=4000)
+    # One of the models the deployment allows; the default applies when unset.
+    model: str | None = None
     history: list[Turn] = Field(default_factory=list)
+    # Ask for a briefing that replaces the older history on the next turn.
+    compact: bool = False
     project: ProjectContext | None = None
     diagrams: list[dict[str, Any]] = Field(default_factory=list)
     charts: list[dict[str, Any]] = Field(default_factory=list)
     stats: list[dict[str, Any]] = Field(default_factory=list)
+    observability: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class SshCheckRequest(BaseModel):
@@ -238,11 +281,27 @@ def tool_detail(args: dict[str, Any]) -> str:
 STREAMING_TOOLS = {"run_command", "ssh_run_command"}
 
 
+def tool_risk(
+    name: str,
+    args: dict[str, Any],
+    risks: dict[str, str] | None,
+    docker_read: bool,
+) -> str | None:
+    """Risk shown on the tool card, matching the gate the tool actually used."""
+    risk = risks.get(name) if risks else None
+    if docker_read and name in STREAMING_TOOLS:
+        argv = args.get("argv")
+        if isinstance(argv, list) and docker_read_only([str(item) for item in argv]):
+            return "read"
+    return risk
+
+
 async def pump_graph(
     graph: Any,
     messages: list[Any],
     queue: asyncio.Queue[bytes | None],
     risks: dict[str, str] | None = None,
+    docker_read: bool = False,
 ) -> None:
     """Turn LangGraph events into ChatEvent lines on the run queue.
 
@@ -265,17 +324,13 @@ async def pump_graph(
             if kind == "on_chain_start" and event.get("name") == "LangGraph":
                 if "planning" not in statuses:
                     statuses.add("planning")
-                    queue.put_nowait(
-                        encode({"type": "status", "status": "planning"})
-                    )
+                    queue.put_nowait(encode({"type": "status", "status": "planning"}))
                 continue
 
             if kind == "on_chat_model_start":
                 if "thinking" not in statuses:
                     statuses.add("thinking")
-                    queue.put_nowait(
-                        encode({"type": "status", "status": "thinking"})
-                    )
+                    queue.put_nowait(encode({"type": "status", "status": "thinking"}))
                 continue
 
             if kind == "on_tool_start":
@@ -290,13 +345,15 @@ async def pump_graph(
                     "detail": detail,
                     "state": "running",
                 }
-                if risks and name in risks:
-                    tool["risk"] = risks[name]
+                risk = tool_risk(name, args, risks, docker_read)
+                if risk:
+                    tool["risk"] = risk
                 queue.put_nowait(encode({"type": "tool", "tool": tool}))
                 continue
 
             if kind == "on_tool_end":
                 name = str(event.get("name") or "")
+                args = tool_args(event)
                 run_id = str(event.get("run_id") or name)
                 text = chunk_text((event.get("data") or {}).get("output"))
                 if name not in STREAMING_TOOLS and text:
@@ -321,8 +378,9 @@ async def pump_graph(
                 # transcript and in the saved run.
                 if text:
                     tool["output"] = text
-                if risks and name in risks:
-                    tool["risk"] = risks[name]
+                risk = tool_risk(name, args, risks, docker_read)
+                if risk:
+                    tool["risk"] = risk
                 queue.put_nowait(encode({"type": "tool", "tool": tool}))
                 # The model reads the tool output next; show that it is working
                 # instead of leaving the old tool status on screen.
@@ -331,6 +389,7 @@ async def pump_graph(
 
             if kind == "on_tool_error":
                 name = str(event.get("name") or "")
+                args = tool_args(event)
                 run_id = str(event.get("run_id") or name)
                 tool = {
                     "id": run_id,
@@ -338,8 +397,13 @@ async def pump_graph(
                     "detail": details.pop(run_id, "denied or failed"),
                     "state": "error",
                 }
-                if risks and name in risks:
-                    tool["risk"] = risks[name]
+                raw_error = (event.get("data") or {}).get("error")
+                error_text = " ".join(str(raw_error or "").split())
+                if error_text:
+                    tool["output"] = error_text[:4000]
+                risk = tool_risk(name, args, risks, docker_read)
+                if risk:
+                    tool["risk"] = risk
                 queue.put_nowait(encode({"type": "tool", "tool": tool}))
                 queue.put_nowait(encode({"type": "status", "status": "thinking"}))
                 continue
@@ -362,6 +426,23 @@ async def pump_graph(
                 continue
     except asyncio.CancelledError:
         raise
+    except GraphRecursionError:
+        # A long but legitimate run can hit the step limit; say so instead of
+        # the generic failure message.
+        logger.warning("Agent run hit the %d-step limit", settings.recursion_limit)
+        queue.put_nowait(
+            encode(
+                {
+                    "type": "error",
+                    "message": (
+                        f"The run stopped after {settings.recursion_limit} "
+                        "steps. Ask for a narrower task, or raise "
+                        "AGENT_RECURSION_LIMIT."
+                    ),
+                }
+            )
+        )
+        return
     except Exception:
         logger.exception("Agent run failed")
         queue.put_nowait(
@@ -389,12 +470,52 @@ async def pump_graph(
         queue.put_nowait(None)
 
 
+async def relay_run(
+    queue: asyncio.Queue[bytes | None],
+    pump: asyncio.Task[None],
+    request: Request,
+    on_stop: Callable[[], None],
+) -> AsyncIterator[bytes]:
+    """Forward queued NDJSON lines until the graph ends or the client leaves."""
+    try:
+        while True:
+            item = await queue.get()
+            if item is None:
+                break
+            if await request.is_disconnected():
+                return
+            yield item
+    finally:
+        pump.cancel()
+        on_stop()
+        with contextlib.suppress(asyncio.CancelledError):
+            await pump
+
+
 async def run_agent(body: RunRequest, request: Request) -> AsyncIterator[bytes]:
-    model = build_model(settings, body.runId)
+    model = build_model(settings, body.runId, resolve_model(settings, body.model))
     queue: asyncio.Queue[bytes | None] = asyncio.Queue()
 
     def emit(event: dict[str, Any]) -> None:
         queue.put_nowait(encode(event))
+
+    messages = [
+        HumanMessage(content=turn.content)
+        if turn.role == "user"
+        else AIMessage(content=turn.content)
+        for turn in body.history
+    ]
+    messages.append(HumanMessage(content=body.message))
+
+    # `/compact` asks for a briefing, not an answer: no project context, no
+    # tools and no approvals. The briefing becomes the first turn of the
+    # shortened history the desktop sends next time.
+    if body.compact:
+        graph = build_graph(model, [], COMPACTION_PROMPT)
+        pump = asyncio.create_task(pump_graph(graph, messages, queue))
+        async for item in relay_run(queue, pump, request, lambda: None):
+            yield item
+        return
 
     project = body.project
     context = project_context(
@@ -407,9 +528,7 @@ async def run_agent(body: RunRequest, request: Request) -> AsyncIterator[bytes]:
         access_notes=project.accessNotes if project else None,
     )
     permissions_payload = (
-        project.permissions.model_dump()
-        if project and project.permissions
-        else None
+        project.permissions.model_dump() if project and project.permissions else None
     )
     broker = ApprovalBroker(
         body.runId,
@@ -430,6 +549,10 @@ async def run_agent(body: RunRequest, request: Request) -> AsyncIterator[bytes]:
     chart_tool, read_charts_tool = build_chart_tools(emit, body.charts)
     stats_tool, read_stats_tool = build_stats_tools(emit, body.stats)
     diagram_tool, read_diagrams_tool = build_diagram_tools(emit, body.diagrams)
+    observability_tools, observability_sources = build_observability_tools(
+        permissions_payload
+    )
+    dashboard_tools = build_observability_dashboard_tools(emit, body.observability)
     tools = [
         chart_tool,
         stats_tool,
@@ -437,6 +560,8 @@ async def run_agent(body: RunRequest, request: Request) -> AsyncIterator[bytes]:
         read_charts_tool,
         read_stats_tool,
         read_diagrams_tool,
+        *observability_tools,
+        *dashboard_tools,
         *(spec.tool for spec in specs),
     ]
     risks = {spec.tool.name: spec.risk for spec in specs} | {
@@ -447,14 +572,17 @@ async def run_agent(body: RunRequest, request: Request) -> AsyncIterator[bytes]:
         read_stats_tool.name: "read",
         read_diagrams_tool.name: "read",
     }
+    risks.update({tool.name: "read" for tool in observability_tools})
+    risks.update({tool.name: "read" for tool in dashboard_tools})
     workspace_read, external_read = read_permissions(permissions_payload)
     workspace_write = write_permissions(permissions_payload)
     commands = exec_commands(permissions_payload)
     remote = ssh_target(permissions_payload)
     infra_enabled, docker_enabled = infra_access(permissions_payload)
-    ssh_available = any(
-        spec.tool.name.startswith("ssh_") for spec in specs
-    )
+    bound = {spec.tool.name for spec in specs}
+    infra_enabled = infra_enabled and "infra_overview" in bound
+    docker_enabled = docker_enabled and "docker_overview" in bound
+    ssh_available = any(name.startswith("ssh_") for name in bound)
     if not ssh_available:
         remote = None
     prompt = system_prompt(
@@ -467,10 +595,11 @@ async def run_agent(body: RunRequest, request: Request) -> AsyncIterator[bytes]:
         ssh_available=ssh_available,
         infra_enabled=infra_enabled,
         docker_enabled=docker_enabled,
+        observability_sources=observability_sources,
         permission_requests=True,
         charts=True,
         saved_visuals=saved_visuals_context(
-            body.diagrams, body.charts, body.stats
+            body.diagrams, body.charts, body.stats, body.observability
         ),
     )
     if context:
@@ -478,36 +607,22 @@ async def run_agent(body: RunRequest, request: Request) -> AsyncIterator[bytes]:
 
     graph = build_graph(model, tools, prompt)
 
-    messages = [
-        HumanMessage(content=turn.content)
-        if turn.role == "user"
-        else AIMessage(content=turn.content)
-        for turn in body.history
-    ]
-    messages.append(HumanMessage(content=body.message))
-
     pump = asyncio.create_task(
         pump_graph(
             graph,
             messages,
             queue,
             risks,
+            docker_read=docker_enabled,
         )
     )
-    try:
-        while True:
-            item = await queue.get()
-            if item is None:
-                break
-            if await request.is_disconnected():
-                return
-            yield item
-    finally:
-        pump.cancel()
+
+    def stop() -> None:
         broker.deny_all("run-cancelled")
         runs.pop(body.runId, None)
-        with contextlib.suppress(asyncio.CancelledError):
-            await pump
+
+    async for item in relay_run(queue, pump, request, stop):
+        yield item
 
 
 @app.get("/health")
@@ -516,6 +631,7 @@ async def health() -> dict[str, Any]:
         "ok": True,
         "service": "rig-agent",
         "model": settings.model,
+        "models": list(getattr(settings, "models", (settings.model,))),
         "contextWindow": settings.context_window,
         "configured": settings.api_key is not None,
     }

@@ -13,6 +13,7 @@ self-host; hosted plans are early access and optional.
 - Repository: <https://github.com/DZiniar/rig-infrastructure-agent>
 - Live: <https://rig.dziniar.dev> · Admin: <https://admin.rig.dziniar.dev>
 - Deployment: [docs/deployment.md](./docs/deployment.md)
+- Observability plan: [docs/OBSERVABILITY.md](./docs/OBSERVABILITY.md)
 - Read next: [README.md](./README.md) (architecture, screenshots, backend principles)
 - Scope: the full stack is in this repository; nothing is kept private.
 
@@ -65,8 +66,16 @@ still blocks deploy.
 
 - Clients never hold the agent token; the desktop calls `/api/agent/*` with a
   session JWT, and the API proxies NDJSON to the agent.
+- The chat header offers only the models in `AGENT_MODELS` (with `AGENT_MODEL`
+  first); the desktop keeps the pick on the device and sends it with each run,
+  and the agent resolves an unknown id back to the default.
 - The API is the only writer; SQLite rows are scoped by `user_id`.
 - A run is persisted before streaming and finalized in one batch.
+- `/compact` is a normal run carrying `compact: true`: the agent skips tools
+  and returns a briefing, both messages are stored with the marker, and the
+  next prompt starts at that exchange. A failed compaction keeps the old
+  thread, and the context meter reads zero until the next answer because the
+  compact run measured the long thread.
 - The renderer is sandboxed (`contextIsolation`, `sandbox`, no `nodeIntegration`)
   and talks only through the typed preload bridge.
 - `render_chart`, `render_stats` and `render_diagram` are pure Python tools:
@@ -77,9 +86,12 @@ still blocks deploy.
   accept SVG or markup from the model. It ranks nodes in arrow order, spaces
   layers, routes arrows and sizes the viewBox on its own, so the model only
   supplies data and short labels; the prompt asks for four to eight nodes and
-  forward arrows. Nodes are focusable buttons: selecting one opens a details
-  panel with its `description` and up to eight `details` label/value facts
-  (runtime, port, path, health endpoint, owner, status). The prompt requires
+  forward arrows. Nodes are focusable buttons: hovering one previews its
+  description and facts, selecting one opens a details panel with its
+  `description` and up to eight `details` label/value facts (runtime, port,
+  path, health endpoint, owner, status), and the panel opens the node's
+  `service` in the Observability page, which filters the log stream to that
+  name. The prompt requires
   those facts to come from tool output, never invention. The desktop loads saved diagrams, charts and tiles from the
   run log before each run and sends them with the request. The system prompt
   carries a compact summary of that baseline, so the agent can answer a
@@ -90,7 +102,12 @@ still blocks deploy.
   instead of duplicates. Saved charts, tiles and diagrams live in `run_event`
   and are read back through `GET /api/projects/:projectId/charts`, `/stats` and
   `/diagrams`, which the Overview and Diagrams pages load. Neither page has
-  mock content: every card there was saved by the agent.
+  mock content: every card there was saved by the agent. The Diagrams page
+  shows one saved diagram at a time in a full-screen canvas: it opens fitted,
+  drag pans, ctrl/command plus scroll zooms around the pointer, and `0` / `1`
+  return to fit and actual size. The SVG carries its natural width and height
+  and only the camera transform scales it, so 12px labels never stretch to the
+  window; the chat card still fits the column width.
 - The read tool rejects paths outside the workspace unless
   `.rig/permissions.json` allows external reads, and always rejects `.env` and
   private keys. `write_file` stays inside the root and refuses secrets, `.git`
@@ -101,9 +118,24 @@ still blocks deploy.
   user, regardless of the approval policy; allow once grants the capability for
   the current run, and allow forever persists the switch in
   `.rig/permissions.json` through desktop main before the agent continues.
-- Every `write_file` and `run_command` call pauses for an approval and fails
+- Every `write_file` call, and every `run_command` or `ssh_run_command` call
+  unless it is a read-only Docker command, pauses for an approval and fails
   closed on deny, timeout, cancel or disconnect; only the approval ID and the
-  decision travel back, never the frozen arguments.
+  decision travel back, never the frozen arguments. With `infra.docker` on,
+  `docker ps`, `stats`, `inspect`, `logs`, `images`, `networks`, `volumes` and
+  the matching `docker compose` reads count as `read` and run without a card;
+  anything that can change state (`docker rm`, `compose down`, ...) stays
+  destructive.
+- `observability_sources`, `observability_logs` and `observability_metrics` are
+  read-only and always bound. Loki/Prometheus base URLs come from the project's
+  `observability` block or `RIG_LOKI_URL` / `RIG_PROMETHEUS_URL`; tokens only
+  from `RIG_LOKI_TOKEN` / `RIG_PROMETHEUS_TOKEN`; both tools fail closed and
+  never follow redirects. Docker logs need `infra.docker` and the
+  `rig-docker-logs` binary, and accept `--since` / `--until`.
+- `render_observability` and `read_observability` save and read dashboards as
+  `observability` events in `run_event`. The Observability page has no mock:
+  it reads `GET /api/projects/:projectId/observability`, keeps the newest
+  version per dashboard id and draws panels and log filters on the client.
 - `run_command` only accepts the project's command allowlist; it never uses a
   shell, inherits no stdin, and refuses paths, sudo, shells, env and xargs on
   both the desktop and agent sides. `ssh_run_command` shares the allowlist but
@@ -123,7 +155,11 @@ still blocks deploy.
   (`docker_*`) only with `infra.enabled` and `infra.docker`. Both are read-only:
   `rig-infra-*` reads `/proc`, `/sys` and systemd, while `rig-docker-*` issues only
   GET requests to the Docker Engine API and drops `Config.Env` from inspect.
-  Neither tool writes, runs a shell or accepts arbitrary commands.
+  When an SSH target is enabled with remote commands, `docker_*` proxies the same
+  read-only API through `ssh HOST docker system dial-stdio`, so the agent uses
+  `docker_*` for the project host instead of wrapping `docker ps` in
+  `ssh_run_command`. Neither tool writes, runs arbitrary commands or accepts a
+  shell.
 - The SSH session is memory-only in desktop main and is verified with
   `rig-ssh-check` at onboarding, on project open and before a run; it is never
   assumed from the saved file. The chat banner shows connected, connecting and

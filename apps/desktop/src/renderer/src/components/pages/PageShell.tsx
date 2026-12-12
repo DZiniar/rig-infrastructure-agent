@@ -5,11 +5,13 @@ import { Badge } from '@/components/ui/badge'
 type PageShellProps = {
   title: string
   project: Project | null
-  /** Header badge text; `undefined` shows "Mock", `null` hides the badge. */
+  /** Header badge text; omit it to hide the badge. */
   badge?: string | null
   /** Replaces the project line in the header; `null` hides it. */
   context?: ReactNode
   actions?: ReactNode
+  /** Let the child own the whole area: no page scroll, no width cap. */
+  fullBleed?: boolean
   children: ReactNode
 }
 
@@ -20,6 +22,7 @@ export function PageShell({
   badge,
   context,
   actions,
+  fullBleed = false,
   children,
 }: PageShellProps) {
   return (
@@ -29,14 +32,7 @@ export function PageShell({
           <h1 className="truncate text-[14px] leading-5 font-semibold tracking-tight">
             {title}
           </h1>
-          {badge === undefined ? (
-            <Badge
-              variant="outline"
-              className="shrink-0 px-1.5 py-0.5 font-mono text-[10px] tracking-[0.12em] uppercase"
-            >
-              Mock
-            </Badge>
-          ) : badge ? (
+          {badge ? (
             <Badge
               variant="outline"
               className="shrink-0 px-1.5 py-0.5 font-mono text-[10px] tracking-[0.12em] uppercase"
@@ -54,9 +50,9 @@ export function PageShell({
                 <span className="text-border">/</span>
                 <span className="truncate">{project.name}</span>
                 <span className="text-border">·</span>
-                <span className="font-mono">
-                  {project.provider}/{project.region}
-                </span>
+                <span>{project.provider}</span>
+                <span className="text-border">·</span>
+                <span className="font-mono">{project.region}</span>
               </>
             ) : (
               <>
@@ -73,9 +69,13 @@ export function PageShell({
         ) : null}
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-5xl px-6 py-6">{children}</div>
-      </div>
+      {fullBleed ? (
+        <div className="min-h-0 flex-1 overflow-hidden">{children}</div>
+      ) : (
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="mx-auto w-full max-w-5xl px-6 py-6">{children}</div>
+        </div>
+      )}
     </div>
   )
 }

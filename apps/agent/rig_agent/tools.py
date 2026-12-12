@@ -420,6 +420,7 @@ async def _run_host(
     tool_name: str,
     flags: list[str],
     positional: list[str],
+    env: dict[str, str] | None = None,
 ) -> tuple[dict[str, Any] | None, str | None]:
     """Run one read-only inventory command that needs no workspace root."""
     argv = [str(binary), *flags, *positional]
@@ -428,6 +429,7 @@ async def _run_host(
             *argv,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            env=env,
         )
     except OSError as error:
         return None, f"Error: could not start {tool_name}: {error}"
@@ -467,6 +469,25 @@ def _ssh_flags(target: dict[str, Any]) -> list[str]:
     if target.get("known_hosts"):
         flags.extend(["--known-hosts", str(target["known_hosts"])])
     return flags
+
+
+def docker_ssh_env(target: dict[str, Any] | None) -> dict[str, str] | None:
+    """Environment for a docker tool that should read the SSH host.
+
+    The docker binary keeps the same read-only Engine API transport; it only
+    swaps the socket for `ssh HOST docker system dial-stdio`.
+    """
+    if target is None:
+        return None
+    env = os.environ.copy()
+    env["RIG_DOCKER_SSH_HOST"] = str(target["host"])
+    env["RIG_DOCKER_SSH_PORT"] = str(target["port"])
+    env["RIG_DOCKER_SSH_USER"] = str(target["user"])
+    if target.get("identity"):
+        env["RIG_DOCKER_SSH_IDENTITY"] = str(target["identity"])
+    if target.get("known_hosts"):
+        env["RIG_DOCKER_SSH_KNOWN_HOSTS"] = str(target["known_hosts"])
+    return env
 
 
 async def _run_ssh(
@@ -923,6 +944,63 @@ def validate_argv(argv: list[str], commands: list[str]) -> str | None:
 
 def command_summary(argv: list[str]) -> str:
     return " ".join(argv)[:160]
+
+
+# `docker ps`, `docker logs`, `docker inspect` and the like only read daemon
+# state. When the project already allows Docker reads, they run without a
+# per-call approval; anything that can change state stays destructive.
+DOCKER_READ_VERBS = {
+    "ps",
+    "stats",
+    "inspect",
+    "logs",
+    "images",
+    "version",
+    "info",
+    "top",
+    "port",
+    "diff",
+    "history",
+    "events",
+    "search",
+}
+DOCKER_READ_OBJECTS: dict[str, set[str]] = {
+    "container": {"ls", "ps", "inspect", "logs", "stats", "top", "port", "diff"},
+    "image": {"ls", "inspect", "history"},
+    "network": {"ls", "inspect"},
+    "volume": {"ls", "inspect"},
+    "system": {"df", "info", "events"},
+    "compose": {"ps", "logs", "config", "images", "ls", "top", "port", "version"},
+    "node": {"ls", "ps", "inspect"},
+    "service": {"ls", "ps", "inspect", "logs"},
+}
+
+
+def docker_read_only(argv: list[str]) -> bool:
+    """True when argv only reads Docker state, for example `docker ps -a`."""
+    if len(argv) < 2 or argv[0] != "docker":
+        return False
+    command = argv[1]
+    if command in DOCKER_READ_VERBS:
+        return True
+    allowed = DOCKER_READ_OBJECTS.get(command)
+    if allowed is None:
+        return False
+    return len(argv) >= 3 and argv[2] in allowed
+
+
+def command_risk(
+    argv: list[str], permissions: dict[str, Any] | None
+) -> ToolRisk:
+    """Risk of one allowlisted command.
+
+    Read-only Docker commands count as reads only while `infra.docker` is on,
+    so an opt-in project does not need an approval for every `docker ps`.
+    Everything else keeps the destructive per-call gate.
+    """
+    if infra_access(permissions)[1] and docker_read_only(argv):
+        return "read"
+    return "destructive"
 
 
 SECRET_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".jks", ".keystore")
@@ -2001,7 +2079,7 @@ def build_workspace_tools(
             summary = command_summary(argv)
             await gate(
                 "ssh_run_command",
-                "destructive",
+                command_risk(argv, permissions),
                 {
                     "argv": argv,
                     "timeout_seconds": timeout_seconds,
@@ -2159,9 +2237,11 @@ def build_workspace_tools(
                     "strings, never a shell line. There is no stdin or PTY; "
                     "the working directory is the remote workspace. sudo is "
                     "allowed only when it needs no password (-n). The "
-                    "user approves each remote command before it runs. If "
-                    "remote commands or the command are not enabled, call "
-                    "request_permission first."
+                    "user approves each remote command before it runs. When "
+                    "docker_* tools are bound, use them for Docker on this "
+                    "host instead of wrapping docker ps, docker logs or "
+                    "docker inspect here. If remote commands or the command "
+                    "are not enabled, call request_permission first."
                 ),
                 args_schema=RunCommandInput,
             ),
@@ -2205,7 +2285,7 @@ def build_workspace_tools(
 
             await gate(
                 "run_command",
-                "destructive",
+                command_risk(argv, permissions),
                 {"argv": argv, "timeout_seconds": timeout_seconds},
                 f"run_command {command_summary(argv)}",
                 {
@@ -2350,8 +2430,9 @@ def build_workspace_tools(
                     "shell, no stdin and no PTY; the working directory is the "
                     "project root. The user approves each command before it "
                     "runs, and the output is streamed and saved as a run "
-                    "artifact. Use it for git status, docker ps, kubectl get, "
-                    "terraform plan and similar checks."
+                    "artifact. Use it for git status, kubectl get, terraform "
+                    "plan and similar checks; use docker_* tools for Docker "
+                    "when they are available."
                 ),
                 args_schema=RunCommandInput,
             ),
@@ -2520,7 +2601,7 @@ def build_workspace_tools(
 
     if docker_ready:
 
-        def require_docker() -> None:
+        def require_docker() -> dict[str, Any] | None:
             enabled, docker_enabled = infra_access(permissions)
             if not enabled:
                 raise ToolException(
@@ -2532,20 +2613,36 @@ def build_workspace_tools(
                     "Docker state is disabled. Call request_permission with "
                     "capability 'docker' and retry."
                 )
+            remote = ssh_target(permissions)
+            if remote is not None and not remote.get("exec"):
+                raise ToolException(
+                    "Remote SSH commands are disabled. Call request_permission "
+                    "with capability 'ssh_exec' and retry."
+                )
+            return remote
 
         async def docker_overview() -> str:
             """Report Docker daemon version and container counts."""
-            require_docker()
+            remote = require_docker()
             data, error = await _run_host(
-                docker_binaries["overview"], DOCKER_NAMES["overview"], [], []
+                docker_binaries["overview"],
+                DOCKER_NAMES["overview"],
+                [],
+                [],
+                env=docker_ssh_env(remote),
             )
             if error:
                 return error
             result = data or {}
+            host = (
+                f"ssh://{remote['user']}@{remote['host']}"
+                if remote is not None
+                else result.get("socket", "?")
+            )
             return (
                 f"Docker {result.get('serverVersion', '?')} "
                 f"(API {result.get('apiVersion', '?')}) on "
-                f"{result.get('operatingSystem') or result.get('socket', '?')} · "
+                f"{result.get('operatingSystem') or '?'} · {host} · "
                 f"{result.get('containersRunning', 0)} running, "
                 f"{result.get('containersPaused', 0)} paused, "
                 f"{result.get('containersStopped', 0)} stopped · "
@@ -2560,7 +2657,7 @@ def build_workspace_tools(
             limit: int = 100,
         ) -> str:
             """List Docker containers with state, health, image and ports."""
-            require_docker()
+            remote = require_docker()
             flags = ["--limit", str(limit)]
             if all:
                 flags.append("--all")
@@ -2571,17 +2668,19 @@ def build_workspace_tools(
                 DOCKER_NAMES["containers"],
                 flags,
                 [],
+                env=docker_ssh_env(remote),
             )
             return error or _clip(_format_containers(data or {}))
 
         async def docker_inspect(container: str) -> str:
             """Show one container's state, mounts, networks and port bindings."""
-            require_docker()
+            remote = require_docker()
             data, error = await _run_host(
                 docker_binaries["inspect"],
                 DOCKER_NAMES["inspect"],
                 [],
                 [container],
+                env=docker_ssh_env(remote),
             )
             return error or _clip(_format_inspect(data or {}))
 
@@ -2591,7 +2690,7 @@ def build_workspace_tools(
             timestamps: bool = False,
         ) -> str:
             """Read the last log lines of one container."""
-            require_docker()
+            remote = require_docker()
             flags = ["--tail", str(tail)]
             if timestamps:
                 flags.append("--timestamps")
@@ -2600,45 +2699,56 @@ def build_workspace_tools(
                 DOCKER_NAMES["logs"],
                 flags,
                 [container],
+                env=docker_ssh_env(remote),
             )
             return error or _clip(_format_logs(data or {}))
 
         async def docker_stats(container: str | None = None) -> str:
             """Snapshot CPU, memory, network and block I/O of containers."""
-            require_docker()
+            remote = require_docker()
             positional = [container] if container else []
             data, error = await _run_host(
                 docker_binaries["stats"],
                 DOCKER_NAMES["stats"],
                 [],
                 positional,
+                env=docker_ssh_env(remote),
             )
             return error or _clip(_format_stats(data))
 
         async def docker_images(limit: int = 100) -> str:
-            """List local Docker images with tags, size and age."""
-            require_docker()
+            """List Docker images on the project host with tags, size and age."""
+            remote = require_docker()
             data, error = await _run_host(
                 docker_binaries["images"],
                 DOCKER_NAMES["images"],
                 ["--limit", str(limit)],
                 [],
+                env=docker_ssh_env(remote),
             )
             return error or _clip(_format_images(data or {}))
 
         async def docker_networks() -> str:
             """List Docker networks with driver, scope and subnets."""
-            require_docker()
+            remote = require_docker()
             data, error = await _run_host(
-                docker_binaries["networks"], DOCKER_NAMES["networks"], [], []
+                docker_binaries["networks"],
+                DOCKER_NAMES["networks"],
+                [],
+                [],
+                env=docker_ssh_env(remote),
             )
             return error or _clip(_format_networks(data or {}))
 
         async def docker_volumes() -> str:
             """List Docker volumes with driver and mountpoint."""
-            require_docker()
+            remote = require_docker()
             data, error = await _run_host(
-                docker_binaries["volumes"], DOCKER_NAMES["volumes"], [], []
+                docker_binaries["volumes"],
+                DOCKER_NAMES["volumes"],
+                [],
+                [],
+                env=docker_ssh_env(remote),
             )
             return error or _clip(_format_volumes(data or {}))
 
@@ -2723,8 +2833,8 @@ def build_workspace_tools(
                 coroutine=docker_images,
                 name="docker_images",
                 description=(
-                    "Read-only local Docker image list with repository tags, "
-                    "size and creation time."
+                    "Read-only Docker image list for the project host with "
+                    "repository tags, size and creation time."
                 ),
                 args_schema=ImageListInput,
             ),

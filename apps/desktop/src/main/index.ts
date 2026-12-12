@@ -29,6 +29,7 @@ import {
   type Project,
   type ProjectChart,
   type ProjectDiagram,
+  type ProjectObservability,
   type ProjectPermissions,
   type ProjectStats,
   type ProjectPermissionsState,
@@ -59,6 +60,7 @@ import {
   getThread as getThreadFromApi,
   listProjectCharts,
   listProjectDiagrams,
+  listProjectObservability,
   listProjectStats,
   listProjects as listProjectsFromApi,
   listThreads as listThreadsFromApi,
@@ -326,6 +328,7 @@ function registerIpc(): void {
       platform: process.platform,
       runtime: agent.live ? 'live' : 'mock',
       model: agent.live ? agent.model : undefined,
+      models: agent.live ? agent.models : undefined,
       contextWindow: agent.contextWindow,
     }
   })
@@ -714,6 +717,16 @@ function registerIpc(): void {
   )
 
   ipcMain.handle(
+    'projects:observability',
+    async (_event, projectId: string): Promise<ProjectObservability[]> => {
+      if (typeof projectId !== 'string') {
+        throw new Error('A project is required.')
+      }
+      return listProjectObservability(projectId)
+    },
+  )
+
+  ipcMain.handle(
     'projects:diagrams',
     async (_event, projectId: string): Promise<ProjectDiagram[]> => {
       if (typeof projectId !== 'string') {
@@ -862,7 +875,8 @@ async function streamReply(
         userMessageId: request.userMessageId,
         assistantMessageId: request.assistantMessageId,
         runtime: process.env.OPENCODE_API_KEY ? 'live' : 'mock',
-        model: process.env.AGENT_MODEL,
+        model: request.model ?? process.env.AGENT_MODEL,
+        compact: request.compact ?? false,
       })
       threadCache.set(threadId, withRun)
     }
@@ -893,16 +907,24 @@ async function streamReply(
     let diagrams = request.diagrams ?? []
     let charts = request.charts ?? []
     let stats = request.stats ?? []
+    let observability = request.observability ?? []
     try {
-      ;[diagrams, charts, stats] = await Promise.all([
+      ;[diagrams, charts, stats, observability] = await Promise.all([
         listProjectDiagrams(project.id),
         listProjectCharts(project.id),
         listProjectStats(project.id),
+        listProjectObservability(project.id),
       ])
     } catch (error) {
       console.warn('Could not load the saved project visuals:', error)
     }
-    const agentRequest: ChatRequest = { ...request, diagrams, charts, stats }
+    const agentRequest: ChatRequest = {
+      ...request,
+      diagrams,
+      charts,
+      stats,
+      observability,
+    }
     let useMock = false
     try {
       for await (const event of streamAgentRun(

@@ -128,6 +128,21 @@ describe('parseChatEventLine', () => {
     ).toBeNull()
   })
 
+  it('keeps a node observability service name', () => {
+    const event = parseChatEventLine(
+      '{"type":"diagram","diagram":{"id":"d-api","title":"API","kind":"flow","nodes":[{"id":"api","label":"API","service":"checkout-api"}],"edges":[]}}',
+    )
+    expect(event).toMatchObject({
+      type: 'diagram',
+      diagram: { nodes: [{ service: 'checkout-api' }] },
+    })
+    expect(
+      parseChatEventLine(
+        '{"type":"diagram","diagram":{"id":"d-api","title":"API","kind":"flow","nodes":[{"id":"api","label":"API","service":"  "}],"edges":[]}}',
+      ),
+    ).toBeNull()
+  })
+
   it('keeps node descriptions and service facts', () => {
     const event = parseChatEventLine(
       '{"type":"diagram","diagram":{"id":"d-api","title":"API","kind":"flow","nodes":[{"id":"api","label":"API","description":"Validates carts and creates orders.","details":[{"label":"Runtime","value":"Node 22"},{"label":"Port","value":"8080"}]}],"edges":[]}}',
@@ -250,6 +265,78 @@ describe('parseChatEventLine', () => {
     expect(parseChatEventLine('"text"')).toBeNull()
     expect(parseChatEventLine('[1,2,3]')).toBeNull()
     expect(parseChatEventLine('null')).toBeNull()
+  })
+})
+
+describe('observability events', () => {
+  const spec = {
+    id: 'obs-api',
+    title: 'checkout-api',
+    generatedAt: 1,
+    range: { from: 1, to: 2 },
+    source: 'loki',
+    panels: [
+      {
+        id: 'requests',
+        title: 'Requests',
+        unit: 'rpm',
+        kind: 'line',
+        series: [{ name: 'api', points: [{ t: 1, v: 10 }] }],
+      },
+    ],
+    logs: [
+      {
+        timestamp: 1,
+        level: 'error',
+        service: 'checkout-api',
+        message: 'upstream timeout',
+        labels: { host: 'api-1' },
+      },
+    ],
+    alerts: [{ level: 'warn', title: 'slow', at: 1 }],
+  }
+
+  it('accepts a valid dashboard snapshot', () => {
+    expect(
+      parseChatEventLine(
+        JSON.stringify({ type: 'observability', observability: spec }),
+      ),
+    ).toMatchObject({ type: 'observability', observability: { id: 'obs-api' } })
+  })
+
+  it('drops snapshots with an unusable range or panel', () => {
+    const cases = [
+      { ...spec, range: { from: 2, to: 2 } },
+      { ...spec, panels: [] },
+      { ...spec, panels: [{ ...spec.panels[0]!, kind: 'pie' }] },
+      { ...spec, logs: [{ ...spec.logs[0]!, level: 'trace' }] },
+      { ...spec, source: 'nagios' },
+      { ...spec, id: 'Bad Id!' },
+    ]
+    for (const value of cases) {
+      expect(
+        parseChatEventLine(
+          JSON.stringify({ type: 'observability', observability: value }),
+        ),
+      ).toBeNull()
+    }
+  })
+
+  it('drops points that go back in time', () => {
+    const value = {
+      ...spec,
+      panels: [
+        {
+          ...spec.panels[0]!,
+          series: [{ name: 'api', points: [{ t: 2, v: 1 }, { t: 1, v: 2 }] }],
+        },
+      ],
+    }
+    expect(
+      parseChatEventLine(
+        JSON.stringify({ type: 'observability', observability: value }),
+      ),
+    ).toBeNull()
   })
 })
 

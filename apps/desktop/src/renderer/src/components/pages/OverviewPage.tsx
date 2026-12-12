@@ -106,6 +106,7 @@ export function OverviewPage({
                 <StatsCard
                   key={`${entry.runId}-${entry.createdAt}-${index}`}
                   stats={entry.stats}
+                  createdAt={entry.createdAt}
                 />
               ))}
             </div>
@@ -127,6 +128,7 @@ export function OverviewPage({
                 <ChartCard
                   key={`${entry.runId}-${entry.createdAt}-${index}`}
                   chart={entry.chart}
+                  createdAt={entry.createdAt}
                 />
               ))}
             </div>

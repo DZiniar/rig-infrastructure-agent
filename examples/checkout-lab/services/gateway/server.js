@@ -1,7 +1,27 @@
+import { readFile } from 'node:fs/promises'
 import http from 'node:http'
 import { pathToFileURL } from 'node:url'
 
-/** Public edge for the checkout-lab stack. Proxies to the internal services. */
+/** Public edge for the checkout-lab stack: storefront plus the proxied API. */
+
+const PUBLIC_DIR = new URL('./public/', import.meta.url)
+
+const STATIC_FILES = {
+  '/': ['index.html', 'text/html; charset=utf-8'],
+  '/index.html': ['index.html', 'text/html; charset=utf-8'],
+  '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
+  '/style.css': ['style.css', 'text/css; charset=utf-8'],
+}
+
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self'",
+  "img-src 'self' data:",
+  "connect-src 'self'",
+  "base-uri 'none'",
+  "form-action 'self'",
+].join('; ')
 
 function envConfig() {
   return {
@@ -12,6 +32,7 @@ function envConfig() {
     notificationsUrl:
       process.env.NOTIFICATIONS_URL ?? 'http://127.0.0.1:8083',
     loggerUrl: process.env.LOGGER_URL ?? 'http://127.0.0.1:8085',
+    activityUrl: process.env.ACTIVITY_URL ?? 'http://127.0.0.1:8090',
     internalToken: process.env.INTERNAL_TOKEN ?? 'dev-internal-token',
     adminToken: process.env.ADMIN_TOKEN ?? 'dev-admin-token',
     latencyMs: Number(process.env.MOCK_LATENCY_MS ?? 0),
@@ -81,6 +102,24 @@ async function forward(config, url, init = {}) {
   }
 }
 
+async function serveStatic(res, file, type) {
+  let body
+  try {
+    body = await readFile(new URL(file, PUBLIC_DIR))
+  } catch {
+    sendJson(res, 404, { error: 'not_found' })
+    return
+  }
+  res.writeHead(200, {
+    'content-type': type,
+    'content-length': body.length,
+    'cache-control': 'no-store',
+    'content-security-policy': CSP,
+    'x-content-type-options': 'nosniff',
+  })
+  res.end(body)
+}
+
 function relay(res, upstream) {
   sendText(res, upstream.status, upstream.text, upstream.type)
 }
@@ -103,12 +142,19 @@ export function createApp(config = envConfig()) {
       return
     }
 
+    if (req.method === 'GET' && STATIC_FILES[url.pathname]) {
+      const [file, type] = STATIC_FILES[url.pathname]
+      await serveStatic(res, file, type)
+      return
+    }
+
     await sleep(config.latencyMs)
 
-    if (req.method === 'GET' && url.pathname === '/') {
+    if (req.method === 'GET' && url.pathname === '/api') {
       sendJson(res, 200, {
         service: 'checkout-lab-gateway',
         endpoints: [
+          'GET / — storefront',
           'GET /api/health',
           'GET /api/products',
           'GET /api/orders',
@@ -129,6 +175,7 @@ export function createApp(config = envConfig()) {
         ['payments', `${config.paymentsUrl}/healthz`],
         ['notifications', `${config.notificationsUrl}/healthz`],
         ['logger', `${config.loggerUrl}/healthz`],
+        ['activity', `${config.activityUrl}/healthz`],
       ]
       const results = await Promise.allSettled(
         targets.map(async ([name, target]) => {

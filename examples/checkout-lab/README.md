@@ -1,41 +1,53 @@
 # checkout-lab
 
-A small mock checkout platform for the Rig demo. Seven services, one public
-gateway, no database and no external providers. Everything runs in memory on a
-test server and resets on restart.
+A small mock shop for the Rig demo. It has a real storefront, one public
+gateway, and six internal services with a real request chain. There is no
+database and no external provider: everything lives in memory and resets on
+restart.
 
-It is meant to run on a test server. The application itself only needs Docker
-Compose; access to the host is outside the project.
+The application runs on a test server with Docker Compose only; access to the
+host is outside the project.
 
-## Services
-
-| Service | Port | What it fakes |
-| --- | --- | --- |
-| `gateway` | 8080 | public API, health aggregation, admin reset |
-| `orders` | 8081 | order orchestration and in-memory order store |
-| `payments` | 8082 | card charges, declined test card, signed webhook |
-| `notifications` | 8083 | email/SMS capture and an HTML inbox |
-| `logger` | 8085 | bounded structured log sink for the stack |
-| `catalog` | 8084 | product list and prices |
-| `noise` | 8090 | internal health only; random log generator |
+## Request chain
 
 ```
-client
+browser (storefront)
   │
   ▼
 gateway :8080
-  ├── catalog        :8084
-  ├── orders         :8081 ──► payments :8082
-  │                       └──► notifications :8083
-  └── logger         :8085  ◄── orders, gateway, noise
+  ├── catalog :8084 ◄──────────── orders
+  ├── orders :8081 ──► payments :8082 ──► notifications :8083
+  │                └──► notifications :8083
+  └── logger :8085 ◄── gateway, orders, payments, notifications, activity
 
-noise (health :8090) ──► logger
+activity :8090  simulated shopper ──► catalog, orders, logger
 ```
 
 Only the gateway is published. The other services are reachable only inside the
 `checkout` Docker network. Service-to-service calls carry `x-internal-token`;
 `POST /admin/reset` requires `x-admin-token`; the payment webhook verifies
 `x-webhook-secret`.
+
+A checkout crosses four services:
+
+1. The storefront sends `POST /api/orders` to the gateway.
+2. `orders` validates the cart and reads prices from `catalog`.
+3. `orders` charges `payments`, which sends the receipt through
+   `notifications` before answering.
+4. `orders` sends its own confirmation through `notifications` and writes the
+   outcome to `logger`; `payments` and `notifications` log their steps too.
+
+## Services
+
+| Service | Port | What it does |
+| --- | --- | --- |
+| `gateway` | 8080 | storefront, public API, health aggregation, admin reset |
+| `catalog` | 8084 | product list and prices |
+| `orders` | 8081 | order orchestration, in-memory order store |
+| `payments` | 8082 | card charges, declined test card, receipt, signed webhook |
+| `notifications` | 8083 | email/SMS capture and an HTML inbox |
+| `logger` | 8085 | bounded structured log sink for the stack |
+| `activity` | 8090 | simulated shoppers; one real order per minute |
 
 ## Quick start
 
@@ -49,7 +61,8 @@ make down
 
 Open:
 
-- `http://localhost:18080/` — gateway index
+- `http://localhost:18080/` — storefront (catalog, cart, orders, activity)
+- `http://localhost:18080/api` — endpoint index
 - `http://localhost:18080/api/health` — aggregated health
 - `http://localhost:18080/api/products` — catalog
 - `http://localhost:18080/api/orders` — orders
@@ -57,7 +70,7 @@ Open:
 - `http://localhost:18080/inbox` — HTML inbox
 - `http://localhost:18080/api/logs` — recent structured logs
 
-Place an order:
+Place an order in the storefront, or from the shell:
 
 ```bash
 curl -sS -X POST http://localhost:18080/api/orders \
@@ -67,24 +80,36 @@ curl -sS -X POST http://localhost:18080/api/orders \
 
 Use the declined test card by adding `"card":"4000 0000 0000 0002"`.
 
-## Noise
+## Simulated shoppers
 
-`noise` keeps the stack alive without a client: every 0.8–4 seconds it invents a
-plausible checkout event (request completed, cache lookup, payment retry, worker
-heartbeat, upstream timeout), prints it as one JSON line and posts it to the
-logger. Levels, messages, metadata and the delay are random.
+`activity` keeps the shop alive without a client. After
+`ACTIVITY_START_MS` (3 s by default) it picks a customer and a cart from
+`catalog`, places a real order through `orders`, and then repeats every
+`ACTIVITY_INTERVAL_MS` (60 s by default). Most orders succeed; one in eight uses
+the declined test card, so the log stream also has a warning to inspect.
 
-It is built as a static Go binary on `scratch`, so the container is a few
-megabytes instead of the ~244 MB Node images. Read its output either way:
+Because the order is real, it shows up in the storefront, in the orders API and
+in the inbox, and the chain writes several log lines:
 
-```bash
-docker logs -f checkout-lab-noise-1
-curl -sS 'http://localhost:18080/api/logs?service=noise&limit=5'
+```
+activity       alice@example.test ordered 2× Rig mug, 1× Rig cap for 43.00 EUR (ord_ab12cd34)
+orders         alice@example.test ordered 2× Rig mug, 1× Rig cap (ord_ab12cd34)
+payments       charged 43.00 EUR for ord_ab12cd34
+payments       (receipt sent through notifications)
+notifications  notification sent to alice@example.test: Receipt for order ord_ab12cd34
+orders         (confirmation sent through notifications)
+notifications  notification sent to alice@example.test: Order ord_ab12cd34 confirmed
 ```
 
-Because the logger buffer is bounded, noise is eventually evicted by newer
-events; that is the point. Set `NOISE_SEED` to a non-zero value to replay the
-same sequence across restarts.
+Read the events either way:
+
+```bash
+docker logs -f checkout-lab-activity-1
+curl -sS 'http://localhost:18080/api/logs?service=activity&limit=5'
+```
+
+Set `ACTIVITY_SEED` to a non-zero value to replay the same sequence across
+restarts.
 
 ## Tests
 
@@ -93,7 +118,7 @@ standard library, no Docker:
 
 ```bash
 npm test        # Node services only, no extra toolchain
-make test       # Node services + noise unit tests (needs Go 1.25+)
+make test       # Node services + activity unit tests (needs Go 1.25+)
 ```
 
 The smoke test needs the stack to be running:
@@ -103,8 +128,9 @@ make up
 make smoke
 ```
 
-It checks aggregated health, a successful order, a declined card, notification
-capture, logger ingestion, a noise event and the admin reset.
+It checks aggregated health, the storefront, a successful order, a declined
+card, notification capture, the orders/payments/notifications log chain, a
+simulated order from `activity`, and the admin reset.
 
 ## Secrets
 
@@ -135,9 +161,9 @@ committing it.
 | `MOCK_LATENCY_MS` | `15` | artificial latency added by each service |
 | `MOCK_FAILURE_RATE` | `0` | random `503` injection, `0`..`1` |
 | `SEED_ORDERS` | `true` | start orders with one sample order |
-| `NOISE_MIN_MS` | `800` | shortest delay between two noise events |
-| `NOISE_MAX_MS` | `4000` | longest delay between two noise events |
-| `NOISE_SEED` | `0` | random seed; a fixed non-zero value replays a sequence |
+| `ACTIVITY_INTERVAL_MS` | `60000` | time between two simulated orders |
+| `ACTIVITY_START_MS` | `3000` | delay before the first simulated order |
+| `ACTIVITY_SEED` | `0` | random seed; a fixed non-zero value replays a sequence |
 
 Set `MOCK_FAILURE_RATE=0.1` to make the demo visibly degrade and give Rig
 something to investigate.
@@ -157,17 +183,17 @@ curl -sS -X POST http://localhost:18080/admin/reset \
 
 ```
 checkout-lab/
-  docker-compose.yml          seven services on one bridge network
+  docker-compose.yml          gateway, five services, logger, activity
   Makefile                    up / down / test / smoke / reset
   .env.example                placeholders, no real secrets
   scripts/gen-secrets.sh      generates .env with random values
   tests/smoke.sh              end-to-end test against the gateway
   services/
-    gateway/                  proxy, health, admin reset
+    gateway/                  storefront (public/), proxy, health, admin reset
     catalog/                  products
-    orders/                   order flow, calls payments + notifications
-    payments/                  charges, declined card, webhook
+    orders/                   order flow, calls catalog + payments + notifications
+    payments/                 charges, declined card, receipt, webhook
     notifications/            message capture, HTML inbox
     logger/                   structured log ingestion and query
-    noise/                    random log generator (static Go on scratch)
+    activity/                 simulated shopper (static Go on scratch)
 ```

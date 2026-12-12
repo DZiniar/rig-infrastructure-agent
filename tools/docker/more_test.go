@@ -92,6 +92,37 @@ func TestLogsClampTailAndRejectBadReference(t *testing.T) {
 	}
 }
 
+func TestLogsPassesSinceAndUntil(t *testing.T) {
+	queries := queryDaemon(t, "/containers/web/logs", string(muxedLog("x\n")))
+	_, stderr, code := runTool(t, "logs", "web",
+		"--since", "1733870000", "--until", "2026-12-11T10:00:00Z")
+	if code != 0 {
+		t.Fatalf("logs failed: %s", stderr)
+	}
+	query := (*queries)[0]
+	for _, want := range []string{
+		"since=1733870000",
+		"until=2026-12-11T10%3A00%3A00Z",
+	} {
+		if !strings.Contains(query, want) {
+			t.Fatalf("query %q is missing %q", query, want)
+		}
+	}
+}
+
+func TestLogsRejectsBadAndInvertedTimes(t *testing.T) {
+	queryDaemon(t, "/containers/web/logs", string(muxedLog("x\n")))
+	if _, stderr, code := runTool(t, "logs", "web", "--since", "yesterday"); code != 2 ||
+		!strings.Contains(stderr, "RFC3339") {
+		t.Fatalf("bad time: code=%d stderr=%q", code, stderr)
+	}
+	if _, stderr, code := runTool(t, "logs", "web",
+		"--since", "2026-12-11T11:00:00Z", "--until", "2026-12-11T10:00:00Z"); code != 2 ||
+		!strings.Contains(stderr, "since must be earlier") {
+		t.Fatalf("inverted range: code=%d stderr=%q", code, stderr)
+	}
+}
+
 func TestDecodeLogStreamTruncates(t *testing.T) {
 	payload := muxedLog("0123456789")
 	text, truncated := decodeLogStream(payload, 4)

@@ -27,6 +27,13 @@ ENV UV_COMPILE_BYTECODE=1
 ENV UV_LINK_MODE=copy
 ENV PYTHONUNBUFFERED=1
 
+# Docker tools proxy the remote Engine API through `ssh HOST docker system
+# dial-stdio`, so the runtime image needs a client for a project with an SSH
+# target. The Go SSH tools keep their own implementation.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends openssh-client \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY apps/agent/pyproject.toml apps/agent/uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 

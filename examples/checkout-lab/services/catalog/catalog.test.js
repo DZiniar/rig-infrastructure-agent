@@ -26,7 +26,7 @@ test('catalog lists and resolves products', async (t) => {
   const base = await listen(server)
 
   const list = await fetch(`${base}/products`).then((res) => res.json())
-  assert.equal(list.products.length, 3)
+  assert.equal(list.products.length, 5)
 
   const product = await fetch(`${base}/products/SKU-MUG`).then((res) => res.json())
   assert.equal(product.name, 'Rig mug')
