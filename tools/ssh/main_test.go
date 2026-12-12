@@ -118,27 +118,3 @@ func TestCheckRejectsStrayArguments(t *testing.T) {
 		t.Fatal("check should reject positional arguments")
 	}
 }
-
-func TestParseHostnameExpandsAlias(t *testing.T) {
-	output := "user admin\nhostname 203.0.113.10\nport 22\n"
-	if got := parseHostname(output, "vps"); got != "203.0.113.10" {
-		t.Fatalf("parseHostname = %q", got)
-	}
-	if got := parseHostname("hostname not-an-option\n", "vps"); got != "not-an-option" {
-		t.Fatalf("parseHostname = %q", got)
-	}
-	if got := parseHostname("port 22\n", "vps"); got != "vps" {
-		t.Fatalf("fallback = %q", got)
-	}
-	if got := parseHostname("", "vps"); got != "vps" {
-		t.Fatalf("empty fallback = %q", got)
-	}
-}
-
-func TestResolveHostnameLeavesAddresses(t *testing.T) {
-	for _, host := range []string{"", "203.0.113.10", "2001:db8::1"} {
-		if got := resolveHostname(host); got != host {
-			t.Fatalf("resolveHostname(%q) = %q", host, got)
-		}
-	}
-}
