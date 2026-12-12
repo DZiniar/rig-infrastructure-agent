@@ -219,6 +219,40 @@ describe('threads and runs', () => {
     })
   })
 
+  it('marks a compaction exchange without renaming the thread', () => {
+    const created = project(userA)
+    const thread = store.listThreads(userA, created.id)[0]!
+    store.createRun(userA, created.id, thread.id, {
+      id: 'run_plain',
+      userMessageId: 'msg_plain_user',
+      assistantMessageId: 'msg_plain_assistant',
+      message: 'check the gateway',
+      runtime: 'mock',
+    })
+    finishRun(userA, 'run_plain', { status: 'done', content: 'Healthy.' })
+
+    const detail = store.createRun(userA, created.id, thread.id, {
+      id: 'run_compact',
+      userMessageId: 'msg_compact_user',
+      assistantMessageId: 'msg_compact_assistant',
+      message: 'Summarize the conversation so far.',
+      runtime: 'live',
+      compact: true,
+    })
+
+    expect(detail.thread.title).toBe('check the gateway')
+    const compactMessages = detail.messages.filter(
+      (message) => message.compact,
+    )
+    expect(compactMessages.map((message) => message.role)).toEqual([
+      'user',
+      'assistant',
+    ])
+    expect(
+      detail.messages.filter((message) => !message.compact).map((message) => message.id),
+    ).toEqual(['msg_plain_user', 'msg_plain_assistant'])
+  })
+
   it('finalizes a run with content, usage, tools and events', () => {
     const created = project(userA)
     const thread = store.listThreads(userA, created.id)[0]!

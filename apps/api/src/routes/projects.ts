@@ -212,6 +212,9 @@ projectRoutes.post('/threads/:threadId/runs', async (c) => {
   if (body.runtime !== 'mock' && body.runtime !== 'live') {
     throw new HTTPException(400, { message: 'runtime must be mock or live.' })
   }
+  if (body.compact !== undefined && typeof body.compact !== 'boolean') {
+    throw new HTTPException(400, { message: 'compact must be a boolean.' })
+  }
 
   try {
     const detail = createRun(

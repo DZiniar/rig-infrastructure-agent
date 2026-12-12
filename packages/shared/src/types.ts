@@ -454,6 +454,11 @@ export type ThreadMessage = {
   blocks?: TranscriptBlock[]
   usage?: TokenUsage
   runId?: string | null
+  /**
+   * This exchange compressed the conversation: the assistant content is the
+   * briefing, and everything older is left out of the next prompt.
+   */
+  compact?: boolean
 }
 
 export type RunStatus = 'running' | 'done' | 'error' | 'cancelled'

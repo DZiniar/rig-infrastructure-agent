@@ -67,6 +67,7 @@ type MessageRow = {
   input_tokens: number | null
   output_tokens: number | null
   run_id: string | null
+  compact: number
   created_at: number
 }
 
@@ -92,6 +93,8 @@ export type CreateRunInput = {
   message: string
   runtime: 'mock' | 'live'
   model?: string | null
+  /** The exchange compresses the thread instead of answering it. */
+  compact?: boolean
 }
 
 export type FinishRunInput = {
@@ -187,6 +190,7 @@ function toMessage(row: MessageRow): ThreadMessage {
     blocks,
     usage,
     runId: row.run_id,
+    compact: row.compact === 1,
   }
 }
 
@@ -258,6 +262,7 @@ export function initProjectSchema(): void {
       blocks TEXT,
       input_tokens INTEGER,
       output_tokens INTEGER,
+      compact INTEGER NOT NULL DEFAULT 0,
       created_at INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS message_thread_idx
@@ -317,6 +322,11 @@ export function initProjectSchema(): void {
   )
   if (!messageColumns.has('blocks')) {
     db.exec('ALTER TABLE message ADD COLUMN blocks TEXT')
+  }
+  if (!messageColumns.has('compact')) {
+    db.exec(
+      'ALTER TABLE message ADD COLUMN compact INTEGER NOT NULL DEFAULT 0',
+    )
   }
 }
 
@@ -561,29 +571,39 @@ export function createRun(
   }
 
   const timestamp = now()
+  const compact = input.compact ? 1 : 0
   const title =
-    thread.title === 'New conversation'
+    thread.title === 'New conversation' && !compact
       ? input.message.trim().replace(/\s+/g, ' ').slice(0, 60) || thread.title
       : thread.title
 
   db.transaction(() => {
     db.prepare(
       `INSERT INTO message
-        (id, thread_id, user_id, run_id, role, content, created_at)
-       VALUES (?, ?, ?, ?, 'user', ?, ?)`,
+        (id, thread_id, user_id, run_id, role, content, compact, created_at)
+       VALUES (?, ?, ?, ?, 'user', ?, ?, ?)`,
     ).run(
       input.userMessageId,
       threadId,
       userId,
       input.id,
       input.message,
+      compact,
       timestamp,
     )
     db.prepare(
       `INSERT INTO message
-        (id, thread_id, user_id, run_id, role, content, status, created_at)
-       VALUES (?, ?, ?, ?, 'assistant', '', 'planning', ?)`,
-    ).run(input.assistantMessageId, threadId, userId, input.id, timestamp)
+        (id, thread_id, user_id, run_id, role, content, status, compact,
+         created_at)
+       VALUES (?, ?, ?, ?, 'assistant', '', 'planning', ?, ?)`,
+    ).run(
+      input.assistantMessageId,
+      threadId,
+      userId,
+      input.id,
+      compact,
+      timestamp,
+    )
     db.prepare(
       `INSERT INTO run
         (id, thread_id, project_id, user_id, assistant_message_id, status,

@@ -25,6 +25,7 @@ export type UiMessage = {
   charts?: ChartSpec[]
   approvals?: PendingApproval[]
   status?: ChatStatus
+  compact?: boolean
   streaming?: boolean
   usage?: TokenUsage
 }

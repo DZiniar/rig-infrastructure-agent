@@ -9,6 +9,10 @@ export const chatCommands = [
     description: 'Start a new conversation',
   },
   {
+    name: 'compact',
+    description: 'Summarize the thread to free context',
+  },
+  {
     name: 'help',
     description: 'List the available commands',
   },

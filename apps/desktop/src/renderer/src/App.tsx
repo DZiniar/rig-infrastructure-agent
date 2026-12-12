@@ -29,6 +29,10 @@ import {
   type UiMessage,
   type WorkspacePage,
 } from '@/lib/types'
+import { conversationHistory } from '@/lib/context'
+
+/** Prompts stored with a `/compact` exchange; the transcript hides the text. */
+const COMPACT_INSTRUCTION = 'Summarize the conversation so far.'
 
 function toUiMessages(detail: ThreadDetail): UiMessage[] {
   return detail.messages.map((message) => ({
@@ -40,6 +44,7 @@ function toUiMessages(detail: ThreadDetail): UiMessage[] {
     blocks: message.blocks,
     status: message.status,
     usage: message.usage,
+    compact: message.compact,
     streaming: false,
   }))
 }
@@ -389,17 +394,18 @@ export default function App() {
     }
   }
 
-  const sendMessage = async (text: string) => {
+  const sendMessage = async (text: string) => sendTurn(text, false)
+
+  /**
+   * Sends one turn. `/compact` reuses the run stream, so the agent's briefing
+   * arrives like any other reply; only the request flag and the stored marker
+   * differ. The next prompt starts at that exchange.
+   */
+  const sendTurn = async (text: string, compact: boolean) => {
     if (!activeProject || run) return
     const threadId = activeThreads[activeProject.id] ?? undefined
 
-    const history = (threads[activeProject.id] ?? [])
-      .filter((message) => message.content.trim().length > 0)
-      .slice(-20)
-      .map((message) => ({
-        role: message.role,
-        content: message.content,
-      }))
+    const history = conversationHistory(threads[activeProject.id] ?? [])
 
     const runId = crypto.randomUUID()
     const userMessage: UiMessage = {
@@ -407,6 +413,7 @@ export default function App() {
       role: 'user',
       content: text,
       createdAt: Date.now(),
+      compact: compact || undefined,
     }
     const assistantMessage: UiMessage = {
       id: crypto.randomUUID(),
@@ -417,6 +424,7 @@ export default function App() {
       blocks: [],
       approvals: [],
       status: 'planning',
+      compact: compact || undefined,
       streaming: true,
     }
 
@@ -441,7 +449,7 @@ export default function App() {
                 ? {
                     ...thread,
                     title:
-                      thread.title === 'New conversation'
+                      !compact && thread.title === 'New conversation'
                         ? title || thread.title
                         : thread.title,
                     updatedAt: Date.now(),
@@ -476,6 +484,7 @@ export default function App() {
         threadId,
         message: text,
         history,
+        compact,
         userMessageId: userMessage.id,
         assistantMessageId: assistantMessage.id,
       })
@@ -507,6 +516,10 @@ export default function App() {
         }
       })
     }
+  }
+
+  const compactConversation = () => {
+    void sendTurn(COMPACT_INSTRUCTION, true)
   }
 
   const cancelRun = () => {
@@ -736,6 +749,7 @@ export default function App() {
             onSshReconnect={() => void reconnectSsh()}
             onSshDisconnect={() => void closeSsh()}
             onSend={(text) => void sendMessage(text)}
+            onCompact={compactConversation}
             onCancel={cancelRun}
             onNavigate={setPage}
             onApproval={respondToApproval}

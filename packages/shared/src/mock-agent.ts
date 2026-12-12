@@ -146,11 +146,65 @@ function planFor(intent: Intent, project: Project) {
   }
 }
 
+/**
+ * `/compact` on the mock runtime. It cannot read the thread with a model, so
+ * it keeps the same shape as the live briefing: project facts, what was asked
+ * and what is still open. The next prompt carries this instead of the history.
+ */
+async function* mockCompaction(
+  request: ChatRequest,
+  project: Project,
+  signal: AbortSignal,
+): AsyncGenerator<ChatEvent> {
+  yield { type: 'status', status: 'planning' }
+  await sleep(180, signal)
+  yield { type: 'status', status: 'thinking' }
+  await sleep(260, signal)
+
+  const asked = request.history
+    .filter((turn) => turn.role === 'user')
+    .map((turn) => turn.content.trim().replace(/\s+/g, ' ').slice(0, 160))
+    .slice(-3)
+  const answered = request.history.filter(
+    (turn) => turn.role === 'assistant',
+  ).length
+
+  const briefing = [
+    '## Conversation so far',
+    '',
+    `- **Project:** ${project.name} (${project.environment}, ${project.provider} · ${project.region}).`,
+    `- **Requests:** ${asked.length > 0 ? asked.map((item) => `“${item}”`).join('; ') : 'none yet'}.`,
+    `- **Exchanges:** ${answered} reply${answered === 1 ? '' : 's'} before this point.`,
+    '- **Open:** the older transcript is no longer sent; ask for the missing detail again if it matters.',
+    '',
+    '_Compacted by the mock runtime._',
+  ].join('\n')
+
+  yield { type: 'status', status: 'executing' }
+  for (const chunk of briefing.match(/\s+|\S+/g) ?? []) {
+    await sleep(10, signal)
+    yield { type: 'text', delta: chunk }
+  }
+
+  yield {
+    type: 'done',
+    usage: {
+      inputTokens: 240 + request.history.length * 40,
+      outputTokens: Math.ceil(briefing.length / 4),
+    },
+  }
+}
+
 export async function* mockAgentRun(
   request: ChatRequest,
   project: Project,
   signal: AbortSignal,
 ): AsyncGenerator<ChatEvent> {
+  if (request.compact) {
+    yield* mockCompaction(request, project, signal)
+    return
+  }
+
   const intent = detectIntent(request.message)
 
   yield { type: 'status', status: 'planning' }

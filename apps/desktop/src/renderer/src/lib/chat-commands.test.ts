@@ -13,9 +13,12 @@ describe('matchingChatCommands', () => {
   })
 
   it('filters by prefix without case sensitivity', () => {
-    expect(matchingChatCommands('/CO').map((command) => command.name)).toEqual([
-      'copy',
-    ])
+    expect(matchingChatCommands('/COP').map((command) => command.name)).toEqual(
+      ['copy'],
+    )
+    expect(
+      matchingChatCommands('/CO').map((command) => command.name),
+    ).toEqual(['compact', 'copy'])
   })
 
   it('ignores text after whitespace', () => {
@@ -42,6 +45,12 @@ describe('resolveChatCommand', () => {
     const result = resolveChatCommand('/sett')
     expect(result?.type).toBe('run')
     if (result?.type === 'run') expect(result.command.name).toBe('settings')
+  })
+
+  it('runs the compact command by its exact name', () => {
+    const result = resolveChatCommand('/compact')
+    expect(result?.type).toBe('run')
+    if (result?.type === 'run') expect(result.command.name).toBe('compact')
   })
 
   it('reports an unknown command with the trimmed input', () => {

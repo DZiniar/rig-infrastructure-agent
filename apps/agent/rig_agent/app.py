@@ -12,7 +12,7 @@ import hmac
 import ipaddress
 import json
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -47,6 +47,20 @@ from .tools import (
 logger = logging.getLogger("rig_agent")
 
 app = FastAPI(title="Rig agent service", version="0.1.0")
+
+COMPACTION_PROMPT = """You compress a conversation with a person about their
+infrastructure so it can continue with a much shorter context.
+
+Write one briefing in Markdown, at most 400 words, that keeps:
+- what the person wants overall and every decision already made,
+- project facts the thread established: paths, hosts, ports, services, commands,
+  identifiers and tool findings, with exact values,
+- what is still open and the next step.
+
+Drop greetings, restated questions, apologies and anything the project context
+already states. Never invent facts. Do not call tools, do not ask questions and
+do not add a closing offer. Return only the briefing, starting with a short
+`## Conversation so far` heading."""
 
 
 class Turn(BaseModel):
@@ -275,9 +289,7 @@ def tool_risk(
     risk = risks.get(name) if risks else None
     if docker_read and name in STREAMING_TOOLS:
         argv = args.get("argv")
-        if isinstance(argv, list) and docker_read_only(
-            [str(item) for item in argv]
-        ):
+        if isinstance(argv, list) and docker_read_only([str(item) for item in argv]):
             return "read"
     return risk
 
@@ -310,17 +322,13 @@ async def pump_graph(
             if kind == "on_chain_start" and event.get("name") == "LangGraph":
                 if "planning" not in statuses:
                     statuses.add("planning")
-                    queue.put_nowait(
-                        encode({"type": "status", "status": "planning"})
-                    )
+                    queue.put_nowait(encode({"type": "status", "status": "planning"}))
                 continue
 
             if kind == "on_chat_model_start":
                 if "thinking" not in statuses:
                     statuses.add("thinking")
-                    queue.put_nowait(
-                        encode({"type": "status", "status": "thinking"})
-                    )
+                    queue.put_nowait(encode({"type": "status", "status": "thinking"}))
                 continue
 
             if kind == "on_tool_start":
@@ -415,9 +423,7 @@ async def pump_graph(
     except GraphRecursionError:
         # A long but legitimate run can hit the step limit; say so instead of
         # the generic failure message.
-        logger.warning(
-            "Agent run hit the %d-step limit", settings.recursion_limit
-        )
+        logger.warning("Agent run hit the %d-step limit", settings.recursion_limit)
         queue.put_nowait(
             encode(
                 {
@@ -458,12 +464,52 @@ async def pump_graph(
         queue.put_nowait(None)
 
 
+async def relay_run(
+    queue: asyncio.Queue[bytes | None],
+    pump: asyncio.Task[None],
+    request: Request,
+    on_stop: Callable[[], None],
+) -> AsyncIterator[bytes]:
+    """Forward queued NDJSON lines until the graph ends or the client leaves."""
+    try:
+        while True:
+            item = await queue.get()
+            if item is None:
+                break
+            if await request.is_disconnected():
+                return
+            yield item
+    finally:
+        pump.cancel()
+        on_stop()
+        with contextlib.suppress(asyncio.CancelledError):
+            await pump
+
+
 async def run_agent(body: RunRequest, request: Request) -> AsyncIterator[bytes]:
     model = build_model(settings, body.runId)
     queue: asyncio.Queue[bytes | None] = asyncio.Queue()
 
     def emit(event: dict[str, Any]) -> None:
         queue.put_nowait(encode(event))
+
+    messages = [
+        HumanMessage(content=turn.content)
+        if turn.role == "user"
+        else AIMessage(content=turn.content)
+        for turn in body.history
+    ]
+    messages.append(HumanMessage(content=body.message))
+
+    # `/compact` asks for a briefing, not an answer: no project context, no
+    # tools and no approvals. The briefing becomes the first turn of the
+    # shortened history the desktop sends next time.
+    if body.compact:
+        graph = build_graph(model, [], COMPACTION_PROMPT)
+        pump = asyncio.create_task(pump_graph(graph, messages, queue))
+        async for item in relay_run(queue, pump, request, lambda: None):
+            yield item
+        return
 
     project = body.project
     context = project_context(
@@ -476,9 +522,7 @@ async def run_agent(body: RunRequest, request: Request) -> AsyncIterator[bytes]:
         access_notes=project.accessNotes if project else None,
     )
     permissions_payload = (
-        project.permissions.model_dump()
-        if project and project.permissions
-        else None
+        project.permissions.model_dump() if project and project.permissions else None
     )
     broker = ApprovalBroker(
         body.runId,
@@ -554,14 +598,6 @@ async def run_agent(body: RunRequest, request: Request) -> AsyncIterator[bytes]:
 
     graph = build_graph(model, tools, prompt)
 
-    messages = [
-        HumanMessage(content=turn.content)
-        if turn.role == "user"
-        else AIMessage(content=turn.content)
-        for turn in body.history
-    ]
-    messages.append(HumanMessage(content=body.message))
-
     pump = asyncio.create_task(
         pump_graph(
             graph,
@@ -571,20 +607,13 @@ async def run_agent(body: RunRequest, request: Request) -> AsyncIterator[bytes]:
             docker_read=docker_enabled,
         )
     )
-    try:
-        while True:
-            item = await queue.get()
-            if item is None:
-                break
-            if await request.is_disconnected():
-                return
-            yield item
-    finally:
-        pump.cancel()
+
+    def stop() -> None:
         broker.deny_all("run-cancelled")
         runs.pop(body.runId, None)
-        with contextlib.suppress(asyncio.CancelledError):
-            await pump
+
+    async for item in relay_run(queue, pump, request, stop):
+        yield item
 
 
 @app.get("/health")

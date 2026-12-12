@@ -19,6 +19,7 @@ import {
   History,
   Loader2,
   MessageSquare,
+  Minimize2,
   Network,
   Plus,
   Radar,
@@ -84,6 +85,7 @@ type ChatPanelProps = {
   onSshReconnect?: () => void
   onSshDisconnect?: () => void
   onSend: (text: string) => void
+  onCompact: () => void
   onCancel: () => void
   onNavigate: (page: WorkspacePage) => void
   onApproval: (
@@ -152,6 +154,7 @@ function lastAssistantText(messages: readonly UiMessage[]): string {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index]
     if (!message || message.role !== 'assistant') continue
+    if (message.compact) continue
     const text = message.content.trim()
     if (text) return text
   }
@@ -535,8 +538,43 @@ function StatusLine({
   )
 }
 
-function UserMessage({ message }: { message: UiMessage }) {
+/**
+ * The `/compact` exchange. Its instruction stays hidden; the briefing marks the
+ * point after which the older transcript is no longer sent to the agent.
+ */
+function CompactedMessage({ message }: { message: UiMessage }) {
   return (
+    <div className="flex gap-3">
+      <div className="grid size-7 shrink-0 place-items-center rounded-md border border-border bg-card text-muted-foreground">
+        <Minimize2 className="size-3.5" strokeWidth={2.2} />
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="mb-2 flex items-center gap-2">
+          <span className="text-[13px] leading-5 font-medium">
+            Conversation compacted
+          </span>
+          <span className="font-mono text-[11px] tracking-wide text-muted-foreground uppercase">
+            summary
+          </span>
+        </div>
+        {message.content ? (
+          <MarkdownText
+            text={message.content}
+            streaming={Boolean(message.streaming)}
+          />
+        ) : message.streaming ? (
+          <StatusLine label="Compressing the conversation" />
+        ) : (
+          <p className="text-[13px] text-muted-foreground">
+            The conversation could not be compacted.
+          </p>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function UserMessage({ message }: { message: UiMessage }) {  return (
     <div className="flex justify-end pl-10">
       <div className="max-w-[85%] rounded-xl rounded-br-md border border-border/60 bg-secondary/70 px-4 py-2.5 text-[14px] leading-relaxed whitespace-pre-wrap">
         {message.content}
@@ -612,6 +650,7 @@ export function ChatPanel({
   onSelectThread,
   onNewThread,
   onSend,
+  onCompact,
   onCancel,
   onNavigate,
   onApproval,
@@ -747,6 +786,25 @@ export function ChatPanel({
         }
         onNewThread()
         return
+      case 'compact': {
+        if (running || busyElsewhere) {
+          setCommandOutput('Stop the run before compacting the conversation.')
+          return
+        }
+        let floor = 0
+        messages.forEach((message, index) => {
+          if (message.compact) floor = index + 1
+        })
+        const fresh = messages
+          .slice(floor)
+          .some((message) => message.role === 'user' && !message.compact)
+        if (!fresh) {
+          setCommandOutput('There is nothing new to compact yet.')
+          return
+        }
+        onCompact()
+        return
+      }
       case 'help':
         setCommandOutput(chatCommandsHelp())
         return
@@ -892,7 +950,9 @@ export function ChatPanel({
     onSend(prompt)
   }
 
-  const turns = messages.filter((message) => message.role === 'user').length
+  const turns = messages.filter(
+    (message) => message.role === 'user' && !message.compact,
+  ).length
   const contextUsed = contextTokens(messages)
 
   return (
@@ -1039,7 +1099,11 @@ export function ChatPanel({
             <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-6 py-6">
               {messages.map((message) =>
                 message.role === 'user' ? (
-                  <UserMessage key={message.id} message={message} />
+                  message.compact ? null : (
+                    <UserMessage key={message.id} message={message} />
+                  )
+                ) : message.compact ? (
+                  <CompactedMessage key={message.id} message={message} />
                 ) : (
                   <AssistantMessage
                     key={message.id}

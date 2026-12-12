@@ -875,6 +875,7 @@ async function streamReply(
         assistantMessageId: request.assistantMessageId,
         runtime: process.env.OPENCODE_API_KEY ? 'live' : 'mock',
         model: process.env.AGENT_MODEL,
+        compact: request.compact ?? false,
       })
       threadCache.set(threadId, withRun)
     }

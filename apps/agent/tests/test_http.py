@@ -1,5 +1,6 @@
 """HTTP surface tests for the Rig agent service."""
 
+import json
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -51,3 +52,52 @@ class RunTests(unittest.TestCase):
         self.assertEqual(denied.status_code, 401)
         # Auth passed; the missing model key is the next check.
         self.assertEqual(allowed.status_code, 503)
+
+
+class CompactTests(unittest.TestCase):
+    def test_compact_streams_a_briefing_without_tools(self) -> None:
+        settings = SimpleNamespace(
+            api_key="key",
+            service_token=None,
+            model="test",
+            recursion_limit=25,
+        )
+        captured: dict = {}
+
+        class FakeGraph:
+            async def astream_events(self, state, **_kwargs):
+                yield {"event": "on_chain_start", "name": "LangGraph"}
+                yield {
+                    "event": "on_chat_model_stream",
+                    "data": {"chunk": SimpleNamespace(content="## Conversation so far")},
+                }
+
+        def fake_graph(model, tools, prompt):
+            captured["tools"] = tools
+            captured["prompt"] = prompt
+            return FakeGraph()
+
+        with (
+            patch("rig_agent.app.settings", settings),
+            patch("rig_agent.app.build_model", return_value=object()),
+            patch("rig_agent.app.build_graph", side_effect=fake_graph),
+        ):
+            response = client.post(
+                "/run",
+                json={
+                    "runId": "run_compact",
+                    "message": "Summarize the conversation so far.",
+                    "compact": True,
+                    "history": [{"role": "user", "content": "check the gateway"}],
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        events = [json.loads(line) for line in response.text.splitlines()]
+        self.assertEqual(captured["tools"], [])
+        self.assertIn("briefing", captured["prompt"])
+        self.assertIn({"type": "status", "status": "planning"}, events)
+        self.assertIn(
+            {"type": "text", "delta": "## Conversation so far"}, events
+        )
+        self.assertEqual(events[-1]["type"], "done")
