@@ -328,6 +328,7 @@ function registerIpc(): void {
       platform: process.platform,
       runtime: agent.live ? 'live' : 'mock',
       model: agent.live ? agent.model : undefined,
+      models: agent.live ? agent.models : undefined,
       contextWindow: agent.contextWindow,
     }
   })
@@ -874,7 +875,7 @@ async function streamReply(
         userMessageId: request.userMessageId,
         assistantMessageId: request.assistantMessageId,
         runtime: process.env.OPENCODE_API_KEY ? 'live' : 'mock',
-        model: process.env.AGENT_MODEL,
+        model: request.model ?? process.env.AGENT_MODEL,
         compact: request.compact ?? false,
       })
       threadCache.set(threadId, withRun)

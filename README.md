@@ -144,7 +144,10 @@ a dropped connection cannot lose the prompt. Events are written in one batch
 with the final status and usage when the run finishes. The composer turns that
 usage into a context meter: the newest run's input plus output against the
 model's `AGENT_CONTEXT_WINDOW` (default 128000), amber from 75% and red from
-90%. `/compact` asks the agent for a briefing instead of an answer: the run is
+90%. The chat header lists the models the deployment allows (`AGENT_MODELS`,
+comma-separated, default model first); the pick stays on the device and travels
+with each run, while the agent falls back to `AGENT_MODEL` for an unknown id.
+`/compact` asks the agent for a briefing instead of an answer: the run is
 stored with a `compact` marker on both messages, the composer shows the briefing
 at the compaction point, and the next prompt starts there instead of carrying
 the older transcript, so the meter drops until the next answer sets it again.

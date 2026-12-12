@@ -33,6 +33,7 @@ import {
   type WorkspacePage,
 } from '@/lib/types'
 import { conversationHistory } from '@/lib/context'
+import { getModelPreference, pickModel, setModelPreference } from '@/lib/model'
 
 /** Prompts stored with a `/compact` exchange; the transcript hides the text. */
 const COMPACT_INSTRUCTION = 'Summarize the conversation so far.'
@@ -54,6 +55,8 @@ function toUiMessages(detail: ThreadDetail): UiMessage[] {
 
 export default function App() {
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null)
+  /** Chat model chosen on this device; `null` until the agent reports its list. */
+  const [model, setModel] = useState<string | null>(null)
   // `undefined` means "checking the stored session"; `null` means signed out.
   const [account, setAccount] = useState<Account | null | undefined>(undefined)
   const [authConfig, setAuthConfig] = useState<AuthConfig | null>(null)
@@ -106,6 +109,18 @@ export default function App() {
         setAccount((current) => current ?? null)
       })
   }, [])
+
+  // Keep the pick valid as the agent health probe changes: the stored model
+  // wins only while the deployment still allows it.
+  useEffect(() => {
+    const stored = getModelPreference()
+    setModel((current) => {
+      const allowed =
+        !appInfo?.models?.length ||
+        (current !== null && appInfo.models.includes(current))
+      return allowed && current ? current : pickModel(stored, appInfo)
+    })
+  }, [appInfo])
 
   // Open the newest conversation the first time a project is selected. The
   // list and the messages live in the API, so switching projects and back is
@@ -402,6 +417,11 @@ export default function App() {
 
   const sendMessage = async (text: string) => sendTurn(text, false)
 
+  const selectModel = (next: string) => {
+    setModel(next)
+    setModelPreference(next)
+  }
+
   /**
    * Sends one turn. `/compact` reuses the run stream, so the agent's briefing
    * arrives like any other reply; only the request flag and the stored marker
@@ -489,6 +509,7 @@ export default function App() {
         projectId: activeProject.id,
         threadId,
         message: text,
+        model: model ?? appInfo?.model,
         history,
         compact,
         userMessageId: userMessage.id,
@@ -746,7 +767,9 @@ export default function App() {
             project={activeProject}
             messages={activeMessages}
             runtime={appInfo?.runtime ?? 'mock'}
-            model={appInfo?.model}
+            model={model ?? appInfo?.model}
+            models={appInfo?.models}
+            onSelectModel={selectModel}
             contextWindow={appInfo?.contextWindow}
             running={run !== null && run.projectId === activeProject?.id}
             busyElsewhere={run !== null && run.projectId !== activeProject?.id}

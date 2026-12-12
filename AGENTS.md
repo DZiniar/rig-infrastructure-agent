@@ -66,6 +66,9 @@ still blocks deploy.
 
 - Clients never hold the agent token; the desktop calls `/api/agent/*` with a
   session JWT, and the API proxies NDJSON to the agent.
+- The chat header offers only the models in `AGENT_MODELS` (with `AGENT_MODEL`
+  first); the desktop keeps the pick on the device and sends it with each run,
+  and the agent resolves an unknown id back to the default.
 - The API is the only writer; SQLite rows are scoped by `user_id`.
 - A run is persisted before streaming and finalized in one batch.
 - `/compact` is a normal run carrying `compact: true`: the agent skips tools

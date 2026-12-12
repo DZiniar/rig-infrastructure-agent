@@ -73,6 +73,9 @@ type ChatPanelProps = {
   messages: UiMessage[]
   runtime: AppInfo['runtime']
   model?: string
+  /** Models the agent allows; more than one turns on the header picker. */
+  models?: string[]
+  onSelectModel?: (model: string) => void
   /** Model context limit in tokens, reported by the agent health probe. */
   contextWindow?: number
   running: boolean
@@ -652,6 +655,8 @@ export function ChatPanel({
   messages,
   runtime,
   model,
+  models,
+  onSelectModel,
   contextWindow,
   running,
   busyElsewhere,
@@ -965,6 +970,10 @@ export function ChatPanel({
     (message) => message.role === 'user' && !message.compact,
   ).length
   const contextUsed = contextTokens(messages)
+  // Older agent builds report no list: still show the active model as one
+  // disabled option instead of dropping the picker entirely.
+  const modelOptions =
+    models && models.length > 0 ? models : model ? [model] : []
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -1190,15 +1199,63 @@ export function ChatPanel({
               className="max-h-40 min-h-[56px] w-full resize-none bg-transparent px-4 pt-3.5 pb-1.5 text-[14px] leading-6 outline-none placeholder:text-muted-foreground/70 disabled:cursor-not-allowed disabled:opacity-60"
             />
             <div className="flex items-center gap-2 px-3 pt-1 pb-2">
-              <div className="flex items-center gap-1.5 pl-1 text-[11px] text-muted-foreground">
-                <Sparkles className="size-3" />
-                <span className="hidden sm:inline">
-                  {busyElsewhere
-                    ? 'Waiting for the active run to finish'
-                    : runtime === 'live'
-                      ? `Live run · ${model ?? 'OpenCode Go'}`
-                      : 'Mock run · no tools, nothing changes'}
-                </span>
+              <div className="flex min-w-0 items-center gap-1.5 pl-1 text-[11px] text-muted-foreground">
+                <Sparkles className="size-3 shrink-0" />
+                {busyElsewhere ? (
+                  <span className="hidden sm:inline">
+                    Waiting for the active run to finish
+                  </span>
+                ) : runtime === 'live' ? (
+                  <>
+                    <span className="hidden shrink-0 sm:inline">Live run ·</span>
+                    {modelOptions.length > 0 ? (
+                      <label
+                        className="relative flex min-w-0 items-center"
+                        title={
+                          modelOptions.length > 1
+                            ? 'Model used for the next run'
+                            : 'The deployment allows only this model'
+                        }
+                      >
+                        <select
+                          value={model ?? modelOptions[0]}
+                          onChange={(event) =>
+                            onSelectModel?.(event.target.value)
+                          }
+                          disabled={
+                            running ||
+                            busyElsewhere ||
+                            modelOptions.length === 1
+                          }
+                          aria-label="Model"
+                          className="max-w-[11rem] cursor-pointer appearance-none truncate rounded-sm bg-transparent pr-4 font-mono text-[11px] text-foreground outline-none hover:text-ring focus-visible:ring-2 focus-visible:ring-ring/60 disabled:cursor-default disabled:hover:text-foreground"
+                        >
+                          {modelOptions.map((id) => (
+                            <option
+                              key={id}
+                              value={id}
+                              className="bg-card text-foreground"
+                            >
+                              {id}
+                            </option>
+                          ))}
+                        </select>
+                        {modelOptions.length > 1 ? (
+                          <ChevronDown
+                            className="pointer-events-none absolute right-0 size-3"
+                            aria-hidden
+                          />
+                        ) : null}
+                      </label>
+                    ) : (
+                      <span className="truncate">OpenCode Go</span>
+                    )}
+                  </>
+                ) : (
+                  <span className="hidden sm:inline">
+                    Mock run · no tools, nothing changes
+                  </span>
+                )}
               </div>
 
               <div className="ml-auto flex items-center gap-2">

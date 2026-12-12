@@ -25,7 +25,7 @@ from pydantic import BaseModel, Field
 from .agents import project_context, saved_visuals_context, system_prompt
 from .approvals import ApprovalBroker, approval_policy
 from .charts import build_chart_tools
-from .config import settings
+from .config import resolve_model, settings
 from .diagrams import build_diagram_tools
 from .graph import build_graph, build_model
 from .observability import (
@@ -153,6 +153,8 @@ class RunRequest(BaseModel):
     runId: str = Field(min_length=1, max_length=120)
     projectId: str | None = None
     message: str = Field(min_length=1, max_length=4000)
+    # One of the models the deployment allows; the default applies when unset.
+    model: str | None = None
     history: list[Turn] = Field(default_factory=list)
     # Ask for a briefing that replaces the older history on the next turn.
     compact: bool = False
@@ -491,7 +493,7 @@ async def relay_run(
 
 
 async def run_agent(body: RunRequest, request: Request) -> AsyncIterator[bytes]:
-    model = build_model(settings, body.runId)
+    model = build_model(settings, body.runId, resolve_model(settings, body.model))
     queue: asyncio.Queue[bytes | None] = asyncio.Queue()
 
     def emit(event: dict[str, Any]) -> None:
@@ -629,6 +631,7 @@ async def health() -> dict[str, Any]:
         "ok": True,
         "service": "rig-agent",
         "model": settings.model,
+        "models": list(getattr(settings, "models", (settings.model,))),
         "contextWindow": settings.context_window,
         "configured": settings.api_key is not None,
     }

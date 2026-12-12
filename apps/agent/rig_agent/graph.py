@@ -17,11 +17,14 @@ from .agents import RIG_SYSTEM_PROMPT
 from .config import Settings
 
 
-def build_model(settings: Settings, session_id: str) -> BaseChatModel:
+def build_model(
+    settings: Settings, session_id: str, model: str | None = None
+) -> BaseChatModel:
     """A model bound to one run.
 
     OpenCode Go routes and caches per session, so every run sends a stable
-    `x-opencode-session` header.
+    `x-opencode-session` header. `model` overrides the deployment default when
+    the chat picked one of the allowed alternatives.
     """
     headers = {
         "User-Agent": "rig-agent/0.1",
@@ -31,7 +34,7 @@ def build_model(settings: Settings, session_id: str) -> BaseChatModel:
         headers["x-opencode-org-id"] = settings.org_id
 
     return ChatOpenAI(
-        model=settings.model,
+        model=model or settings.model,
         api_key=settings.api_key,
         base_url=settings.base_url,
         timeout=settings.request_timeout,

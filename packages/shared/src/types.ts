@@ -34,7 +34,10 @@ export type AppInfo = {
   version: string
   platform: string
   runtime: 'mock' | 'live'
+  /** Model the chat starts with; the user may pick another from `models`. */
   model?: string
+  /** Models the agent allows for this deployment, from `AGENT_MODELS`. */
+  models?: string[]
   /** Model context limit in tokens; older agent builds omit it. */
   contextWindow?: number
 }
@@ -413,6 +416,8 @@ export type ChatRequest = {
   /** Conversation to append the run to; the default thread when omitted. */
   threadId?: string
   message: string
+  /** Model for this run; the agent falls back to its default when unset. */
+  model?: string
   history: { role: 'user' | 'assistant'; content: string }[]
   /**
    * Ask the agent to compress the thread instead of answering it. The reply is

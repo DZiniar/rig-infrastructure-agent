@@ -22,6 +22,8 @@ class HealthTests(unittest.TestCase):
         self.assertEqual(body["ok"], True)
         self.assertEqual(body["service"], "rig-agent")
         self.assertIsInstance(body["model"], str)
+        self.assertIsInstance(body["models"], list)
+        self.assertIn(body["model"], body["models"])
         self.assertIsInstance(body["contextWindow"], int)
         self.assertGreater(body["contextWindow"], 0)
         self.assertIsInstance(body["configured"], bool)

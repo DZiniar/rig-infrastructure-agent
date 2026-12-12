@@ -30,6 +30,8 @@ export type AgentStatus = {
   live: boolean
   url: string
   model?: string
+  /** Models the agent allows for this deployment, from its health payload. */
+  models?: string[]
   /** Model context limit in tokens, from the agent health payload. */
   contextWindow?: number
 }
@@ -122,12 +124,16 @@ export async function probeAgent(): Promise<AgentStatus> {
       ok?: boolean
       configured?: boolean
       model?: string
+      models?: unknown
       contextWindow?: number
     }
     return {
       live: Boolean(body.ok) && Boolean(body.configured),
       url: agent.baseUrl,
       model: typeof body.model === 'string' ? body.model : undefined,
+      models: Array.isArray(body.models)
+        ? body.models.filter((entry): entry is string => typeof entry === 'string')
+        : undefined,
       contextWindow:
         typeof body.contextWindow === 'number' && body.contextWindow > 0
           ? body.contextWindow
@@ -172,6 +178,7 @@ export async function* streamAgentRun(
         runId: request.runId,
         projectId: request.projectId,
         message: request.message,
+        model: request.model,
         history: request.history,
         compact: request.compact ?? false,
         diagrams: (request.diagrams ?? []).map((entry) => entry.diagram),
