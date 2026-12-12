@@ -737,6 +737,7 @@ export default function App() {
             onSshDisconnect={() => void closeSsh()}
             onSend={(text) => void sendMessage(text)}
             onCancel={cancelRun}
+            onNavigate={setPage}
             onApproval={respondToApproval}
             onCreateProject={() => setDialogOpen(true)}
           />
