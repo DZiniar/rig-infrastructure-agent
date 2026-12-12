@@ -10,6 +10,8 @@ type PageShellProps = {
   /** Replaces the project line in the header; `null` hides it. */
   context?: ReactNode
   actions?: ReactNode
+  /** Let the child own the whole area: no page scroll, no width cap. */
+  fullBleed?: boolean
   children: ReactNode
 }
 
@@ -20,6 +22,7 @@ export function PageShell({
   badge,
   context,
   actions,
+  fullBleed = false,
   children,
 }: PageShellProps) {
   return (
@@ -66,9 +69,13 @@ export function PageShell({
         ) : null}
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-5xl px-6 py-6">{children}</div>
-      </div>
+      {fullBleed ? (
+        <div className="min-h-0 flex-1 overflow-hidden">{children}</div>
+      ) : (
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="mx-auto w-full max-w-5xl px-6 py-6">{children}</div>
+        </div>
+      )}
     </div>
   )
 }
