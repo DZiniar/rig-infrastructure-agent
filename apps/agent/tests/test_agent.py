@@ -911,7 +911,21 @@ class InfraToolTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_docker_tools_follow_the_ssh_target(self) -> None:
         with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as bin_dir:
-            binary = os.path.join(bin_dir, "rig-docker-overview")
+            docker = self.fake_binaries(
+                bin_dir,
+                (
+                    "rig-docker-overview",
+                    "rig-docker-containers",
+                    "rig-docker-inspect",
+                    "rig-docker-logs",
+                    "rig-docker-stats",
+                    "rig-docker-images",
+                    "rig-docker-networks",
+                    "rig-docker-volumes",
+                ),
+                "{}",
+            )
+            binary = docker["RIG_DOCKER_OVERVIEW_BINARY"]
             with open(binary, "w", encoding="utf-8") as handle:
                 handle.write(
                     "#!/usr/bin/env python3\n"
@@ -938,9 +952,7 @@ class InfraToolTests(unittest.IsolatedAsyncioTestCase):
                     "exec": True,
                 },
             }
-            with patch.dict(
-                os.environ, {"RIG_DOCKER_OVERVIEW_BINARY": binary}
-            ):
+            with patch.dict(os.environ, docker):
                 specs = build_workspace_tools(root, permissions)
             tool = next(
                 spec.tool for spec in specs if spec.tool.name == "docker_overview"
