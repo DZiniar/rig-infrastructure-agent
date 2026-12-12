@@ -267,6 +267,13 @@ the Permissions page or by hand:
 }
 ```
 
+`host` may also be a `~/.ssh/config` alias. The `rig-ssh-*` tools read only that
+block's `HostName` and `Port` and nothing else (`ProxyCommand`, `ProxyJump`,
+`IdentityFile`, `Include` and `Match` are ignored), an explicit `port` wins over
+the file, and host key verification still uses the resolved address. This keeps
+a target like `Host vps` / `HostName 203.0.113.10` working without repeating
+the address in the project file.
+
 ## Docker
 
 ```sh
