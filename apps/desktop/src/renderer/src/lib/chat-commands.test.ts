@@ -19,6 +19,9 @@ describe('matchingChatCommands', () => {
     expect(
       matchingChatCommands('/CO').map((command) => command.name),
     ).toEqual(['compact', 'copy'])
+    expect(matchingChatCommands('/CO').map((command) => command.name)).toEqual([
+      'copy',
+    ])
   })
 
   it('ignores text after whitespace', () => {
