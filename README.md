@@ -144,7 +144,10 @@ a dropped connection cannot lose the prompt. Events are written in one batch
 with the final status and usage when the run finishes. The composer turns that
 usage into a context meter: the newest run's input plus output against the
 model's `AGENT_CONTEXT_WINDOW` (default 128000), amber from 75% and red from
-90%.
+90%. `/compact` asks the agent for a briefing instead of an answer: the run is
+stored with a `compact` marker on both messages, the composer shows the briefing
+at the compaction point, and the next prompt starts there instead of carrying
+the older transcript, so the meter drops until the next answer sets it again.
 
 ## Backend principles
 
@@ -273,7 +276,10 @@ short facts such as runtime, port, repository path, health endpoint, owner or
 status, and the agent is told to fill those from tool output only, omitting
 what it cannot verify. Every diagram is saved to the project's run log and
 listed on the Diagrams page, again with no mock content. Each diagram has a
-stable id.
+stable id. The page shows one saved diagram at a time on a full-screen canvas:
+it opens fitted, drag pans, ctrl/command plus scroll zooms around the pointer,
+and `0` / `1` return to fit and actual size. The SVG is drawn at its natural
+size and only the camera scales, so labels stay readable at 100%.
 
 Before every run the desktop loads the project's saved diagrams, charts and
 metric tiles and sends them with the request. The agent gets a compact summary
