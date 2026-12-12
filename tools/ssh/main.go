@@ -9,7 +9,6 @@ package ssh
 import (
 	"bufio"
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -18,7 +17,6 @@ import (
 	"io/fs"
 	"net"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -95,13 +93,14 @@ func (r *remote) Close() {
 }
 
 type connection struct {
-	host       string
-	port       int
-	user       string
-	workspace  string
-	identity   string
-	knownHosts string
-	timeout    time.Duration
+	host         string
+	port         int
+	portExplicit bool
+	user         string
+	workspace    string
+	identity     string
+	knownHosts   string
+	timeout      time.Duration
 }
 
 type entry struct {
@@ -265,8 +264,8 @@ Usage:
   rig-ssh run    [CONN] [--allow LIST] [--timeout DURATION] [--max-bytes N] [--stream] -- CMD [ARG...]
 
 Connection flags:
-  --host HOST          required; a name, address or ~/.ssh/config alias
-  --port N             default 22
+  --host HOST          required; an address or a ~/.ssh/config alias, no user@host
+  --port N             default 22, or the alias's Port from ~/.ssh/config
   --user NAME          required
   --workspace DIR      required absolute remote folder; every file path stays in it
   --identity FILE      private key on this host; empty uses ssh-agent/default keys
@@ -281,13 +280,30 @@ files. There is no password authentication and host keys are never skipped.
 }
 
 func addConnectionFlags(flags *flag.FlagSet, c *connection) {
+	c.port = 22
 	flags.StringVar(&c.host, "host", "", "remote host")
-	flags.IntVar(&c.port, "port", 22, "remote SSH port")
+	flags.Var(portFlag{c}, "port", "remote SSH port")
 	flags.StringVar(&c.user, "user", "", "remote user")
 	flags.StringVar(&c.workspace, "workspace", "", "absolute remote workspace")
 	flags.StringVar(&c.identity, "identity", "", "private key file")
 	flags.StringVar(&c.knownHosts, "known-hosts", "", "known_hosts file")
 	flags.DurationVar(&c.timeout, "connect-timeout", 10*time.Second, "connection timeout")
+}
+
+// portFlag records an explicit --port so that a Port from ~/.ssh/config fills
+// only the default.
+type portFlag struct{ c *connection }
+
+func (p portFlag) String() string { return strconv.Itoa(p.c.port) }
+
+func (p portFlag) Set(value string) error {
+	port, err := strconv.Atoi(strings.TrimSpace(value))
+	if err != nil {
+		return errors.New("must be a whole number")
+	}
+	p.c.port = port
+	p.c.portExplicit = true
+	return nil
 }
 
 func (c *connection) validate() error {
@@ -956,45 +972,14 @@ func quote(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
 }
 
-// resolveHostname expands one ~/.ssh/config Host alias through the local ssh
-// client. It never connects; on any failure the original value wins.
-func resolveHostname(host string) string {
-	if host == "" || net.ParseIP(host) != nil {
-		return host
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, "ssh", "-G", host).Output()
-	if err != nil {
-		return host
-	}
-	return parseHostname(string(out), host)
-}
-
-// parseHostname pulls the first `hostname` value out of `ssh -G` output.
-func parseHostname(output, fallback string) string {
-	for _, line := range strings.Split(output, "\n") {
-		fields := strings.Fields(line)
-		if len(fields) < 2 || !strings.EqualFold(fields[0], "hostname") {
-			continue
-		}
-		name := fields[1]
-		if name != "" && !strings.HasPrefix(name, "-") {
-			return name
-		}
-	}
-	return fallback
-}
-
 func open(c *connection) (*remote, error) {
 	if err := c.validate(); err != nil {
 		return nil, err
 	}
 
-	// The project file stores what the user typed. An ~/.ssh/config Host alias
-	// is not a DNS name, so ask the local client to expand it without opening
-	// a connection. Explicit hosts and IP addresses pass through unchanged.
-	dialHost := resolveHostname(c.host)
+	// The project file stores what the user typed. Expand a ~/.ssh/config Host
+	// alias to its HostName and Port; explicit hosts and ports win.
+	c.host, c.port = resolveTarget(c.host, c.port, c.portExplicit)
 
 	knownHostsPath := expandHome(c.knownHosts)
 	if knownHostsPath == "" {
@@ -1017,14 +1002,14 @@ func open(c *connection) (*remote, error) {
 		return nil, err
 	}
 
-	client, err := ssh.Dial("tcp", net.JoinHostPort(dialHost, strconv.Itoa(c.port)), &ssh.ClientConfig{
+	client, err := ssh.Dial("tcp", net.JoinHostPort(c.host, strconv.Itoa(c.port)), &ssh.ClientConfig{
 		User:            c.user,
 		Auth:            auth,
 		HostKeyCallback: hostKeyCallback,
 		Timeout:         c.timeout,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("ssh %s@%s: %w", c.user, c.host, err)
+		return nil, fmt.Errorf("ssh %s@%s: %w%s", c.user, c.host, err, hostHint(c.host, err))
 	}
 
 	sftpClient, err := sftp.NewClient(client)

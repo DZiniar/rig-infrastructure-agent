@@ -148,7 +148,8 @@ still blocks deploy.
   optional port, key and known_hosts), and the user approves the exact target
   once or permanently. The `rig-ssh-*` tools check host keys against `known_hosts`,
   never accepts a password, uses SFTP for files, keeps every path inside the
-  remote workspace and refuses secrets. Remote writes and commands are separate
+  remote workspace, resolves a `~/.ssh/config` alias to its `HostName` and `Port`
+(and nothing else), and refuses secrets. Remote writes and commands are separate
   switches, reuse the approval cards, and commands reuse `exec.commands`.
 - Host inventory (`infra_*`) exists only with `infra.enabled`, and Docker
   (`docker_*`) only with `infra.enabled` and `infra.docker`. Both are read-only:
