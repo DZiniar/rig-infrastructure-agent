@@ -1,9 +1,9 @@
-// Command rig-exec runs one allowlisted command for the Rig agent.
+// Package exec implements Rig's allowlisted command tool.
 //
 // It is deliberately small: no shell, no PTY, no stdin, a fixed working
 // directory and a hard timeout. The caller supplies the binary allowlist; the
 // agent builds that list from the project's `.rig/permissions.json`.
-package main
+package exec
 
 import (
 	"context"
@@ -97,8 +97,9 @@ type streamExit struct {
 	DurationMs int64  `json:"durationMs"`
 }
 
-func main() {
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+// Command runs one allowlisted command.
+func Command(args []string, stdout, stderr io.Writer) int {
+	return runCommand(args, stdout, stderr)
 }
 
 func run(args []string, stdout, stderr io.Writer) int {

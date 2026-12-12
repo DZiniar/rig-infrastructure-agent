@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { appendTranscriptEvent } from '@rig/shared'
 import type {
   Account,
   AppInfo,
@@ -7,10 +8,12 @@ import type {
   CreateProjectInput,
   Project,
   SshSession,
+  Thread,
   ThreadDetail,
 } from '@rig/shared'
 import { AccountDialog } from '@/components/AccountDialog'
 import { ChatPanel } from '@/components/chat/ChatPanel'
+import { DeleteProjectDialog } from '@/components/DeleteProjectDialog'
 import { LoginScreen } from '@/components/LoginScreen'
 import { NewProjectDialog } from '@/components/NewProjectDialog'
 import { OnboardingDialog } from '@/components/OnboardingDialog'
@@ -27,6 +30,20 @@ import {
   type WorkspacePage,
 } from '@/lib/types'
 
+function toUiMessages(detail: ThreadDetail): UiMessage[] {
+  return detail.messages.map((message) => ({
+    id: message.id,
+    role: message.role,
+    content: message.content,
+    createdAt: message.createdAt,
+    tools: message.tools,
+    blocks: message.blocks,
+    status: message.status,
+    usage: message.usage,
+    streaming: false,
+  }))
+}
+
 export default function App() {
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null)
   // `undefined` means "checking the stored session"; `null` means signed out.
@@ -37,14 +54,25 @@ export default function App() {
   const [activeId, setActiveId] = useState<string | null>(null)
   const [page, setPage] = useState<WorkspacePage>('chat')
   const [threads, setThreads] = useState<Record<string, UiMessage[]>>({})
+  /** Conversations per project, newest activity first. */
+  const [conversations, setConversations] = useState<Record<string, Thread[]>>(
+    {},
+  )
+  /** The conversation currently open in each project. */
+  const [activeThreads, setActiveThreads] = useState<
+    Record<string, string | null>
+  >({})
   const [sshSessions, setSshSessions] = useState<Record<string, SshSession>>({})
   const [run, setRun] = useState<ActiveRun | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [onboardingId, setOnboardingId] = useState<string | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<Project | null>(null)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
   const targets = useRef(
     new Map<string, { projectId: string; assistantId: string }>(),
   )
-  const loadedThreads = useRef(new Set<string>())
+  const loadedProjects = useRef(new Set<string>())
 
   useEffect(() => {
     void Promise.all([
@@ -68,36 +96,34 @@ export default function App() {
       })
   }, [])
 
-  // Persisted threads arrive from the API; a new project starts empty and is
-  // marked as loaded so this effect does not fetch it again.
-  useEffect(() => {
-    if (!activeId || loadedThreads.current.has(activeId)) return
-    loadedThreads.current.add(activeId)
+  // Open the newest conversation the first time a project is selected. The
+  // list and the messages live in the API, so switching projects and back is
+  // instant and never re-fetches what is already in memory.
+  const loadConversations = async (projectId: string) => {
+    try {
+      let list = await window.rig.listThreads(projectId)
+      if (list.length === 0) {
+        list = [await window.rig.createThread(projectId)]
+      }
+      setConversations((previous) => ({ ...previous, [projectId]: list }))
+      const thread = list[0]
+      if (!thread) throw new Error('The project has no conversation.')
+      setActiveThreads((previous) => ({ ...previous, [projectId]: thread.id }))
+      const detail = await window.rig.getThreadById(thread.id)
+      setThreads((previous) => ({
+        ...previous,
+        [projectId]: toUiMessages(detail),
+      }))
+    } catch (error) {
+      loadedProjects.current.delete(projectId)
+      console.error('Could not load the conversations', error)
+    }
+  }
 
-    void window.rig
-      .getThread(activeId)
-      .then((detail: ThreadDetail) => {
-        setThreads((previous) => {
-          if ((previous[activeId] ?? []).length > 0) return previous
-          return {
-            ...previous,
-            [activeId]: detail.messages.map((message) => ({
-              id: message.id,
-              role: message.role,
-              content: message.content,
-              createdAt: message.createdAt,
-              tools: message.tools,
-              status: message.status,
-              usage: message.usage,
-              streaming: false,
-            })),
-          }
-        })
-      })
-      .catch((error: unknown) => {
-        loadedThreads.current.delete(activeId)
-        console.error('Could not load the thread', error)
-      })
+  useEffect(() => {
+    if (!activeId || loadedProjects.current.has(activeId)) return
+    loadedProjects.current.add(activeId)
+    void loadConversations(activeId)
   }, [activeId])
 
   // Session changes come from main: connecting, connected, failed, closed.
@@ -167,7 +193,11 @@ export default function App() {
                   : tools.map((tool) =>
                       tool.id === event.tool.id ? event.tool : tool,
                     )
-              return { ...message, tools: next }
+              return {
+                ...message,
+                tools: next,
+                blocks: appendTranscriptEvent(message.blocks ?? [], event),
+              }
             })
             break
           case 'tool_output':
@@ -251,18 +281,33 @@ export default function App() {
             patch((message) => ({
               ...message,
               artifacts: [...(message.artifacts ?? []), event.artifact],
+              blocks: appendTranscriptEvent(message.blocks ?? [], event),
             }))
             break
           case 'chart':
             patch((message) => ({
               ...message,
               charts: [...(message.charts ?? []), event.chart],
+              blocks: appendTranscriptEvent(message.blocks ?? [], event),
+            }))
+            break
+          case 'stats':
+            patch((message) => ({
+              ...message,
+              blocks: appendTranscriptEvent(message.blocks ?? [], event),
+            }))
+            break
+          case 'diagram':
+            patch((message) => ({
+              ...message,
+              blocks: appendTranscriptEvent(message.blocks ?? [], event),
             }))
             break
           case 'text':
             patch((message) => ({
               ...message,
               content: message.content + event.delta,
+              blocks: appendTranscriptEvent(message.blocks ?? [], event),
             }))
             break
           case 'done':
@@ -284,6 +329,7 @@ export default function App() {
               content: message.content
                 ? `${message.content}\n\n${note}`
                 : note,
+              blocks: appendTranscriptEvent(message.blocks ?? [], event),
             }))
             targets.current.delete(runId)
             setRun((current) => (current?.runId === runId ? null : current))
@@ -313,6 +359,8 @@ export default function App() {
   const onboardingProject =
     projects.find((project) => project.id === onboardingId) ?? null
   const activeMessages = activeId ? (threads[activeId] ?? []) : []
+  const activeConversations = activeId ? (conversations[activeId] ?? []) : []
+  const activeThreadId = activeId ? (activeThreads[activeId] ?? null) : null
   const activeSsh = activeId ? (sshSessions[activeId] ?? null) : null
 
   const reconnectSsh = async () => {
@@ -343,6 +391,7 @@ export default function App() {
 
   const sendMessage = async (text: string) => {
     if (!activeProject || run) return
+    const threadId = activeThreads[activeProject.id] ?? undefined
 
     const history = (threads[activeProject.id] ?? [])
       .filter((message) => message.content.trim().length > 0)
@@ -365,6 +414,7 @@ export default function App() {
       content: '',
       createdAt: Date.now(),
       tools: [],
+      blocks: [],
       approvals: [],
       status: 'planning',
       streaming: true,
@@ -378,6 +428,30 @@ export default function App() {
         assistantMessage,
       ],
     }))
+    if (threadId) {
+      const title = text.trim().replace(/\s+/g, ' ').slice(0, 60)
+      setConversations((previous) => {
+        const list = previous[activeProject.id]
+        if (!list) return previous
+        return {
+          ...previous,
+          [activeProject.id]: list
+            .map((thread) =>
+              thread.id === threadId
+                ? {
+                    ...thread,
+                    title:
+                      thread.title === 'New conversation'
+                        ? title || thread.title
+                        : thread.title,
+                    updatedAt: Date.now(),
+                  }
+                : thread,
+            )
+            .sort((a, b) => b.updatedAt - a.updatedAt),
+        }
+      })
+    }
     targets.current.set(runId, {
       projectId: activeProject.id,
       assistantId: assistantMessage.id,
@@ -399,6 +473,7 @@ export default function App() {
       await window.rig.sendChat({
         runId,
         projectId: activeProject.id,
+        threadId,
         message: text,
         history,
         userMessageId: userMessage.id,
@@ -421,6 +496,11 @@ export default function App() {
                   content: `> **Runtime error:** ${
                     error instanceof Error ? error.message : 'Unknown error'
                   }`,
+                  blocks: appendTranscriptEvent(message.blocks ?? [], {
+                    type: 'error',
+                    message:
+                      error instanceof Error ? error.message : 'Unknown error',
+                  }),
                 }
               : message,
           ),
@@ -457,7 +537,7 @@ export default function App() {
   const respondToApproval = async (
     approvalId: string,
     decision: 'allow' | 'deny',
-    scope: 'once' | 'run',
+    scope: 'once' | 'run' | 'forever',
   ) => {
     if (!run) throw new Error('There is no active run to approve.')
     await window.rig.respondToApproval(run.runId, approvalId, decision, scope)
@@ -467,7 +547,6 @@ export default function App() {
     const project = await window.rig.createProject(input)
     setProjects((previous) => [project, ...previous])
     setThreads((previous) => ({ ...previous, [project.id]: [] }))
-    loadedThreads.current.add(project.id)
     setActiveId(project.id)
     setPage('chat')
     setDialogOpen(false)
@@ -483,19 +562,94 @@ export default function App() {
     )
   }
 
+  const openThread = async (projectId: string, threadId: string) => {
+    if (run) return
+    try {
+      const detail = await window.rig.getThreadById(threadId)
+      setActiveThreads((previous) => ({ ...previous, [projectId]: threadId }))
+      setThreads((previous) => ({
+        ...previous,
+        [projectId]: toUiMessages(detail),
+      }))
+    } catch (error) {
+      console.error('Could not open the conversation', error)
+    }
+  }
+
+  const startThread = async (projectId: string) => {
+    if (run) return
+    try {
+      const thread = await window.rig.createThread(projectId)
+      setConversations((previous) => ({
+        ...previous,
+        [projectId]: [thread, ...(previous[projectId] ?? [])],
+      }))
+      setActiveThreads((previous) => ({ ...previous, [projectId]: thread.id }))
+      setThreads((previous) => ({ ...previous, [projectId]: [] }))
+    } catch (error) {
+      console.error('Could not start a conversation', error)
+    }
+  }
+
+  const deleteProject = async (project: Project) => {
+    setDeleting(true)
+    setDeleteError(null)
+    try {
+      await window.rig.deleteProject(project.id)
+      const remaining = projects.filter((item) => item.id !== project.id)
+      setProjects(remaining)
+      setThreads((previous) => {
+        const next = { ...previous }
+        delete next[project.id]
+        return next
+      })
+      setConversations((previous) => {
+        const next = { ...previous }
+        delete next[project.id]
+        return next
+      })
+      setActiveThreads((previous) => {
+        const next = { ...previous }
+        delete next[project.id]
+        return next
+      })
+      setSshSessions((previous) => {
+        const next = { ...previous }
+        delete next[project.id]
+        return next
+      })
+      loadedProjects.current.delete(project.id)
+      if (run?.projectId === project.id) setRun(null)
+      setActiveId((current) =>
+        current === project.id ? (remaining[0]?.id ?? null) : current,
+      )
+      setDeleteTarget(null)
+    } catch (error) {
+      setDeleteError(
+        error instanceof Error ? error.message : 'Could not delete the project.',
+      )
+    } finally {
+      setDeleting(false)
+    }
+  }
+
   // A different account owns different rows. Main clears its caches on
   // sign-in/out; the renderer drops local state before loading the new list.
   const clearWorkspace = () => {
     targets.current.clear()
     setThreads({})
+    setConversations({})
+    setActiveThreads({})
     setSshSessions({})
-    loadedThreads.current.clear()
+    loadedProjects.current.clear()
     setRun(null)
     setProjects([])
     setActiveId(null)
     setPage('chat')
     setDialogOpen(false)
     setOnboardingId(null)
+    setDeleteTarget(null)
+    setDeleteError(null)
   }
 
   const completeSignIn = async (next: Account) => {
@@ -545,6 +699,10 @@ export default function App() {
         onSelect={setActiveId}
         onNavigate={setPage}
         onCreate={() => setDialogOpen(true)}
+        onDelete={(project) => {
+          setDeleteError(null)
+          setDeleteTarget(project)
+        }}
         onSetup={() => {
           if (activeId) setOnboardingId(activeId)
         }}
@@ -563,9 +721,18 @@ export default function App() {
             messages={activeMessages}
             runtime={appInfo?.runtime ?? 'mock'}
             model={appInfo?.model}
+            contextWindow={appInfo?.contextWindow}
             running={run !== null && run.projectId === activeProject?.id}
             busyElsewhere={run !== null && run.projectId !== activeProject?.id}
             ssh={activeSsh}
+            conversations={activeConversations}
+            activeThreadId={activeThreadId}
+            onSelectThread={(threadId) => {
+              if (activeId) void openThread(activeId, threadId)
+            }}
+            onNewThread={() => {
+              if (activeId) void startThread(activeId)
+            }}
             onSshReconnect={() => void reconnectSsh()}
             onSshDisconnect={() => void closeSsh()}
             onSend={(text) => void sendMessage(text)}
@@ -629,6 +796,21 @@ export default function App() {
           if (!next) setOnboardingId(null)
         }}
         onProjectUpdated={applyProject}
+      />
+
+      <DeleteProjectDialog
+        project={deleteTarget}
+        open={deleteTarget !== null}
+        busy={deleting}
+        error={deleteError}
+        onOpenChange={(next) => {
+          if (next) return
+          setDeleteTarget(null)
+          setDeleteError(null)
+        }}
+        onConfirm={() => {
+          if (deleteTarget) void deleteProject(deleteTarget)
+        }}
       />
 
       <AccountDialog

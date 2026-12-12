@@ -13,7 +13,7 @@ import { inspectProjectPermissions } from './permissions'
  *
  * The tools themselves dial the host per call, so a session here means "this
  * project's saved target was verified and is ready". Opening and re-opening it
- * asks the agent service to run `rig-ssh check` on the host that owns the key,
+ * asks the agent service to run `rig-ssh-check` on the host that owns the key,
  * which validates the host key, the identity, the remote workspace and SFTP in
  * one pass. The saved target stays in `.rig/permissions.json`; the session
  * state is memory only, so a restarted app reconnects from the file and the UI

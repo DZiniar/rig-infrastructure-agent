@@ -1,4 +1,32 @@
-import 'dotenv/config'
+import { existsSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { config as loadEnvFile } from 'dotenv'
+
+/**
+ * The API runs from `apps/api`, while `.env` lives at the repository root.
+ * Walk up until a `.env` is found; a service-local file overrides it. Real
+ * environment variables always win, so Docker and production are unchanged.
+ */
+function loadEnv(): void {
+  // A service-local file wins over the repository one; real environment
+  // variables win over both because dotenv never overrides by default.
+  const local = resolve(process.cwd(), '.env')
+  if (existsSync(local)) loadEnvFile({ path: local })
+
+  let directory = resolve(process.cwd())
+  for (let depth = 0; depth < 8; depth += 1) {
+    const file = join(directory, '.env')
+    if (existsSync(file) && file !== local) {
+      loadEnvFile({ path: file })
+      return
+    }
+    const parent = dirname(directory)
+    if (parent === directory) return
+    directory = parent
+  }
+}
+
+loadEnv()
 
 const port = Number(process.env.PORT ?? 8787)
 const appOrigins = (
@@ -22,7 +50,7 @@ export const config = {
   appOrigins,
   baseURL: process.env.BETTER_AUTH_URL ?? `http://localhost:${port}`,
   secret:
-    process.env.BETTER_AUTH_SECRET ??
+    process.env.BETTER_AUTH_SECRET?.trim() ||
     (process.env.NODE_ENV === 'production'
       ? undefined
       : 'rig-dev-secret-do-not-use-in-production'),

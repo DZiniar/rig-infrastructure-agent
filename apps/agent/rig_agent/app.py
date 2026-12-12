@@ -21,11 +21,13 @@ from fastapi.responses import StreamingResponse
 from langchain_core.messages import AIMessage, HumanMessage
 from pydantic import BaseModel, Field
 
-from .agents import project_context, system_prompt
+from .agents import project_context, saved_visuals_context, system_prompt
 from .approvals import ApprovalBroker, approval_policy
-from .charts import build_chart_tool
+from .charts import build_chart_tools
 from .config import settings
+from .diagrams import build_diagram_tools
 from .graph import build_graph, build_model
+from .stats import build_stats_tools
 from .tools import (
     build_workspace_tools,
     check_ssh_target,
@@ -115,6 +117,9 @@ class RunRequest(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     history: list[Turn] = Field(default_factory=list)
     project: ProjectContext | None = None
+    diagrams: list[dict[str, Any]] = Field(default_factory=list)
+    charts: list[dict[str, Any]] = Field(default_factory=list)
+    stats: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class SshCheckRequest(BaseModel):
@@ -125,7 +130,7 @@ class SshCheckRequest(BaseModel):
 
 class ApprovalDecision(BaseModel):
     decision: Literal["allow", "deny"]
-    scope: Literal["once", "run"] = "once"
+    scope: Literal["once", "run", "forever"] = "once"
 
 
 @dataclass
@@ -218,11 +223,19 @@ def chunk_usage(value: Any) -> tuple[int, int] | None:
 
 def tool_detail(args: dict[str, Any]) -> str:
     """A short, safe label for the tool strip."""
-    for key in ("command", "resource", "query", "path", "name", "title"):
+    argv = args.get("argv")
+    if isinstance(argv, list) and argv:
+        return " ".join(str(item) for item in argv)[:160]
+    for key in ("capability", "command", "resource", "query", "path", "name", "title"):
         value = args.get(key)
         if isinstance(value, str) and value.strip():
             return value.strip()[:160]
     return "read-only"
+
+
+# These tools stream their own output while they run; replaying the return
+# value after they finish would show the same text twice.
+STREAMING_TOOLS = {"run_command", "ssh_run_command"}
 
 
 async def pump_graph(
@@ -237,6 +250,7 @@ async def pump_graph(
     the consumer sees one ordered stream.
     """
     statuses: set[str] = set()
+    details: dict[str, str] = {}
     answered = False
     usage = (0, 0)
 
@@ -244,7 +258,7 @@ async def pump_graph(
         async for event in graph.astream_events(
             {"messages": messages},
             version="v2",
-            config={"recursion_limit": 16},
+            config={"recursion_limit": settings.recursion_limit},
         ):
             kind = event.get("event")
 
@@ -267,10 +281,13 @@ async def pump_graph(
             if kind == "on_tool_start":
                 name = str(event.get("name") or "")
                 args = tool_args(event)
+                run_id = str(event.get("run_id") or name)
+                detail = tool_detail(args)
+                details[run_id] = detail
                 tool = {
-                    "id": str(event.get("run_id") or name),
+                    "id": run_id,
                     "name": name,
-                    "detail": tool_detail(args),
+                    "detail": detail,
                     "state": "running",
                 }
                 if risks and name in risks:
@@ -280,12 +297,30 @@ async def pump_graph(
 
             if kind == "on_tool_end":
                 name = str(event.get("name") or "")
+                run_id = str(event.get("run_id") or name)
+                text = chunk_text((event.get("data") or {}).get("output"))
+                if name not in STREAMING_TOOLS and text:
+                    queue.put_nowait(
+                        encode(
+                            {
+                                "type": "tool_output",
+                                "name": name,
+                                "stream": "stdout",
+                                "delta": text,
+                            }
+                        )
+                    )
                 tool = {
-                    "id": str(event.get("run_id") or name),
+                    "id": run_id,
                     "name": name,
-                    "detail": "done",
+                    "detail": details.pop(run_id, "done"),
                     "state": "done",
                 }
+                # Streaming tools already sent their chunks. Attach the final
+                # text to the completed call so the output survives in the
+                # transcript and in the saved run.
+                if text:
+                    tool["output"] = text
                 if risks and name in risks:
                     tool["risk"] = risks[name]
                 queue.put_nowait(encode({"type": "tool", "tool": tool}))
@@ -296,10 +331,11 @@ async def pump_graph(
 
             if kind == "on_tool_error":
                 name = str(event.get("name") or "")
+                run_id = str(event.get("run_id") or name)
                 tool = {
-                    "id": str(event.get("run_id") or name),
+                    "id": run_id,
                     "name": name,
-                    "detail": "denied or failed",
+                    "detail": details.pop(run_id, "denied or failed"),
                     "state": "error",
                 }
                 if risks and name in risks:
@@ -391,17 +427,35 @@ async def run_agent(body: RunRequest, request: Request) -> AsyncIterator[bytes]:
         run_id=body.runId,
         approve=broker.request,
     )
-    chart_tool = build_chart_tool(emit)
-    tools = [chart_tool, *(spec.tool for spec in specs)]
+    chart_tool, read_charts_tool = build_chart_tools(emit, body.charts)
+    stats_tool, read_stats_tool = build_stats_tools(emit, body.stats)
+    diagram_tool, read_diagrams_tool = build_diagram_tools(emit, body.diagrams)
+    tools = [
+        chart_tool,
+        stats_tool,
+        diagram_tool,
+        read_charts_tool,
+        read_stats_tool,
+        read_diagrams_tool,
+        *(spec.tool for spec in specs),
+    ]
     risks = {spec.tool.name: spec.risk for spec in specs} | {
-        chart_tool.name: "read"
+        chart_tool.name: "read",
+        stats_tool.name: "read",
+        diagram_tool.name: "read",
+        read_charts_tool.name: "read",
+        read_stats_tool.name: "read",
+        read_diagrams_tool.name: "read",
     }
     workspace_read, external_read = read_permissions(permissions_payload)
     workspace_write = write_permissions(permissions_payload)
     commands = exec_commands(permissions_payload)
     remote = ssh_target(permissions_payload)
     infra_enabled, docker_enabled = infra_access(permissions_payload)
-    if not any(spec.tool.name.startswith("ssh_") for spec in specs):
+    ssh_available = any(
+        spec.tool.name.startswith("ssh_") for spec in specs
+    )
+    if not ssh_available:
         remote = None
     prompt = system_prompt(
         tools_available=bool(specs),
@@ -410,9 +464,14 @@ async def run_agent(body: RunRequest, request: Request) -> AsyncIterator[bytes]:
         write_workspace=workspace_write,
         exec_commands=commands,
         ssh_target=remote,
+        ssh_available=ssh_available,
         infra_enabled=infra_enabled,
         docker_enabled=docker_enabled,
+        permission_requests=True,
         charts=True,
+        saved_visuals=saved_visuals_context(
+            body.diagrams, body.charts, body.stats
+        ),
     )
     if context:
         prompt = f"{prompt}\n\n{context}"
@@ -457,6 +516,7 @@ async def health() -> dict[str, Any]:
         "ok": True,
         "service": "rig-agent",
         "model": settings.model,
+        "contextWindow": settings.context_window,
         "configured": settings.api_key is not None,
     }
 

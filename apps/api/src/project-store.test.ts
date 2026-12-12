@@ -242,6 +242,11 @@ describe('threads and runs', () => {
           state: 'done',
         },
       ],
+      blocks: [
+        { kind: 'text', text: 'Checking ' },
+        { kind: 'tool', toolId: 'tool_1' },
+        { kind: 'text', text: 'The gateway is healthy.' },
+      ],
       events: [
         { type: 'status', status: 'planning' },
         { type: 'text', delta: 'The gateway is healthy.' },
@@ -266,6 +271,11 @@ describe('threads and runs', () => {
     })
     expect(assistant?.tools).toEqual([
       expect.objectContaining({ name: 'read_file', detail: 'README.md' }),
+    ])
+    expect(assistant?.blocks).toEqual([
+      { kind: 'text', text: 'Checking ' },
+      { kind: 'tool', toolId: 'tool_1' },
+      { kind: 'text', text: 'The gateway is healthy.' },
     ])
 
     const events = db
@@ -387,6 +397,155 @@ describe('threads and runs', () => {
     expect(store.listProjectCharts(userA, other.id)).toEqual([])
   })
 
+  it('lists the metric tiles the agent saved, newest first and per user', () => {
+    const created = project(userA)
+    const other = project(userA, {
+      name: 'payments',
+      description: '',
+      environment: 'production',
+    })
+    const thread = store.listThreads(userA, created.id)[0]!
+
+    store.createRun(userA, created.id, thread.id, {
+      id: 'run_stats',
+      userMessageId: 'msg_user_stats',
+      assistantMessageId: 'msg_assistant_stats',
+      message: 'show the headline metrics',
+      runtime: 'live',
+    })
+    finishRun(userA, 'run_stats', {
+      status: 'done',
+      events: [
+        {
+          type: 'stats',
+          stats: {
+            items: [
+              {
+                label: 'Availability',
+                value: '99.98%',
+                hint: 'Last 30 days',
+              },
+              { label: 'Spend', value: '$18.4k', trend: 'up', change: '6.2%' },
+            ],
+          },
+        },
+        { type: 'done' },
+      ],
+    })
+
+    const stats = store.listProjectStats(userA, created.id)
+    expect(stats).toHaveLength(1)
+    expect(stats[0]).toMatchObject({
+      runId: 'run_stats',
+      stats: {
+        items: [
+          { label: 'Availability', value: '99.98%' },
+          { label: 'Spend', value: '$18.4k', trend: 'up' },
+        ],
+      },
+    })
+    expect(stats[0]?.createdAt).toEqual(expect.any(Number))
+
+    expect(store.listProjectStats(userB, created.id)).toEqual([])
+    expect(store.listProjectStats(userA, other.id)).toEqual([])
+  })
+
+  it('lists the diagrams the agent saved, newest first and per user', () => {
+    const created = project(userA)
+    const other = project(userA, {
+      name: 'payments',
+      description: '',
+      environment: 'production',
+    })
+    const thread = store.listThreads(userA, created.id)[0]!
+
+    store.createRun(userA, created.id, thread.id, {
+      id: 'run_diagram',
+      userMessageId: 'msg_user_diagram',
+      assistantMessageId: 'msg_assistant_diagram',
+      message: 'draw the request flow',
+      runtime: 'live',
+    })
+    finishRun(userA, 'run_diagram', {
+      status: 'done',
+      events: [
+        {
+          type: 'diagram',
+          diagram: {
+            id: 'd-request-flow',
+            title: 'Request flow',
+            kind: 'flow',
+            nodes: [
+              { id: 'client', label: 'Client', kind: 'actor' },
+              { id: 'api', label: 'API', kind: 'service' },
+              { id: 'db', label: 'Postgres', kind: 'database' },
+            ],
+            edges: [
+              { from: 'client', to: 'api', label: 'HTTPS' },
+              { from: 'api', to: 'db', label: 'SQL', style: 'dashed' },
+            ],
+          },
+        },
+        { type: 'done' },
+      ],
+    })
+
+    const diagrams = store.listProjectDiagrams(userA, created.id)
+    expect(diagrams).toHaveLength(1)
+    expect(diagrams[0]).toMatchObject({
+      runId: 'run_diagram',
+      diagram: {
+        title: 'Request flow',
+        kind: 'flow',
+      },
+    })
+    expect(diagrams[0]?.diagram.nodes).toHaveLength(3)
+    expect(diagrams[0]?.diagram.edges[1]).toEqual({
+      from: 'api',
+      to: 'db',
+      label: 'SQL',
+      style: 'dashed',
+    })
+    expect(diagrams[0]?.createdAt).toEqual(expect.any(Number))
+
+    expect(store.listProjectDiagrams(userB, created.id)).toEqual([])
+    expect(store.listProjectDiagrams(userA, other.id)).toEqual([])
+  })
+
+  it('keeps only the newest version of an edited diagram', () => {
+    const created = project(userA)
+    const thread = store.listThreads(userA, created.id)[0]!
+
+    store.createRun(userA, created.id, thread.id, {
+      id: 'run_diagram_edit',
+      userMessageId: 'msg_user_diagram_edit',
+      assistantMessageId: 'msg_assistant_diagram_edit',
+      message: 'add the cache to the diagram',
+      runtime: 'live',
+    })
+    const version = (title: string) => ({
+      type: 'diagram' as const,
+      diagram: {
+        id: 'd-request-flow',
+        title,
+        kind: 'flow' as const,
+        nodes: [{ id: 'api', label: 'API', kind: 'service' as const }],
+        edges: [],
+      },
+    })
+    finishRun(userA, 'run_diagram_edit', {
+      status: 'done',
+      events: [version('Before'), version('After'), { type: 'done' }],
+    })
+
+    const diagrams = store.listProjectDiagrams(userA, created.id)
+    expect(diagrams).toHaveLength(1)
+    expect(diagrams[0]?.diagram).toMatchObject({
+      id: 'd-request-flow',
+      title: 'After',
+    })
+  })
+
   it('can finish a run as cancelled or failed', () => {
     const created = project(userA)
     const thread = store.listThreads(userA, created.id)[0]!
@@ -444,5 +603,39 @@ describe('threads and runs', () => {
     const detail = store.getProjectThread(userA, created.id)
     expect(detail?.thread.projectId).toBe(created.id)
     expect(store.listThreads(userA, created.id)).toHaveLength(1)
+  })
+})
+
+describe('deleteProject', () => {
+  it('removes the project, its conversations, runs and events', () => {
+    const created = project(userA)
+    const thread = store.listThreads(userA, created.id)[0]!
+    store.createRun(userA, created.id, thread.id, {
+      id: 'run_1',
+      userMessageId: 'msg_user',
+      assistantMessageId: 'msg_assistant',
+      message: 'check the gateway',
+      runtime: 'mock',
+    })
+    finishRun(userA, 'run_1', {
+      status: 'done',
+      content: 'Healthy.',
+      events: [{ type: 'text', delta: 'Healthy.' }],
+    })
+
+    expect(store.deleteProject(userA, created.id)).toBe(true)
+
+    expect(store.listProjects(userA)).toEqual([])
+    expect(store.getThread(userA, thread.id)).toBeNull()
+    expect(store.listRuns(userA, created.id)).toEqual([])
+    expect(store.listRunEvents(userA, 'run_1')).toEqual([])
+  })
+
+  it('leaves another user\'s project and unknown ids alone', () => {
+    const created = project(userA)
+
+    expect(store.deleteProject(userB, created.id)).toBe(false)
+    expect(store.deleteProject(userA, 'prj_missing')).toBe(false)
+    expect(store.listProjects(userA)).toHaveLength(1)
   })
 })

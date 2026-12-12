@@ -1,10 +1,11 @@
 """Workspace tools for the Rig agent.
 
-Reads wrap `bin/rig-fs`, a small Go binary that owns path validation and file
-access. Commands wrap `bin/rig-exec`, which runs one allowlisted binary without
-a shell. This module only binds the binaries to the project folder, validates
-the agent-side permissions and formats JSON/NDJSON for the model. A project
-without a folder, or a checkout without a built binary, simply gets no tools.
+Every tool is its own Go binary: `bin/rig-list-directory`, `bin/rig-read-file`,
+`bin/rig-search-workspace`, `bin/rig-write-file`, `bin/rig-run-command`, the
+`bin/rig-ssh-*` set, `bin/rig-infra-*` and `bin/rig-docker-*`. This module only
+binds each binary to the project folder, validates the agent-side permissions
+and formats JSON/NDJSON for the model. A project without a folder, or a
+checkout without a built binary, simply gets no tool.
 """
 
 from __future__ import annotations
@@ -28,11 +29,35 @@ from pydantic import BaseModel, Field
 from .approvals import ToolRisk
 from .config import PROJECT_DIR
 
-TOOL_NAME = "rig-fs"
-EXEC_NAME = "rig-exec"
-SSH_NAME = "rig-ssh"
-INFRA_NAME = "rig-infra"
-DOCKER_NAME = "rig-docker"
+FS_LIST_NAME = "rig-list-directory"
+FS_READ_NAME = "rig-read-file"
+FS_SEARCH_NAME = "rig-search-workspace"
+FS_WRITE_NAME = "rig-write-file"
+EXEC_NAME = "rig-run-command"
+SSH_LIST_NAME = "rig-ssh-list-directory"
+SSH_READ_NAME = "rig-ssh-read-file"
+SSH_SEARCH_NAME = "rig-ssh-search-workspace"
+SSH_WRITE_NAME = "rig-ssh-write-file"
+SSH_RUN_NAME = "rig-ssh-run-command"
+SSH_CHECK_NAME = "rig-ssh-check"
+INFRA_NAMES = {
+    "overview": "rig-infra-overview",
+    "resources": "rig-infra-resources",
+    "network": "rig-infra-network",
+    "ports": "rig-infra-ports",
+    "processes": "rig-infra-processes",
+    "services": "rig-infra-services",
+}
+DOCKER_NAMES = {
+    "overview": "rig-docker-overview",
+    "containers": "rig-docker-containers",
+    "inspect": "rig-docker-inspect",
+    "logs": "rig-docker-logs",
+    "stats": "rig-docker-stats",
+    "images": "rig-docker-images",
+    "networks": "rig-docker-networks",
+    "volumes": "rig-docker-volumes",
+}
 DEFAULT_TIMEOUT = 15.0
 MAX_OUTPUT_CHARS = 24_000
 MAX_ARTIFACT_CHARS = 256_000
@@ -68,7 +93,6 @@ FORBIDDEN_COMMANDS = {
     "pwsh",
     "sh",
     "su",
-    "sudo",
     "tcsh",
     "xargs",
     "zsh",
@@ -254,16 +278,72 @@ class WriteFileInput(BaseModel):
     )
 
 
-def find_binary(name: str = TOOL_NAME) -> Path | None:
-    """Locate a Rig tool binary in the repository checkout or on PATH."""
-    env_names = {
-        EXEC_NAME: "RIG_EXEC_BINARY",
-        SSH_NAME: "RIG_SSH_BINARY",
-        INFRA_NAME: "RIG_INFRA_BINARY",
-        DOCKER_NAME: "RIG_DOCKER_BINARY",
-    }
-    env_name = env_names.get(name, "RIG_FS_BINARY")
-    override = os.getenv(env_name, "").strip()
+class RequestPermissionInput(BaseModel):
+    """Arguments of the capability request tool."""
+
+    capability: str = Field(
+        pattern=(
+            "^(read_workspace|read_external|write|exec|ssh|ssh_write|"
+            "ssh_exec|infra|docker)$"
+        ),
+        description=(
+            "Capability to ask for: read_workspace, read_external, write, "
+            "exec, ssh, ssh_write, ssh_exec, infra or docker."
+        ),
+    )
+    reason: str = Field(
+        min_length=1,
+        max_length=300,
+        description="One short sentence for the user explaining why it is needed.",
+    )
+    commands: list[str] = Field(
+        default_factory=list,
+        max_length=24,
+        description=(
+            "For exec only: bare binary names to add to the command allowlist. "
+            "Ignore this field for every other capability."
+        ),
+    )
+    ssh_host: str = Field(
+        default="",
+        description=(
+            "For ssh, ssh_write or ssh_exec: host name or address from the "
+            "user's SSH config, never user@host."
+        ),
+    )
+    ssh_user: str = Field(
+        default="", description="For SSH capabilities: remote login user."
+    )
+    ssh_port: int = Field(
+        default=22, description="For SSH capabilities: SSH port, usually 22."
+    )
+    ssh_workspace: str = Field(
+        default="",
+        description=(
+            "For SSH capabilities: absolute folder the tools may read on the "
+            "remote host, for example /home/deploy/app."
+        ),
+    )
+    ssh_identity_file: str = Field(
+        default="",
+        description=(
+            "For SSH capabilities: optional private key path on the agent "
+            "host. Leave empty to use ssh-agent and default keys."
+        ),
+    )
+    ssh_known_hosts: str = Field(
+        default="",
+        description=(
+            "For SSH capabilities: optional known_hosts path on the agent "
+            "host. Leave empty to use ~/.ssh/known_hosts."
+        ),
+    )
+
+
+def find_binary(name: str) -> Path | None:
+    """Locate one Rig tool binary in the repository checkout or on PATH."""
+    stem = name.removeprefix("rig-").replace("-", "_").upper()
+    override = os.getenv(f"RIG_{stem}_BINARY", "").strip()
     if override:
         binary = Path(override).expanduser()
         if binary.is_file() and os.access(binary, os.X_OK):
@@ -298,12 +378,11 @@ def _clip(text: str) -> str:
 async def _run(
     binary: Path,
     root: str,
-    command: str,
     flags: list[str],
     positional: list[str],
 ) -> tuple[dict[str, Any] | None, str | None]:
     """Run one read-only command; return parsed JSON or a model-facing error."""
-    argv = [str(binary), command, "--root", root, *flags, *positional]
+    argv = [str(binary), "--root", root, *flags, *positional]
     try:
         process = await asyncio.create_subprocess_exec(
             *argv,
@@ -312,7 +391,7 @@ async def _run(
             cwd=root,
         )
     except OSError as error:
-        return None, f"Error: could not start {TOOL_NAME}: {error}"
+        return None, f"Error: could not start {binary.name}: {error}"
 
     try:
         stdout, stderr = await asyncio.wait_for(
@@ -322,29 +401,28 @@ async def _run(
         process.kill()
         await process.wait()
         return None, (
-            f"Error: {command} timed out after {_timeout():g}s. "
+            f"Error: {binary.name} timed out after {_timeout():g}s. "
             "Narrow the path or the search."
         )
 
     if process.returncode != 0:
         detail = stderr.decode("utf-8", "replace").strip()
-        return None, f"Error: {detail or f'{TOOL_NAME} exited with code {process.returncode}'}"
+        return None, f"Error: {detail or f'{binary.name} exited with code {process.returncode}'}"
 
     try:
         return json.loads(stdout.decode("utf-8")), None
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
-        return None, f"Error: {TOOL_NAME} returned invalid output ({error})."
+        return None, f"Error: {binary.name} returned invalid output ({error})."
 
 
 async def _run_host(
     binary: Path,
     tool_name: str,
-    command: str,
     flags: list[str],
     positional: list[str],
 ) -> tuple[dict[str, Any] | None, str | None]:
     """Run one read-only inventory command that needs no workspace root."""
-    argv = [str(binary), command, *flags, *positional]
+    argv = [str(binary), *flags, *positional]
     try:
         process = await asyncio.create_subprocess_exec(
             *argv,
@@ -361,7 +439,7 @@ async def _run_host(
     except asyncio.TimeoutError:
         process.kill()
         await process.wait()
-        return None, f"Error: {command} timed out after {_timeout():g}s."
+        return None, f"Error: {tool_name} timed out after {_timeout():g}s."
 
     if process.returncode != 0:
         detail = stderr.decode("utf-8", "replace").strip()
@@ -394,12 +472,11 @@ def _ssh_flags(target: dict[str, Any]) -> list[str]:
 async def _run_ssh(
     binary: Path,
     target: dict[str, Any],
-    command: str,
     flags: list[str],
     positional: list[str],
 ) -> tuple[dict[str, Any] | None, str | None]:
     """Run one remote read-only command; return parsed JSON or an error."""
-    argv = [str(binary), command, *_ssh_flags(target), *flags, *positional]
+    argv = [str(binary), *_ssh_flags(target), *flags, *positional]
     try:
         process = await asyncio.create_subprocess_exec(
             *argv,
@@ -407,7 +484,7 @@ async def _run_ssh(
             stderr=asyncio.subprocess.PIPE,
         )
     except OSError as error:
-        return None, f"Error: could not start {SSH_NAME}: {error}"
+        return None, f"Error: could not start {binary.name}: {error}"
 
     try:
         stdout, stderr = await asyncio.wait_for(
@@ -417,18 +494,18 @@ async def _run_ssh(
         process.kill()
         await process.wait()
         return None, (
-            f"Error: {command} timed out while talking to the remote host. "
+            "Error: the remote tool timed out while talking to the host. "
             "Check the SSH target and try again."
         )
 
     if process.returncode != 0:
         detail = stderr.decode("utf-8", "replace").strip()
-        return None, f"Error: {detail or f'{SSH_NAME} exited with code {process.returncode}'}"
+        return None, f"Error: {detail or f'{binary.name} exited with code {process.returncode}'}"
 
     try:
         return json.loads(stdout.decode("utf-8")), None
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
-        return None, f"Error: {SSH_NAME} returned invalid output ({error})."
+        return None, f"Error: {binary.name} returned invalid output ({error})."
 
 
 async def _run_ssh_write(
@@ -437,10 +514,9 @@ async def _run_ssh_write(
     path: str,
     content: str,
 ) -> tuple[dict[str, Any] | None, str | None]:
-    """Write one remote file through rig-ssh; stdin carries the content."""
+    """Write one remote file through the SSH write tool; stdin carries the content."""
     argv = [
         str(binary),
-        "write",
         *_ssh_flags(target),
         "--max-bytes",
         str(MAX_WRITE_CHARS),
@@ -454,7 +530,7 @@ async def _run_ssh_write(
             stderr=asyncio.subprocess.PIPE,
         )
     except OSError as error:
-        return None, f"Error: could not start {SSH_NAME}: {error}"
+        return None, f"Error: could not start {binary.name}: {error}"
 
     try:
         stdout, stderr = await asyncio.wait_for(
@@ -468,12 +544,12 @@ async def _run_ssh_write(
 
     if process.returncode != 0:
         detail = stderr.decode("utf-8", "replace").strip()
-        return None, f"Error: {detail or f'{SSH_NAME} exited with code {process.returncode}'}"
+        return None, f"Error: {detail or f'{binary.name} exited with code {process.returncode}'}"
 
     try:
         return json.loads(stdout.decode("utf-8")), None
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
-        return None, f"Error: {SSH_NAME} returned invalid output ({error})."
+        return None, f"Error: {binary.name} returned invalid output ({error})."
 
 
 async def _run_write(
@@ -482,10 +558,9 @@ async def _run_write(
     path: str,
     content: str,
 ) -> tuple[dict[str, Any] | None, str | None]:
-    """Write one file through rig-fs; stdin carries the content."""
+    """Write one file through the workspace write tool; stdin carries the content."""
     argv = [
         str(binary),
-        "write",
         "--root",
         root,
         "--max-bytes",
@@ -501,7 +576,7 @@ async def _run_write(
             cwd=root,
         )
     except OSError as error:
-        return None, f"Error: could not start {TOOL_NAME}: {error}"
+        return None, f"Error: could not start {binary.name}: {error}"
 
     try:
         stdout, stderr = await asyncio.wait_for(
@@ -515,12 +590,12 @@ async def _run_write(
 
     if process.returncode != 0:
         detail = stderr.decode("utf-8", "replace").strip()
-        return None, f"Error: {detail or f'{TOOL_NAME} exited with code {process.returncode}'}"
+        return None, f"Error: {detail or f'{binary.name} exited with code {process.returncode}'}"
 
     try:
         return json.loads(stdout.decode("utf-8")), None
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
-        return None, f"Error: {TOOL_NAME} returned invalid output ({error})."
+        return None, f"Error: {binary.name} returned invalid output ({error})."
 
 
 def _format_list(data: dict[str, Any]) -> str:
@@ -611,16 +686,18 @@ SSH_HOST = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9.:-]{0,253}[A-Za-z0-9])?$")
 SSH_USER = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._-]{0,31}$")
 
 
-def ssh_target(permissions: dict[str, Any] | None) -> dict[str, Any] | None:
-    """The remote target after re-validating what the desktop sent.
+def saved_ssh_target(
+    permissions: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    """The saved target, even while its switch is off.
 
-    A malformed block, a partial target or a disabled switch yields None, so a
-    broken permissions file can never open an SSH connection.
+    The agent needs the target to build the SSH tools and to ask for access;
+    `ssh_target` still refuses to connect until the switch is on.
     """
     if not isinstance(permissions, dict):
         return None
     block = permissions.get("ssh")
-    if not isinstance(block, dict) or block.get("enabled") is not True:
+    if not isinstance(block, dict):
         return None
 
     host = block.get("host")
@@ -666,6 +743,20 @@ def ssh_target(permissions: dict[str, Any] | None) -> dict[str, Any] | None:
     }
 
 
+def ssh_target(permissions: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The remote target after re-validating what the desktop sent.
+
+    A malformed block, a partial target or a disabled switch yields None, so a
+    broken permissions file can never open an SSH connection.
+    """
+    if not isinstance(permissions, dict):
+        return None
+    block = permissions.get("ssh")
+    if not isinstance(block, dict) or block.get("enabled") is not True:
+        return None
+    return saved_ssh_target(permissions)
+
+
 async def check_ssh_target(
     target: dict[str, Any],
 ) -> tuple[dict[str, Any] | None, str | None]:
@@ -674,10 +765,10 @@ async def check_ssh_target(
     The check runs where the tools run, so the desktop never needs the remote
     key or known_hosts on its own machine.
     """
-    binary = find_binary(SSH_NAME)
+    binary = find_binary(SSH_CHECK_NAME)
     if binary is None:
-        return None, "rig-ssh is not built on the agent host."
-    return await _run_ssh(binary, target, "check", [], [])
+        return None, "the SSH check tool is not built on the agent host."
+    return await _run_ssh(binary, target, [], [])
 
 
 def infra_access(permissions: dict[str, Any] | None) -> tuple[bool, bool]:
@@ -694,6 +785,120 @@ def infra_access(permissions: dict[str, Any] | None) -> tuple[bool, bool]:
     return True, block.get("docker") is True
 
 
+PERMISSION_CAPABILITIES = {
+    "read_workspace",
+    "read_external",
+    "write",
+    "exec",
+    "ssh",
+    "ssh_write",
+    "ssh_exec",
+    "infra",
+    "docker",
+}
+
+
+def _permission_block(permissions: dict[str, Any], name: str) -> dict[str, Any]:
+    block = permissions.get(name)
+    if not isinstance(block, dict):
+        block = {}
+        permissions[name] = block
+    return block
+
+
+def grant_permission(
+    permissions: dict[str, Any] | None,
+    capability: str,
+    commands: list[str] | None = None,
+    ssh: dict[str, Any] | None = None,
+) -> str | None:
+    """Apply one accepted request to the run's permission view.
+
+    Returns a model-facing error when the request cannot be granted, otherwise
+    None. Only the current run is affected; the desktop owns permanent saves.
+    """
+    if not isinstance(permissions, dict):
+        return "Error: project permissions are unavailable."
+    if capability not in PERMISSION_CAPABILITIES:
+        return f"Error: unknown permission {capability!r}."
+
+    if capability == "read_workspace":
+        _permission_block(permissions, "read")["workspace"] = True
+    elif capability == "read_external":
+        _permission_block(permissions, "read")["external"] = True
+    elif capability == "write":
+        _permission_block(permissions, "write")["workspace"] = True
+    elif capability == "exec":
+        names: list[str] = []
+        for raw in commands or []:
+            name = normalize_command(raw)
+            if name and name not in names:
+                names.append(name)
+        if not names:
+            return (
+                "Error: an exec permission needs at least one bare command "
+                "name in `commands`."
+            )
+        block = _permission_block(permissions, "exec")
+        # exec_commands() returns nothing while `enabled` is false, so read the
+        # saved list directly: granting one command must not drop the commands
+        # the project already allowlisted.
+        existing: list[str] = []
+        for item in block.get("commands") or []:
+            name = normalize_command(item) if isinstance(item, str) else None
+            if name and name not in existing:
+                existing.append(name)
+        block["enabled"] = True
+        block["commands"] = [*existing, *[n for n in names if n not in existing]][
+            :24
+        ]
+    elif capability in ("ssh", "ssh_write", "ssh_exec"):
+        existing = permissions.get("ssh")
+        candidate = dict(existing) if isinstance(existing, dict) else {}
+        if isinstance(ssh, dict):
+            for key in ("host", "user", "workspace", "identityFile", "knownHosts"):
+                value = ssh.get(key)
+                if isinstance(value, str) and value.strip():
+                    candidate[key] = value.strip()
+            port = ssh.get("port")
+            if (
+                isinstance(port, int)
+                and not isinstance(port, bool)
+                and 1 <= port <= 65535
+            ):
+                candidate["port"] = port
+        target = saved_ssh_target({"ssh": candidate})
+        if target is None:
+            return (
+                "Error: no complete SSH target is saved. Pass ssh_host, "
+                "ssh_user and ssh_workspace to request_permission, or ask the "
+                "user to configure one in the Permissions panel first."
+            )
+        block = _permission_block(permissions, "ssh")
+        block.update(
+            {
+                "host": target["host"],
+                "port": target["port"],
+                "user": target["user"],
+                "workspace": target["workspace"],
+                "identityFile": target["identity"],
+                "knownHosts": target["known_hosts"],
+                "enabled": True,
+            }
+        )
+        if capability == "ssh_write":
+            block["write"] = True
+        if capability == "ssh_exec":
+            block["exec"] = True
+    elif capability == "infra":
+        _permission_block(permissions, "infra")["enabled"] = True
+    elif capability == "docker":
+        block = _permission_block(permissions, "infra")
+        block["enabled"] = True
+        block["docker"] = True
+    return None
+
+
 def validate_argv(argv: list[str], commands: list[str]) -> str | None:
     """Model-facing error for an unusable argv, or None."""
     if not argv:
@@ -703,7 +908,11 @@ def validate_argv(argv: list[str], commands: list[str]) -> str | None:
     name = argv[0]
     if name not in commands:
         allowed = ", ".join(commands) if commands else "none"
-        return f"Error: {name!r} is not in the project's command allowlist ({allowed})."
+        return (
+            f"Error: {name!r} is not in the project's command allowlist "
+            f"({allowed}). Call request_permission with capability 'exec' and "
+            f"commands [{name!r}] if it is needed."
+        )
     for arg in argv:
         if len(arg) > MAX_COMMAND_CHARS:
             return f"Error: one argument is longer than {MAX_COMMAND_CHARS} characters."
@@ -796,7 +1005,8 @@ def _format_overview(data: dict[str, Any]) -> str:
     memory = data.get("memory") or {}
     load = data.get("load") or {}
     lines = [
-        f"{data.get('hostname', '?')} · {data.get('os') or data.get('kernel', '?')}",
+        f"local host {data.get('hostname', '?')} · "
+        f"{data.get('os') or data.get('kernel', '?')}",
         f"kernel {data.get('kernel', '?')} · {data.get('arch', '?')}"
         + (" · container" if data.get("containerized") else ""),
         f"uptime {_format_duration(data.get('uptimeSeconds'))} · "
@@ -823,6 +1033,7 @@ def _format_resources(data: dict[str, Any]) -> str:
     cpu = data.get("cpu") or {}
     memory = data.get("memory") or {}
     lines = [
+        f"local host {data.get('hostname', '?')}",
         f"CPU {cpu.get('totalPercent', '?')}% total · "
         f"user {cpu.get('userPercent', '?')}% · "
         f"system {cpu.get('systemPercent', '?')}% · "
@@ -1091,40 +1302,53 @@ def build_workspace_tools(
 ) -> list[ToolSpec]:
     """Create the tools bound to one project folder.
 
-    `permissions` is the parsed `.rig/permissions.json`. Read tools follow the
-    read block, `write_file` exists only with `write.workspace`, and
-    `run_command` only when `exec.enabled` is true with a valid command list.
-    A complete `ssh` block adds the same tools for one remote workspace, with
-    its own write and exec switches. Returns an empty list when the project has
-    no usable folder or no tool binary is available. `approve` gates every write
-    and destructive call.
+    `permissions` is the parsed `.rig/permissions.json`. Tools whose capability
+    is disabled are still bound, but fail closed with a hint to call
+    `request_permission`; after the user allows the request, this same run
+    object is updated and the tool works. `request_permission` itself always
+    asks, regardless of the approval policy. `approve` gates every write and
+    destructive call.
     """
     if not directory:
         return []
 
-    workspace_read, external_read = read_permissions(permissions)
-    workspace_write = write_permissions(permissions)
-    commands = exec_commands(permissions)
-    remote = ssh_target(permissions)
-    infra_enabled, docker_enabled = infra_access(permissions)
+    if not isinstance(permissions, dict):
+        permissions = {}
 
     root = os.path.realpath(os.path.expanduser(directory))
     if not os.path.isdir(root):
         return []
 
-    fs_binary = find_binary(TOOL_NAME)
-    exec_binary = find_binary(EXEC_NAME) if commands else None
-    ssh_binary = find_binary(SSH_NAME) if remote else None
-    infra_binary = find_binary(INFRA_NAME) if infra_enabled else None
-    docker_binary = find_binary(DOCKER_NAME) if docker_enabled else None
-    if (
-        fs_binary is None
-        and exec_binary is None
-        and ssh_binary is None
-        and infra_binary is None
-        and docker_binary is None
-    ):
-        return []
+    fs_binaries = {
+        "list": find_binary(FS_LIST_NAME),
+        "read": find_binary(FS_READ_NAME),
+        "search": find_binary(FS_SEARCH_NAME),
+        "write": find_binary(FS_WRITE_NAME),
+    }
+    exec_binary = find_binary(EXEC_NAME)
+    ssh_binaries = {
+        "list": find_binary(SSH_LIST_NAME),
+        "read": find_binary(SSH_READ_NAME),
+        "search": find_binary(SSH_SEARCH_NAME),
+        "write": find_binary(SSH_WRITE_NAME),
+        "run": find_binary(SSH_RUN_NAME),
+    }
+    infra_binaries = {
+        key: find_binary(name) for key, name in INFRA_NAMES.items()
+    }
+    docker_binaries = {
+        key: find_binary(name) for key, name in DOCKER_NAMES.items()
+    }
+    fs_ready = all(binary is not None for binary in fs_binaries.values())
+    ssh_ready = bool(ssh_binaries) and all(
+        binary is not None for binary in ssh_binaries.values()
+    )
+    infra_ready = all(
+        binary is not None for binary in infra_binaries.values()
+    )
+    docker_ready = all(
+        binary is not None for binary in docker_binaries.values()
+    )
 
     specs: list[ToolSpec] = []
 
@@ -1157,14 +1381,257 @@ def build_workspace_tools(
             ToolSpec(tool=tool, risk=risk, summary=summary, preview=preview)
         )
 
-    if fs_binary is not None:
+    def permission_summary(
+        capability: str,
+        commands: list[str],
+        ssh: dict[str, Any] | None = None,
+    ) -> str:
+        if capability == "exec":
+            return "Allow commands: " + (", ".join(commands) or "(none)")
+        if capability in ("ssh", "ssh_write", "ssh_exec") and ssh:
+            verb = "writes to" if capability == "ssh_write" else "access"
+            return (
+                f"Allow SSH {verb} {ssh.get('user', '?')}@"
+                f"{ssh.get('host', '?')}:{ssh.get('workspace', '?')}"
+            )
+        return {
+            "read_workspace": "Allow workspace reads",
+            "read_external": "Allow reads outside the project",
+            "write": "Allow workspace writes",
+            "ssh": "Allow SSH access",
+            "ssh_write": "Allow remote SSH writes",
+            "ssh_exec": "Allow remote SSH commands",
+            "infra": "Allow host inventory",
+            "docker": "Allow Docker state",
+        }.get(capability, f"Allow {capability}")
+
+    async def request_permission(
+        capability: str,
+        reason: str,
+        commands: list[str] | None = None,
+        ssh_host: str = "",
+        ssh_user: str = "",
+        ssh_port: int = 22,
+        ssh_workspace: str = "",
+        ssh_identity_file: str = "",
+        ssh_known_hosts: str = "",
+    ) -> str:
+        """Ask the user for one disabled capability.
+
+        For SSH capabilities the model may propose the target itself: the
+        user sees it on the approval card and a permanent grant saves it to
+        `.rig/permissions.json` through desktop main.
+        """
+        if capability not in PERMISSION_CAPABILITIES:
+            return f"Error: unknown permission {capability!r}."
+
+        workspace_read, external_read = read_permissions(permissions)
+        infra_enabled, docker_enabled = infra_access(permissions)
+        if capability == "read_workspace" and workspace_read:
+            return "Workspace reads are already allowed."
+        if capability == "read_external" and external_read:
+            return "Reads outside the project are already allowed."
+        if capability == "write" and write_permissions(permissions):
+            return "Workspace writes are already allowed."
+        if capability == "infra" and infra_enabled:
+            return "Host inventory is already allowed."
+        if capability == "docker" and docker_enabled:
+            return "Docker state is already allowed."
+
+        has_ssh_fields = any(
+            (
+                ssh_host,
+                ssh_user,
+                ssh_workspace,
+                ssh_identity_file,
+                ssh_known_hosts,
+            )
+        )
+        requested_ssh: dict[str, Any] = {}
+        if has_ssh_fields:
+            requested_ssh = {
+                key: value
+                for key, value in {
+                    "host": ssh_host,
+                    "port": ssh_port,
+                    "user": ssh_user,
+                    "workspace": ssh_workspace,
+                    "identityFile": ssh_identity_file,
+                    "knownHosts": ssh_known_hosts,
+                }.items()
+                if value
+            }
+        if (
+            capability == "ssh"
+            and ssh_target(permissions) is not None
+            and not requested_ssh
+        ):
+            return "SSH access is already allowed."
+
+        wanted: list[str] = []
+        if capability == "exec":
+            for raw in commands or []:
+                name = normalize_command(raw)
+                if name and name not in wanted:
+                    wanted.append(name)
+            if not wanted:
+                return (
+                    "Error: an exec permission needs the bare command names "
+                    "you need in `commands`."
+                )
+            existing = exec_commands(permissions)
+            if all(name in existing for name in wanted):
+                return "Those commands are already allowed."
+        if capability in ("read_workspace", "read_external", "write"):
+            if not fs_ready:
+                return "Error: the workspace tools are not available on the agent host."
+        if capability == "exec" and exec_binary is None:
+            return "Error: the command tool is not available on the agent host."
+
+        ssh_candidate: dict[str, Any] | None = None
+        if capability in ("ssh", "ssh_write", "ssh_exec"):
+            block = permissions.get("ssh")
+            candidate = dict(block) if isinstance(block, dict) else {}
+            candidate.update(requested_ssh)
+            target = saved_ssh_target({"ssh": candidate})
+            if target is None:
+                return (
+                    "Error: no complete SSH target. Pass ssh_host, ssh_user "
+                    "and ssh_workspace (absolute remote folder) to "
+                    "request_permission; read ~/.ssh/config first if you need "
+                    "the user's host and identity file."
+                )
+            ssh_candidate = {
+                "host": target["host"],
+                "port": target["port"],
+                "user": target["user"],
+                "workspace": target["workspace"],
+                "identityFile": target["identity"],
+                "knownHosts": target["known_hosts"],
+            }
+            if not ssh_ready:
+                return "Error: the SSH tools are not available on the agent host."
+        if capability == "infra" and not infra_ready:
+            return "Error: the host inventory tools are not available on the agent host."
+        if capability == "docker" and not docker_ready:
+            return "Error: the Docker tools are not available on the agent host."
+        if approve is None:
+            return "Error: approvals are unavailable in this run."
+
+        permission: dict[str, Any] = {"capability": capability}
+        if wanted:
+            permission["commands"] = wanted
+        if ssh_candidate:
+            permission["ssh"] = ssh_candidate
+        request_args: dict[str, Any] = {"capability": capability, "reason": reason}
+        if wanted:
+            request_args["commands"] = wanted
+        if ssh_candidate:
+            request_args["ssh"] = ssh_candidate
+        summary = permission_summary(capability, wanted, ssh_candidate)
+        preview_body = reason
+        if ssh_candidate:
+            preview_body = (
+                f"{reason}\n\nTarget: {ssh_candidate['user']}@"
+                f"{ssh_candidate['host']}:{ssh_candidate['port']} "
+                f"workspace {ssh_candidate['workspace']}"
+            )
+            if ssh_candidate.get("identityFile"):
+                preview_body += f"\nKey: {ssh_candidate['identityFile']}"
+            if ssh_candidate.get("knownHosts"):
+                preview_body += f"\nKnown hosts: {ssh_candidate['knownHosts']}"
+        result = await approve(
+            tool="request_permission",
+            risk="write",
+            summary=summary,
+            args=request_args,
+            preview={
+                "kind": "text",
+                "title": summary,
+                "body": preview_body,
+            },
+            permission=permission,
+            force=True,
+        )
+        if result.get("decision") != "allow":
+            return (
+                "The user denied this permission request. Do not retry it "
+                "without a new request."
+            )
+
+        error = grant_permission(permissions, capability, wanted, ssh_candidate)
+        if error:
+            return error
+        scope = result.get("scope")
+        if scope == "forever":
+            return (
+                "Permission granted permanently and saved in the project. "
+                "Retry the tool that needed it."
+            )
+        return (
+            "Permission granted for this run. Retry the tool that needed it."
+        )
+
+    add(
+        StructuredTool.from_function(
+            coroutine=request_permission,
+            name="request_permission",
+            description=(
+                "Ask the user for a capability the project has not enabled. "
+                "Capabilities: read_workspace, read_external, write, exec, ssh, "
+                "ssh_write, ssh_exec, infra, docker. For exec, pass the exact "
+                "bare command names in commands. For SSH capabilities, pass "
+                "ssh_host, ssh_user and ssh_workspace (plus ssh_port, "
+                "ssh_identity_file, ssh_known_hosts when known); read "
+                "~/.ssh/config first if reads outside the project are allowed. "
+                "The user can allow it for this run or permanently. Use this "
+                "instead of guessing or changing settings by hand, then retry "
+                "the blocked tool."
+            ),
+            args_schema=RequestPermissionInput,
+        ),
+        "write",
+        lambda args: permission_summary(
+            str(args.get("capability", "?")),
+            [str(item) for item in args.get("commands", [])],
+            {
+                "host": args.get("ssh_host"),
+                "port": args.get("ssh_port"),
+                "user": args.get("ssh_user"),
+                "workspace": args.get("ssh_workspace"),
+                "identityFile": args.get("ssh_identity_file"),
+                "knownHosts": args.get("ssh_known_hosts"),
+            }
+            if args.get("ssh_host")
+            else None,
+        ),
+        lambda args: {
+            "kind": "text",
+            "title": permission_summary(
+                str(args.get("capability", "?")),
+                [str(item) for item in args.get("commands", [])],
+            ),
+            "body": str(args.get("reason", "")),
+        },
+    )
+
+    if fs_ready:
+
+        def require_workspace_read() -> tuple[bool, bool]:
+            workspace, external = read_permissions(permissions)
+            if not workspace:
+                raise ToolException(
+                    "Workspace reads are disabled. Call request_permission with "
+                    "capability 'read_workspace' and retry."
+                )
+            return workspace, external
 
         async def list_directory(path: str = ".", depth: int = 1) -> str:
             """List files and folders in the project workspace."""
+            require_workspace_read()
             data, error = await _run(
-                fs_binary,
+                fs_binaries["list"],
                 root,
-                "list",
                 ["--depth", str(depth)],
                 [path],
             )
@@ -1172,6 +1639,12 @@ def build_workspace_tools(
 
         async def read_file(path: str, offset: int = 1, limit: int = 400) -> str:
             """Read UTF-8 text from a file in the project workspace."""
+            workspace_read, external_read = read_permissions(permissions)
+            if not workspace_read and not external_read:
+                raise ToolException(
+                    "File reads are disabled. Call request_permission with "
+                    "capability 'read_workspace' or 'read_external' and retry."
+                )
             flags = [
                 "--offset",
                 str(offset),
@@ -1181,7 +1654,9 @@ def build_workspace_tools(
             ]
             if external_read:
                 flags.append("--allow-external")
-            data, error = await _run(fs_binary, root, "read", flags, [path])
+            data, error = await _run(
+                fs_binaries["read"], root, flags, [path]
+            )
             return error or _clip(_format_read(data or {}))
 
         async def search_workspace(
@@ -1192,6 +1667,7 @@ def build_workspace_tools(
             case_sensitive: bool = False,
         ) -> str:
             """Search text files in the project workspace."""
+            require_workspace_read()
             flags = ["--max", "50"]
             if glob:
                 flags.extend(["--glob", glob])
@@ -1200,12 +1676,17 @@ def build_workspace_tools(
             if case_sensitive:
                 flags.append("--case-sensitive")
             data, error = await _run(
-                fs_binary, root, "search", flags, [query, path]
+                fs_binaries["search"], root, flags, [query, path]
             )
             return error or _clip(_format_search(data or {}))
 
         async def write_file(path: str, content: str) -> str:
             """Create or replace one UTF-8 file inside the workspace."""
+            if not write_permissions(permissions):
+                raise ToolException(
+                    "Workspace writes are disabled. Call request_permission "
+                    "with capability 'write' and retry."
+                )
             if len(content) > MAX_WRITE_CHARS:
                 return f"Error: content is limited to {MAX_WRITE_CHARS} characters."
             if "\x00" in content:
@@ -1217,11 +1698,10 @@ def build_workspace_tools(
                 return "Error: the path must stay inside the project workspace."
 
             existing: dict[str, Any] | None = None
-            if workspace_read:
+            if read_permissions(permissions)[0]:
                 existing, _ = await _run(
-                    fs_binary,
+                    fs_binaries["read"],
                     root,
-                    "read",
                     [
                         "--offset",
                         "1",
@@ -1240,7 +1720,9 @@ def build_workspace_tools(
                 preview,
             )
 
-            data, error = await _run_write(fs_binary, root, path, content)
+            data, error = await _run_write(
+                fs_binaries["write"], root, path, content
+            )
             if error:
                 return error
             result = data or {}
@@ -1250,94 +1732,100 @@ def build_workspace_tools(
                 f"({result.get('bytes', len(content.encode('utf-8')))} bytes)."
             )
 
-        if workspace_read:
-            add(
-                StructuredTool.from_function(
-                    coroutine=list_directory,
-                    name="list_directory",
-                    description=(
-                        "List files and folders inside the project workspace. "
-                        "Use it before asking the user what the project "
-                        "contains. Paths are relative to the project root; "
-                        "read-only."
-                    ),
-                    args_schema=ListDirectoryInput,
+        add(
+            StructuredTool.from_function(
+                coroutine=list_directory,
+                name="list_directory",
+                description=(
+                    "List files and folders inside the project workspace. "
+                    "Paths are relative to the project root; read-only. If "
+                    "workspace reads are disabled, call request_permission "
+                    "with capability 'read_workspace' first."
                 ),
-                "read",
-                lambda args: "list_directory",
-                lambda args: None,
-            )
+                args_schema=ListDirectoryInput,
+            ),
+            "read",
+            lambda args: "list_directory",
+            lambda args: None,
+        )
 
-        if workspace_read or external_read:
-            description = (
-                "Read UTF-8 text from one file. Large files are read in line "
-                "ranges. Read-only; secret files such as .env are refused."
-            )
-            if external_read:
-                description += (
-                    " External reads are allowed: the path may be absolute or "
-                    "point outside the project root."
+        add(
+            StructuredTool.from_function(
+                coroutine=read_file,
+                name="read_file",
+                description=(
+                    "Read UTF-8 text from one file. Large files are read in "
+                    "line ranges. Read-only; secret files such as .env are "
+                    "refused. If reads are disabled, call request_permission "
+                    "with capability 'read_workspace' or 'read_external'."
+                ),
+                args_schema=ReadFileInput,
+            ),
+            "read",
+            lambda args: f"read_file {args.get('path', '?')}",
+            lambda args: None,
+        )
+
+        add(
+            StructuredTool.from_function(
+                coroutine=search_workspace,
+                name="search_workspace",
+                description=(
+                    "Search text files in the project workspace and return "
+                    "matching lines with paths and line numbers. Read-only. If "
+                    "workspace reads are disabled, call request_permission "
+                    "with capability 'read_workspace' first."
+                ),
+                args_schema=SearchWorkspaceInput,
+            ),
+            "read",
+            lambda args: f"search_workspace {args.get('query', '?')}",
+            lambda args: None,
+        )
+
+        add(
+            StructuredTool.from_function(
+                coroutine=write_file,
+                name="write_file",
+                description=(
+                    "Create or replace one UTF-8 file inside the project "
+                    "workspace. The user approves each write before it runs. "
+                    "Parent folders must exist, and secret files or paths "
+                    "outside the project are refused. If writes are disabled, "
+                    "call request_permission with capability 'write' first."
+                ),
+                args_schema=WriteFileInput,
+            ),
+            "write",
+            lambda args: f"write_file {args.get('path', '?')}",
+            lambda args: _write_preview(
+                str(args.get("path", "?")),
+                str(args.get("content", "")),
+                None,
+            ),
+        )
+
+    def ssh_host_label() -> str:
+        target = saved_ssh_target(permissions)
+        return target["host"] if target else "remote host"
+
+    if ssh_ready:
+
+        async def require_ssh() -> dict[str, Any]:
+            target = ssh_target(permissions)
+            if target is None:
+                raise ToolException(
+                    "SSH access is disabled. Call request_permission with "
+                    "capability 'ssh' and retry."
                 )
-            elif not workspace_read:
-                description += " Only absolute paths outside the project work."
-            add(
-                StructuredTool.from_function(
-                    coroutine=read_file,
-                    name="read_file",
-                    description=description,
-                    args_schema=ReadFileInput,
-                ),
-                "read",
-                lambda args: f"read_file {args.get('path', '?')}",
-                lambda args: None,
-            )
-
-        if workspace_read:
-            add(
-                StructuredTool.from_function(
-                    coroutine=search_workspace,
-                    name="search_workspace",
-                    description=(
-                        "Search text files in the project workspace and return "
-                        "matching lines with paths and line numbers. Read-only."
-                    ),
-                    args_schema=SearchWorkspaceInput,
-                ),
-                "read",
-                lambda args: f"search_workspace {args.get('query', '?')}",
-                lambda args: None,
-            )
-
-        if workspace_write:
-            add(
-                StructuredTool.from_function(
-                    coroutine=write_file,
-                    name="write_file",
-                    description=(
-                        "Create or replace one UTF-8 file inside the project "
-                        "workspace. The user approves each write before it "
-                        "runs. Parent folders must exist, and secret files or "
-                        "paths outside the project are refused."
-                    ),
-                    args_schema=WriteFileInput,
-                ),
-                "write",
-                lambda args: f"write_file {args.get('path', '?')}",
-                lambda args: _write_preview(
-                    str(args.get("path", "?")),
-                    str(args.get("content", "")),
-                    None,
-                ),
-            )
-
-    if ssh_binary is not None and remote is not None:
+            return target
 
         async def ssh_list_directory(path: str = ".", depth: int = 1) -> str:
             """List files and folders in the remote SSH workspace."""
+            remote = await require_ssh()
             data, error = await _run_ssh(
-                ssh_binary,
+                ssh_binaries["list"],
                 remote,
-                "list",
                 ["--depth", str(depth)],
                 [path],
             )
@@ -1345,10 +1833,10 @@ def build_workspace_tools(
 
         async def ssh_read_file(path: str, offset: int = 1, limit: int = 400) -> str:
             """Read UTF-8 text from one file on the remote SSH host."""
+            remote = await require_ssh()
             data, error = await _run_ssh(
-                ssh_binary,
+                ssh_binaries["read"],
                 remote,
-                "read",
                 ["--offset", str(offset), "--limit", str(limit)],
                 [path],
             )
@@ -1362,6 +1850,7 @@ def build_workspace_tools(
             case_sensitive: bool = False,
         ) -> str:
             """Search text files in the remote SSH workspace."""
+            remote = await require_ssh()
             flags = ["--max", "50"]
             if glob:
                 flags.extend(["--glob", glob])
@@ -1370,12 +1859,18 @@ def build_workspace_tools(
             if case_sensitive:
                 flags.append("--case-sensitive")
             data, error = await _run_ssh(
-                ssh_binary, remote, "search", flags, [query, path]
+                ssh_binaries["search"], remote, flags, [query, path]
             )
             return error or _clip(_format_search(data or {}))
 
         async def ssh_write_file(path: str, content: str) -> str:
             """Create or replace one UTF-8 file on the remote SSH host."""
+            remote = await require_ssh()
+            if not remote.get("write"):
+                raise ToolException(
+                    "Remote SSH writes are disabled. Call request_permission "
+                    "with capability 'ssh_write' and retry."
+                )
             if len(content) > MAX_WRITE_CHARS:
                 return f"Error: content is limited to {MAX_WRITE_CHARS} characters."
             if "\x00" in content:
@@ -1388,9 +1883,8 @@ def build_workspace_tools(
 
             existing: dict[str, Any] | None = None
             existing, _ = await _run_ssh(
-                ssh_binary,
+                ssh_binaries["read"],
                 remote,
-                "read",
                 ["--offset", "1", "--limit", "2000"],
                 [path],
             )
@@ -1403,7 +1897,9 @@ def build_workspace_tools(
                 preview,
             )
 
-            data, error = await _run_ssh_write(ssh_binary, remote, path, content)
+            data, error = await _run_ssh_write(
+                ssh_binaries["write"], remote, path, content
+            )
             if error:
                 return error
             result = data or {}
@@ -1426,7 +1922,7 @@ def build_workspace_tools(
                 args_schema=ListDirectoryInput,
             ),
             "read",
-            lambda args: f"ssh_list_directory {remote['host']}",
+            lambda args: f"ssh_list_directory {ssh_host_label()}",
             lambda args: None,
         )
         add(
@@ -1440,7 +1936,7 @@ def build_workspace_tools(
                 args_schema=ReadFileInput,
             ),
             "read",
-            lambda args: f"ssh_read_file {remote['host']}:{args.get('path', '?')}",
+            lambda args: f"ssh_read_file {ssh_host_label()}:{args.get('path', '?')}",
             lambda args: None,
         )
         add(
@@ -1455,231 +1951,257 @@ def build_workspace_tools(
                 args_schema=SearchWorkspaceInput,
             ),
             "read",
-            lambda args: f"ssh_search_workspace {remote['host']}:{args.get('query', '?')}",
+            lambda args: f"ssh_search_workspace {ssh_host_label()}:{args.get('query', '?')}",
             lambda args: None,
         )
 
-        if remote.get("write"):
-            add(
-                StructuredTool.from_function(
-                    coroutine=ssh_write_file,
-                    name="ssh_write_file",
-                    description=(
-                        "Create or replace one UTF-8 file on the configured "
-                        "remote host over SSH. The user approves each remote "
-                        "write before it runs; paths outside the remote "
-                        "workspace and secret files are refused."
-                    ),
-                    args_schema=WriteFileInput,
+        add(
+            StructuredTool.from_function(
+                coroutine=ssh_write_file,
+                name="ssh_write_file",
+                description=(
+                    "Create or replace one UTF-8 file on the configured "
+                    "remote host over SSH. The user approves each remote "
+                    "write before it runs; paths outside the remote "
+                    "workspace and secret files are refused. If remote writes "
+                    "are disabled, call request_permission with capability "
+                    "'ssh_write' first."
                 ),
-                "write",
-                lambda args: f"ssh_write_file {remote['host']}:{args.get('path', '?')}",
-                lambda args: _write_preview(
-                    str(args.get("path", "?")),
-                    str(args.get("content", "")),
-                    None,
-                ),
-            )
+                args_schema=WriteFileInput,
+            ),
+            "write",
+            lambda args: f"ssh_write_file {ssh_host_label()}:{args.get('path', '?')}",
+            lambda args: _write_preview(
+                str(args.get("path", "?")),
+                str(args.get("content", "")),
+                None,
+            ),
+        )
 
-        if remote.get("exec") and commands:
-
-            async def ssh_run_command(
-                argv: list[str], timeout_seconds: int = 60
-            ) -> str:
-                """Run one allowlisted command on the remote SSH host."""
-                problem = validate_argv(argv, commands)
-                if problem:
-                    return problem
-
-                summary = command_summary(argv)
-                await gate(
-                    "ssh_run_command",
-                    "destructive",
-                    {
-                        "argv": argv,
-                        "timeout_seconds": timeout_seconds,
-                        "host": remote["host"],
-                    },
-                    f"ssh_run_command {remote['user']}@{remote['host']}: {summary}",
-                    {
-                        "kind": "text",
-                        "title": f"Remote command on {remote['host']}",
-                        "body": f"$ {summary}",
-                    },
+        async def ssh_run_command(
+            argv: list[str], timeout_seconds: int = 60
+        ) -> str:
+            """Run one allowlisted command on the remote SSH host."""
+            remote = await require_ssh()
+            if not remote.get("exec"):
+                raise ToolException(
+                    "Remote SSH commands are disabled. Call request_permission "
+                    "with capability 'ssh_exec' and retry."
                 )
-
-                artifact_id = str(uuid.uuid4())
-                stdout_parts: list[str] = []
-                stderr_parts: list[str] = []
-                exit_info: dict[str, Any] | None = None
-
-                process = await asyncio.create_subprocess_exec(
-                    str(ssh_binary),
-                    "run",
-                    *_ssh_flags(remote),
-                    "--allow",
-                    ",".join(commands),
-                    "--timeout",
-                    f"{timeout_seconds}s",
-                    "--max-bytes",
-                    str(MAX_ARTIFACT_CHARS),
-                    "--stream",
-                    "--",
-                    *argv,
-                    stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.PIPE,
-                    limit=1 << 20,
+            commands = exec_commands(permissions)
+            if not commands:
+                raise ToolException(
+                    "No commands are allowlisted. Call request_permission with "
+                    "capability 'exec' and the bare command names you need."
                 )
+            problem = validate_argv(argv, commands)
+            if problem:
+                return problem
 
-                try:
-                    assert process.stdout is not None
-                    while True:
-                        line = await process.stdout.readline()
-                        if not line:
-                            break
-                        try:
-                            event = json.loads(line.decode("utf-8", "replace"))
-                        except json.JSONDecodeError:
-                            continue
-                        kind = event.get("type")
-                        if kind == "output":
-                            delta = str(event.get("data", ""))
-                            stream_name = (
-                                "stderr"
-                                if event.get("stream") == "stderr"
-                                else "stdout"
-                            )
-                            target = (
-                                stderr_parts
-                                if stream_name == "stderr"
-                                else stdout_parts
-                            )
-                            if sum(len(part) for part in target) < MAX_ARTIFACT_CHARS:
-                                target.append(delta)
-                            if emit is not None:
-                                emit(
-                                    {
-                                        "type": "tool_output",
-                                        "name": "ssh_run_command",
-                                        "stream": stream_name,
-                                        "delta": delta,
-                                    }
-                                )
-                        elif kind == "exit":
-                            exit_info = event
-
-                    assert process.stderr is not None
-                    service_error = (
-                        await process.stderr.read()
-                    ).decode("utf-8", "replace").strip()
-                    await process.wait()
-                finally:
-                    if process.returncode is None:
-                        process.kill()
-                        await process.wait()
-
-                stdout_text, stdout_truncated = _clip_artifact(
-                    "".join(stdout_parts)
-                )
-                stderr_text, stderr_truncated = _clip_artifact(
-                    "".join(stderr_parts)
-                )
-                truncated = stdout_truncated or stderr_truncated
-
-                if exit_info is None:
-                    detail = service_error or "rig-ssh produced no exit line."
-                    return f"Error: could not run {summary} on {remote['host']}: {detail}"
-
-                exit_code = int(exit_info.get("exitCode", 0))
-                timed_out = bool(exit_info.get("timedOut"))
-                duration = int(exit_info.get("durationMs", 0))
-                truncated = truncated or bool(exit_info.get("truncated"))
-
-                if stdout_text or stderr_text:
-                    content, clipped = _clip_artifact(
-                        "\n".join(
-                            part
-                            for part in (
-                                stdout_text,
-                                f"[stderr]\n{stderr_text}" if stderr_text else "",
-                            )
-                            if part
-                        )
-                    )
-                    truncated = truncated or clipped
-                    if emit is not None and run_id:
-                        emit(
-                            {
-                                "type": "artifact",
-                                "artifact": {
-                                    "id": artifact_id,
-                                    "runId": run_id,
-                                    "kind": "command_output",
-                                    "title": (
-                                        f"ssh_run_command on {remote['host']}: "
-                                        f"{summary}"
-                                    ),
-                                    "content": content,
-                                    "truncated": truncated,
-                                    "createdAt": int(time.time() * 1000),
-                                },
-                            }
-                        )
-
-                header = [
-                    f"$ {remote['user']}@{remote['host']}: {summary}",
-                    f"exit {exit_code} · {duration} ms"
-                    + (" · timed out" if timed_out else "")
-                    + (" · output truncated" if truncated else ""),
-                ]
-                if stdout_text or stderr_text:
-                    header.append(f"Full output saved to artifact {artifact_id}.")
-                body = []
-                if stdout_text:
-                    body.append(_clip(stdout_text))
-                if stderr_text:
-                    body.append("[stderr]\n" + _clip(stderr_text))
-                if not body:
-                    body.append("(no output)")
-                return "\n".join(header + body)
-
-            add(
-                StructuredTool.from_function(
-                    coroutine=ssh_run_command,
-                    name="ssh_run_command",
-                    description=(
-                        "Run one command from the project allowlist on the "
-                        "configured remote SSH host. Pass argv as separate "
-                        "strings, never a shell line. There is no stdin or PTY; "
-                        "the working directory is the remote workspace. The "
-                        "user approves each remote command before it runs."
-                    ),
-                    args_schema=RunCommandInput,
-                ),
+            summary = command_summary(argv)
+            await gate(
+                "ssh_run_command",
                 "destructive",
-                lambda args: (
-                    f"ssh_run_command {remote['host']} "
-                    f"{command_summary([str(item) for item in args.get('argv', [])])}"
-                ),
-                lambda args: {
+                {
+                    "argv": argv,
+                    "timeout_seconds": timeout_seconds,
+                    "host": remote["host"],
+                },
+                f"ssh_run_command {remote['user']}@{remote['host']}: {summary}",
+                {
                     "kind": "text",
                     "title": f"Remote command on {remote['host']}",
-                    "body": "$ "
-                    + command_summary(
-                        [str(item) for item in args.get("argv", [])]
-                    ),
+                    "body": f"$ {summary}",
                 },
             )
 
-    if exec_binary is not None and commands:
+            artifact_id = str(uuid.uuid4())
+            stdout_parts: list[str] = []
+            stderr_parts: list[str] = []
+            exit_info: dict[str, Any] | None = None
+
+            process = await asyncio.create_subprocess_exec(
+                str(ssh_binaries["run"]),
+                *_ssh_flags(remote),
+                "--allow",
+                ",".join(commands),
+                "--timeout",
+                f"{timeout_seconds}s",
+                "--max-bytes",
+                str(MAX_ARTIFACT_CHARS),
+                "--stream",
+                "--",
+                *argv,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                limit=1 << 20,
+            )
+
+            try:
+                assert process.stdout is not None
+                while True:
+                    line = await process.stdout.readline()
+                    if not line:
+                        break
+                    try:
+                        event = json.loads(line.decode("utf-8", "replace"))
+                    except json.JSONDecodeError:
+                        continue
+                    kind = event.get("type")
+                    if kind == "output":
+                        delta = str(event.get("data", ""))
+                        stream_name = (
+                            "stderr"
+                            if event.get("stream") == "stderr"
+                            else "stdout"
+                        )
+                        target = (
+                            stderr_parts
+                            if stream_name == "stderr"
+                            else stdout_parts
+                        )
+                        if sum(len(part) for part in target) < MAX_ARTIFACT_CHARS:
+                            target.append(delta)
+                        if emit is not None:
+                            emit(
+                                {
+                                    "type": "tool_output",
+                                    "name": "ssh_run_command",
+                                    "stream": stream_name,
+                                    "delta": delta,
+                                }
+                            )
+                    elif kind == "exit":
+                        exit_info = event
+
+                assert process.stderr is not None
+                service_error = (
+                    await process.stderr.read()
+                ).decode("utf-8", "replace").strip()
+                await process.wait()
+            finally:
+                if process.returncode is None:
+                    process.kill()
+                    await process.wait()
+
+            stdout_text, stdout_truncated = _clip_artifact(
+                "".join(stdout_parts)
+            )
+            stderr_text, stderr_truncated = _clip_artifact(
+                "".join(stderr_parts)
+            )
+            truncated = stdout_truncated or stderr_truncated
+
+            if exit_info is None:
+                detail = service_error or "the SSH command tool produced no exit line."
+                return f"Error: could not run {summary} on {remote['host']}: {detail}"
+
+            exit_code = int(exit_info.get("exitCode", 0))
+            timed_out = bool(exit_info.get("timedOut"))
+            duration = int(exit_info.get("durationMs", 0))
+            truncated = truncated or bool(exit_info.get("truncated"))
+
+            if stdout_text or stderr_text:
+                content, clipped = _clip_artifact(
+                    "\n".join(
+                        part
+                        for part in (
+                            stdout_text,
+                            f"[stderr]\n{stderr_text}" if stderr_text else "",
+                        )
+                        if part
+                    )
+                )
+                truncated = truncated or clipped
+                if emit is not None and run_id:
+                    emit(
+                        {
+                            "type": "artifact",
+                            "artifact": {
+                                "id": artifact_id,
+                                "runId": run_id,
+                                "kind": "command_output",
+                                "title": (
+                                    f"ssh_run_command on {remote['host']}: "
+                                    f"{summary}"
+                                ),
+                                "content": content,
+                                "truncated": truncated,
+                                "createdAt": int(time.time() * 1000),
+                            },
+                        }
+                    )
+
+            header = [
+                f"$ {remote['user']}@{remote['host']}: {summary}",
+                f"exit {exit_code} · {duration} ms"
+                + (" · timed out" if timed_out else "")
+                + (" · output truncated" if truncated else ""),
+            ]
+            if stdout_text or stderr_text:
+                header.append(f"Full output saved to artifact {artifact_id}.")
+            body = []
+            if stdout_text:
+                body.append(_clip(stdout_text))
+            if stderr_text:
+                body.append("[stderr]\n" + _clip(stderr_text))
+            if not body:
+                body.append("(no output)")
+            return "\n".join(header + body)
+
+        add(
+            StructuredTool.from_function(
+                coroutine=ssh_run_command,
+                name="ssh_run_command",
+                description=(
+                    "Run one command from the project allowlist on the "
+                    "configured remote SSH host. Pass argv as separate "
+                    "strings, never a shell line. There is no stdin or PTY; "
+                    "the working directory is the remote workspace. sudo is "
+                    "allowed only when it needs no password (-n). The "
+                    "user approves each remote command before it runs. If "
+                    "remote commands or the command are not enabled, call "
+                    "request_permission first."
+                ),
+                args_schema=RunCommandInput,
+            ),
+            "destructive",
+            lambda args: (
+                f"ssh_run_command {ssh_host_label()} "
+                f"{command_summary([str(item) for item in args.get('argv', [])])}"
+            ),
+            lambda args: {
+                "kind": "text",
+                "title": f"Remote command on {ssh_host_label()}",
+                "body": "$ "
+                + command_summary(
+                    [str(item) for item in args.get("argv", [])]
+                ),
+            },
+        )
+
+    if exec_binary is not None:
 
         async def run_command(
             argv: list[str], timeout_seconds: int = 60
         ) -> str:
             """Run one allowlisted command without a shell."""
+            commands = exec_commands(permissions)
+            if not commands:
+                raise ToolException(
+                    "No commands are allowlisted. Call request_permission with "
+                    "capability 'exec' and the bare command names you need."
+                )
             problem = validate_argv(argv, commands)
             if problem:
                 return problem
+
+            if argv and argv[0] == "sudo":
+                return (
+                    "Error: sudo is only available through ssh_run_command, "
+                    "and only when the remote host allows it without a "
+                    "password prompt."
+                )
 
             await gate(
                 "run_command",
@@ -1700,7 +2222,6 @@ def build_workspace_tools(
 
             process = await asyncio.create_subprocess_exec(
                 str(exec_binary),
-                "run",
                 "--root",
                 root,
                 "--allow",
@@ -1766,7 +2287,7 @@ def build_workspace_tools(
             truncated = stdout_truncated or stderr_truncated
 
             if exit_info is None:
-                detail = service_error or "rig-exec produced no exit line."
+                detail = service_error or "the command tool produced no exit line."
                 return f"Error: could not run {command_summary(argv)}: {detail}"
 
             exit_code = int(exit_info.get("exitCode", 0))
@@ -1844,35 +2365,51 @@ def build_workspace_tools(
             },
         )
 
-    if infra_binary is not None:
+    if infra_ready:
+
+        def require_infra(docker: bool = False) -> None:
+            enabled, docker_enabled = infra_access(permissions)
+            if not enabled:
+                raise ToolException(
+                    "Host inventory is disabled. Call request_permission with "
+                    "capability 'infra' and retry."
+                )
+            if docker and not docker_enabled:
+                raise ToolException(
+                    "Docker state is disabled. Call request_permission with "
+                    "capability 'docker' and retry."
+                )
 
         async def infra_overview() -> str:
             """Report hostname, OS, CPU and memory of the local host."""
+            require_infra()
             data, error = await _run_host(
-                infra_binary, INFRA_NAME, "overview", [], []
+                infra_binaries["overview"], INFRA_NAMES["overview"], [], []
             )
             return error or _clip(_format_overview(data or {}))
 
         async def infra_resources() -> str:
             """Report live CPU, memory and disk usage on the local host."""
+            require_infra()
             data, error = await _run_host(
-                infra_binary, INFRA_NAME, "resources", [], []
+                infra_binaries["resources"], INFRA_NAMES["resources"], [], []
             )
             return error or _clip(_format_resources(data or {}))
 
         async def infra_network() -> str:
             """List local network interfaces, addresses, routes and DNS."""
+            require_infra()
             data, error = await _run_host(
-                infra_binary, INFRA_NAME, "network", [], []
+                infra_binaries["network"], INFRA_NAMES["network"], [], []
             )
             return error or _clip(_format_network(data or {}))
 
         async def infra_ports(max: int = 200) -> str:
             """List listening sockets and the processes that own them."""
+            require_infra()
             data, error = await _run_host(
-                infra_binary,
-                INFRA_NAME,
-                "ports",
+                infra_binaries["ports"],
+                INFRA_NAMES["ports"],
                 ["--max", str(max)],
                 [],
             )
@@ -1880,10 +2417,10 @@ def build_workspace_tools(
 
         async def infra_processes(limit: int = 15, sort: str = "rss") -> str:
             """Show the top local processes by memory or CPU time."""
+            require_infra()
             data, error = await _run_host(
-                infra_binary,
-                INFRA_NAME,
-                "processes",
+                infra_binaries["processes"],
+                INFRA_NAMES["processes"],
                 ["--limit", str(limit), "--sort", sort],
                 [],
             )
@@ -1891,8 +2428,9 @@ def build_workspace_tools(
 
         async def infra_services() -> str:
             """List systemd services and their state on the local host."""
+            require_infra()
             data, error = await _run_host(
-                infra_binary, INFRA_NAME, "services", [], []
+                infra_binaries["services"], INFRA_NAMES["services"], [], []
             )
             return error or _clip(_format_services(data or {}))
 
@@ -1980,12 +2518,26 @@ def build_workspace_tools(
             lambda args: None,
         )
 
-    if docker_binary is not None:
+    if docker_ready:
+
+        def require_docker() -> None:
+            enabled, docker_enabled = infra_access(permissions)
+            if not enabled:
+                raise ToolException(
+                    "Host inventory is disabled. Call request_permission with "
+                    "capability 'infra' and retry."
+                )
+            if not docker_enabled:
+                raise ToolException(
+                    "Docker state is disabled. Call request_permission with "
+                    "capability 'docker' and retry."
+                )
 
         async def docker_overview() -> str:
             """Report Docker daemon version and container counts."""
+            require_docker()
             data, error = await _run_host(
-                docker_binary, DOCKER_NAME, "overview", [], []
+                docker_binaries["overview"], DOCKER_NAMES["overview"], [], []
             )
             if error:
                 return error
@@ -2008,20 +2560,28 @@ def build_workspace_tools(
             limit: int = 100,
         ) -> str:
             """List Docker containers with state, health, image and ports."""
+            require_docker()
             flags = ["--limit", str(limit)]
             if all:
                 flags.append("--all")
             if project:
                 flags.extend(["--project", project])
             data, error = await _run_host(
-                docker_binary, DOCKER_NAME, "containers", flags, []
+                docker_binaries["containers"],
+                DOCKER_NAMES["containers"],
+                flags,
+                [],
             )
             return error or _clip(_format_containers(data or {}))
 
         async def docker_inspect(container: str) -> str:
             """Show one container's state, mounts, networks and port bindings."""
+            require_docker()
             data, error = await _run_host(
-                docker_binary, DOCKER_NAME, "inspect", [], [container]
+                docker_binaries["inspect"],
+                DOCKER_NAMES["inspect"],
+                [],
+                [container],
             )
             return error or _clip(_format_inspect(data or {}))
 
@@ -2031,28 +2591,36 @@ def build_workspace_tools(
             timestamps: bool = False,
         ) -> str:
             """Read the last log lines of one container."""
+            require_docker()
             flags = ["--tail", str(tail)]
             if timestamps:
                 flags.append("--timestamps")
             data, error = await _run_host(
-                docker_binary, DOCKER_NAME, "logs", flags, [container]
+                docker_binaries["logs"],
+                DOCKER_NAMES["logs"],
+                flags,
+                [container],
             )
             return error or _clip(_format_logs(data or {}))
 
         async def docker_stats(container: str | None = None) -> str:
             """Snapshot CPU, memory, network and block I/O of containers."""
+            require_docker()
             positional = [container] if container else []
             data, error = await _run_host(
-                docker_binary, DOCKER_NAME, "stats", [], positional
+                docker_binaries["stats"],
+                DOCKER_NAMES["stats"],
+                [],
+                positional,
             )
             return error or _clip(_format_stats(data))
 
         async def docker_images(limit: int = 100) -> str:
             """List local Docker images with tags, size and age."""
+            require_docker()
             data, error = await _run_host(
-                docker_binary,
-                DOCKER_NAME,
-                "images",
+                docker_binaries["images"],
+                DOCKER_NAMES["images"],
                 ["--limit", str(limit)],
                 [],
             )
@@ -2060,15 +2628,17 @@ def build_workspace_tools(
 
         async def docker_networks() -> str:
             """List Docker networks with driver, scope and subnets."""
+            require_docker()
             data, error = await _run_host(
-                docker_binary, DOCKER_NAME, "networks", [], []
+                docker_binaries["networks"], DOCKER_NAMES["networks"], [], []
             )
             return error or _clip(_format_networks(data or {}))
 
         async def docker_volumes() -> str:
             """List Docker volumes with driver and mountpoint."""
+            require_docker()
             data, error = await _run_host(
-                docker_binary, DOCKER_NAME, "volumes", [], []
+                docker_binaries["volumes"], DOCKER_NAMES["volumes"], [], []
             )
             return error or _clip(_format_volumes(data or {}))
 

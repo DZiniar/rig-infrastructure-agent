@@ -48,6 +48,29 @@ describe('parseChatEventLine', () => {
       type: 'chart',
       chart: { title: 'Spend', kind: 'bar' },
     })
+    for (const kind of ['area', 'pie']) {
+      expect(
+        parseChatEventLine(
+          `{"type":"chart","chart":{"title":"Spend","unit":"USD","kind":"${kind}","points":[{"label":"compute","value":412.8}]}}`,
+        ),
+      ).toMatchObject({ type: 'chart', chart: { kind } })
+    }
+    expect(
+      parseChatEventLine(
+        '{"type":"stats","stats":{"items":[{"label":"Availability","value":"99.98%","hint":"Last 30 days"}]}}',
+      ),
+    ).toMatchObject({
+      type: 'stats',
+      stats: { items: [{ label: 'Availability', value: '99.98%' }] },
+    })
+    expect(
+      parseChatEventLine(
+        '{"type":"diagram","diagram":{"id":"d-request","title":"Request flow","kind":"flow","nodes":[{"id":"client","label":"Client","kind":"actor"},{"id":"api","label":"API"}],"edges":[{"from":"client","to":"api","label":"HTTPS"}]}}',
+      ),
+    ).toMatchObject({
+      type: 'diagram',
+      diagram: { title: 'Request flow', kind: 'flow' },
+    })
   })
 
   it('drops chart events without a usable spec', () => {
@@ -58,7 +81,7 @@ describe('parseChatEventLine', () => {
     ).toBeNull()
     expect(
       parseChatEventLine(
-        '{"type":"chart","chart":{"title":"Spend","unit":"USD","kind":"pie","points":[{"label":"a","value":1}]}}',
+        '{"type":"chart","chart":{"title":"Spend","unit":"USD","kind":"radar","points":[{"label":"a","value":1}]}}',
       ),
     ).toBeNull()
     expect(
@@ -69,6 +92,125 @@ describe('parseChatEventLine', () => {
     expect(
       parseChatEventLine(
         '{"type":"chart","chart":{"title":"Spend","unit":"USD","kind":"bar","points":[{"label":"a","value":"1"}]}}',
+      ),
+    ).toBeNull()
+  })
+
+  it('drops metric tiles without a usable shape', () => {
+    expect(parseChatEventLine('{"type":"stats"}')).toBeNull()
+    expect(
+      parseChatEventLine('{"type":"stats","stats":{"items":[]}}'),
+    ).toBeNull()
+    expect(
+      parseChatEventLine(
+        '{"type":"stats","stats":{"items":[{"label":"","value":"1"}]}}',
+      ),
+    ).toBeNull()
+    expect(
+      parseChatEventLine(
+        '{"type":"stats","stats":{"items":[{"label":"Nodes","value":12}]}}',
+      ),
+    ).toBeNull()
+    expect(
+      parseChatEventLine(
+        '{"type":"stats","stats":{"items":[{"label":"Nodes","value":"12","trend":"sideways"}]}}',
+      ),
+    ).toBeNull()
+    expect(
+      parseChatEventLine(
+        `{"type":"stats","stats":{"items":${JSON.stringify(
+          Array.from({ length: 9 }, (_, index) => ({
+            label: `Item ${index}`,
+            value: String(index),
+          })),
+        )}}}`,
+      ),
+    ).toBeNull()
+  })
+
+  it('keeps node descriptions and service facts', () => {
+    const event = parseChatEventLine(
+      '{"type":"diagram","diagram":{"id":"d-api","title":"API","kind":"flow","nodes":[{"id":"api","label":"API","description":"Validates carts and creates orders.","details":[{"label":"Runtime","value":"Node 22"},{"label":"Port","value":"8080"}]}],"edges":[]}}',
+    )
+    expect(event).toMatchObject({
+      type: 'diagram',
+      diagram: {
+        nodes: [
+          {
+            description: 'Validates carts and creates orders.',
+            details: [
+              { label: 'Runtime', value: 'Node 22' },
+              { label: 'Port', value: '8080' },
+            ],
+          },
+        ],
+      },
+    })
+  })
+
+  it('drops diagrams with broken node facts', () => {
+    const base =
+      '{"type":"diagram","diagram":{"title":"API","kind":"flow","nodes":['
+    expect(
+      parseChatEventLine(
+        `${base}{"id":"a","label":"A","description":"   "}],"edges":[]}}`,
+      ),
+    ).toBeNull()
+    expect(
+      parseChatEventLine(
+        `${base}{"id":"a","label":"A","description":"${'x'.repeat(601)}"}],"edges":[]}}`,
+      ),
+    ).toBeNull()
+    expect(
+      parseChatEventLine(
+        `${base}{"id":"a","label":"A","details":[{"label":"Port","value":""}]}],"edges":[]}}`,
+      ),
+    ).toBeNull()
+    expect(
+      parseChatEventLine(
+        `${base}{"id":"a","label":"A","details":[${Array.from(
+          { length: 9 },
+          (_, index) => `{"label":"Fact ${index}","value":"v"}`,
+        ).join(',')}]}],"edges":[]}}`,
+      ),
+    ).toBeNull()
+  })
+
+  it('drops diagrams without a usable graph', () => {
+    expect(parseChatEventLine('{"type":"diagram"}')).toBeNull()
+    expect(
+      parseChatEventLine(
+        '{"type":"diagram","diagram":{"title":"Flow","kind":"flow","nodes":[],"edges":[]}}',
+      ),
+    ).toBeNull()
+    expect(
+      parseChatEventLine(
+        '{"type":"diagram","diagram":{"title":"Flow","kind":"flow","nodes":[{"id":"a","label":"A"},{"id":"a","label":"B"}],"edges":[]}}',
+      ),
+    ).toBeNull()
+    expect(
+      parseChatEventLine(
+        '{"type":"diagram","diagram":{"title":"Flow","kind":"flow","nodes":[{"id":"a","label":"A"}],"edges":[{"from":"a","to":"missing"}]}}',
+      ),
+    ).toBeNull()
+    expect(
+      parseChatEventLine(
+        '{"type":"diagram","diagram":{"title":"Flow","kind":"flow","nodes":[{"id":"a","label":""}],"edges":[]}}',
+      ),
+    ).toBeNull()
+  })
+
+  it('keeps a permission request on an approval event', () => {
+    const event = parseChatEventLine(
+      '{"type":"approval","approval":{"id":"a1","runId":"r1","tool":"request_permission","risk":"write","summary":"Allow workspace writes","args":{},"permission":{"capability":"write"},"expiresAt":1}}',
+    )
+    expect(event).toMatchObject({
+      type: 'approval',
+      approval: { permission: { capability: 'write' } },
+    })
+    expect(
+      parseChatEventLine(
+        '{"type":"approval","approval":{"id":"a1","runId":"r1","tool":"request_permission","risk":"write","summary":"x","args":{},"permission":{"capability":"root"},"expiresAt":1}}',
       ),
     ).toBeNull()
   })

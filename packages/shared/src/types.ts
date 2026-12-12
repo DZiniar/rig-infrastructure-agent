@@ -1,6 +1,7 @@
 /** Types shared by the Electron main process, the preload bridge and the UI. */
 
 import type {
+  PermissionRequest,
   ProjectPermissions,
   ProjectPermissionsState,
 } from './permissions'
@@ -34,6 +35,8 @@ export type AppInfo = {
   platform: string
   runtime: 'mock' | 'live'
   model?: string
+  /** Model context limit in tokens; older agent builds omit it. */
+  contextWindow?: number
 }
 
 export type CreateProjectInput = {
@@ -108,7 +111,12 @@ export type ToolRisk = 'read' | 'write' | 'destructive'
 
 export type ApprovalDecision = 'allow' | 'deny'
 
-export type ApprovalScope = 'once' | 'run'
+/**
+ * `once` allows this call only, `run` skips later calls of the same tool in
+ * this run, and `forever` persists the grant in `.rig/permissions.json`.
+ * `forever` only applies to a `request_permission` approval.
+ */
+export type ApprovalScope = 'once' | 'run' | 'forever'
 
 export type ApprovalPreview =
   | { kind: 'text'; title: string; body: string }
@@ -126,6 +134,8 @@ export type ApprovalRequest = {
   /** Display-only arguments, truncated and redacted. Max 4 KB. */
   args: Record<string, unknown>
   preview?: ApprovalPreview
+  /** Set when the agent is asking for a capability, not a concrete side effect. */
+  permission?: PermissionRequest
   /** Unix milliseconds. The agent denies after this. */
   expiresAt: number
 }
@@ -148,7 +158,21 @@ export type ToolCall = {
   output?: string
 }
 
-export type ChartKind = 'bar' | 'line'
+/**
+ * One ordered piece of an assistant answer. Text and tool calls interleave the
+ * way the agent produced them, so the transcript never reorders a run. Tool
+ * blocks point at `ToolCall.id`; the call itself (state, output) lives in the
+ * message's `tools` list.
+ */
+export type TranscriptBlock =
+  | { kind: 'text'; text: string }
+  | { kind: 'tool'; toolId: string }
+  | { kind: 'artifact'; artifact: RunArtifact }
+  | { kind: 'chart'; chart: ChartSpec }
+  | { kind: 'stats'; stats: StatsSpec }
+  | { kind: 'diagram'; diagram: DiagramSpec }
+
+export type ChartKind = 'bar' | 'line' | 'area' | 'pie'
 
 export type ChartPoint = {
   label: string
@@ -168,6 +192,97 @@ export type ChartSpec = {
 export type ProjectChart = {
   runId: string
   chart: ChartSpec
+  /** Unix milliseconds. */
+  createdAt: number
+}
+
+export type StatTrend = 'up' | 'down' | 'flat'
+
+/** One agent-written metric tile: a big value with optional context. */
+export type StatItem = {
+  label: string
+  /** Preformatted value, for example `99.98%`, `12 / 12` or `$18.4k`. */
+  value: string
+  hint?: string
+  trend?: StatTrend
+  /** Short change label shown next to the trend, for example `6.2%`. */
+  change?: string
+}
+
+/** A group of metric tiles the agent saved to the project Overview. */
+export type StatsSpec = {
+  title?: string
+  items: StatItem[]
+  description?: string
+}
+
+/** Persisted metric tiles on the project Overview. */
+export type ProjectStats = {
+  runId: string
+  stats: StatsSpec
+  /** Unix milliseconds. */
+  createdAt: number
+}
+
+export type DiagramKind = 'flow' | 'class' | 'sequence'
+
+export type DiagramNodeKind =
+  | 'service'
+  | 'database'
+  | 'queue'
+  | 'actor'
+  | 'component'
+  | 'note'
+
+export type DiagramEdgeStyle = 'solid' | 'dashed'
+
+/** One label/value fact shown when a diagram node is opened. */
+export type DiagramNodeDetail = {
+  label: string
+  value: string
+}
+
+/** One box, participant or class in an agent diagram. */
+export type DiagramNode = {
+  /** Unique, short identifier used by the edges. */
+  id: string
+  label: string
+  kind?: DiagramNodeKind
+  /** Optional one-line subtitle, for example a namespace or protocol. */
+  detail?: string
+  /** What the service does; shown when the node is selected. */
+  description?: string
+  /** Short facts about the service, for example a port, runtime or status. */
+  details?: DiagramNodeDetail[]
+  /** Class diagram fields; ignored by the other kinds. */
+  fields?: string[]
+  /** Class diagram methods; ignored by the other kinds. */
+  methods?: string[]
+}
+
+/** One arrow between two nodes; data only, never markup. */
+export type DiagramEdge = {
+  from: string
+  to: string
+  label?: string
+  style?: DiagramEdgeStyle
+}
+
+/** A UML-style diagram the agent drew; values are data, never markup. */
+export type DiagramSpec = {
+  /** Stable id; the agent passes it back to edit this diagram. */
+  id: string
+  title: string
+  kind: DiagramKind
+  nodes: DiagramNode[]
+  edges: DiagramEdge[]
+  description?: string
+}
+
+/** A persisted diagram on the project Diagrams page. */
+export type ProjectDiagram = {
+  runId: string
+  diagram: DiagramSpec
   /** Unix milliseconds. */
   createdAt: number
 }
@@ -201,6 +316,8 @@ export type ChatEvent =
   | { type: 'approval'; approval: ApprovalRequest }
   | { type: 'approval_result'; result: ApprovalResult }
   | { type: 'chart'; chart: ChartSpec }
+  | { type: 'stats'; stats: StatsSpec }
+  | { type: 'diagram'; diagram: DiagramSpec }
   | { type: 'text'; delta: string }
   | { type: 'done'; usage?: TokenUsage }
   | { type: 'error'; message: string }
@@ -208,11 +325,19 @@ export type ChatEvent =
 export type ChatRequest = {
   runId: string
   projectId: string
+  /** Conversation to append the run to; the default thread when omitted. */
+  threadId?: string
   message: string
   history: { role: 'user' | 'assistant'; content: string }[]
   /** IDs generated by the renderer, reused by the persisted messages. */
   userMessageId: string
   assistantMessageId: string
+  /** Diagrams already saved for the project, so the agent can read them back. */
+  diagrams?: ProjectDiagram[]
+  /** Charts already saved for the project, newest first. */
+  charts?: ProjectChart[]
+  /** Metric tile groups already saved for the project, newest first. */
+  stats?: ProjectStats[]
 }
 
 export type ChatEventEnvelope = {
@@ -238,6 +363,8 @@ export type ThreadMessage = {
   createdAt: number
   status?: ChatStatus
   tools?: ToolCall[]
+  /** Ordered prose, tools, artifacts, charts and diagrams; absent on older messages. */
+  blocks?: TranscriptBlock[]
   usage?: TokenUsage
   runId?: string | null
 }
@@ -291,6 +418,8 @@ export type RigApi = {
     projectId: string,
     input: UpdateProjectInput,
   ) => Promise<Project>
+  /** Delete a project and its conversations; the folder on disk stays. */
+  deleteProject: (projectId: string) => Promise<void>
   getProjectPermissions: (
     projectId: string,
   ) => Promise<ProjectPermissionsState>
@@ -306,8 +435,17 @@ export type RigApi = {
   disconnectSsh: (projectId: string) => Promise<SshSession>
   onSshSession: (listener: (session: SshSession) => void) => () => void
   getThread: (projectId: string) => Promise<ThreadDetail>
+  /** Conversations in a project, newest activity first. */
+  listThreads: (projectId: string) => Promise<Thread[]>
+  /** Start an empty conversation in a project. */
+  createThread: (projectId: string) => Promise<Thread>
+  getThreadById: (threadId: string) => Promise<ThreadDetail>
   /** Charts the agent rendered in this project, newest first. */
   getProjectCharts: (projectId: string) => Promise<ProjectChart[]>
+  /** Metric tiles the agent saved in this project, newest first. */
+  getProjectStats: (projectId: string) => Promise<ProjectStats[]>
+  /** Diagrams the agent saved in this project, newest first. */
+  getProjectDiagrams: (projectId: string) => Promise<ProjectDiagram[]>
   sendChat: (request: ChatRequest) => Promise<void>
   cancelChat: (runId: string) => Promise<void>
   respondToApproval: (

@@ -9,12 +9,16 @@ import type {
   CreateProjectInput,
   Project,
   ProjectChart,
+  ProjectDiagram,
+  ProjectStats,
   RunStatus,
   SignInInput,
   SignUpInput,
+  Thread,
   ThreadDetail,
   TokenUsage,
   ToolCall,
+  TranscriptBlock,
   UpdateProjectInput,
 } from '@rig/shared'
 
@@ -364,6 +368,35 @@ export async function getProjectThread(
   )
 }
 
+/** Conversations inside a project, newest activity first. */
+export async function listThreads(projectId: string): Promise<Thread[]> {
+  const body = await request<{ threads: Thread[] }>(
+    `/api/projects/${encodeURIComponent(projectId)}/threads`,
+  )
+  return body.threads
+}
+
+export async function createThread(projectId: string): Promise<Thread> {
+  const body = await request<{ thread: Thread }>(
+    `/api/projects/${encodeURIComponent(projectId)}/threads`,
+    { method: 'POST', body: JSON.stringify({}) },
+  )
+  return body.thread
+}
+
+export async function getThread(threadId: string): Promise<ThreadDetail> {
+  return request<ThreadDetail>(
+    `/api/threads/${encodeURIComponent(threadId)}`,
+  )
+}
+
+export async function deleteProject(projectId: string): Promise<void> {
+  await request<{ ok: boolean }>(
+    `/api/projects/${encodeURIComponent(projectId)}`,
+    { method: 'DELETE' },
+  )
+}
+
 /** Charts the agent drew in one project, newest first. */
 export async function listProjectCharts(
   projectId: string,
@@ -372,6 +405,26 @@ export async function listProjectCharts(
     `/api/projects/${encodeURIComponent(projectId)}/charts`,
   )
   return body.charts
+}
+
+/** Metric tiles the agent saved in one project, newest first. */
+export async function listProjectStats(
+  projectId: string,
+): Promise<ProjectStats[]> {
+  const body = await request<{ stats: ProjectStats[] }>(
+    `/api/projects/${encodeURIComponent(projectId)}/stats`,
+  )
+  return body.stats
+}
+
+/** Diagrams the agent saved in one project, newest first. */
+export async function listProjectDiagrams(
+  projectId: string,
+): Promise<ProjectDiagram[]> {
+  const body = await request<{ diagrams: ProjectDiagram[] }>(
+    `/api/projects/${encodeURIComponent(projectId)}/diagrams`,
+  )
+  return body.diagrams
 }
 
 export async function createRun(input: {
@@ -408,6 +461,7 @@ export async function finishRun(input: {
   error?: string | null
   usage?: TokenUsage | null
   tools?: ToolCall[]
+  blocks?: TranscriptBlock[]
   events: ChatEvent[]
 }): Promise<AgentRun | null> {
   const body = await request<{ run: AgentRun }>(
@@ -420,6 +474,7 @@ export async function finishRun(input: {
         error: input.error ?? null,
         usage: input.usage ?? null,
         tools: input.tools ?? [],
+        blocks: input.blocks ?? [],
         events: input.events,
       }),
     },

@@ -47,7 +47,7 @@ for teams that want the box managed; there is no billing integration yet.
 | `apps/api` | Hono + Better Auth + SQLite: sessions, control plane, agent proxy |
 | `apps/agent` | FastAPI + LangGraph: NDJSON `/run`, `/health` |
 | `packages/shared` | types, event protocol, permission parser, mock agent |
-| `tools/` | Go workspace and infrastructure tools (`rig-fs`, `rig-exec`, `rig-ssh`, `rig-infra`, `rig-docker`); the chart tool is pure Python |
+| `tools/` | one Go module; every access tool is its own `main.go` and binary (`rig-list-directory`, `rig-run-command`, `rig-ssh-*`, `rig-infra-*`, `rig-docker-*`); the chart tool is pure Python |
 | `examples/checkout-lab` | seven mock services to try a project against |
 | `docs/screenshots` | UI captures used above and below |
 
@@ -71,7 +71,7 @@ for teams that want the box managed; there is no billing integration yet.
                                        ┌──────────────────┐
                                        │ agent :8788      │
                                        │ FastAPI+LangGraph│
-                                       │ tools → rig-fs   │
+                                       │ tools → binaries │
                                        └──────────────────┘
 ```
 
@@ -89,7 +89,7 @@ Health: `/healthz` (frontends), `/api/health` (API), `/health` (agent).
 ```sh
 pnpm install
 uv sync --directory apps/agent   # Python runtime
-make tools                       # bin/rig-fs, rig-exec, rig-ssh, rig-infra, rig-docker (Go 1.25+)
+make tools                       # one bin/rig-* binary per agent tool (Go 1.25+)
 cp .env.example .env             # set BETTER_AUTH_SECRET and OPENCODE_API_KEY
 make dev                         # api, agent, web, admin, desktop
 ```
@@ -133,7 +133,7 @@ Composer → window.rig.sendChat(...)
   → IPC 'chat:send' → desktop main
       → POST /api/agent/run (JWT)         ← the agent token stays on the server
           → api proxies NDJSON to agent
-              → agent: LangGraph + rig-fs tools
+              → agent: LangGraph + rig-* tools
           ← status / tool / text / done
   ← webContents.send('chat:event')
   ← preload listener → renderer
@@ -141,7 +141,10 @@ Composer → window.rig.sendChat(...)
 
 The desktop records the run before streaming (`POST /api/threads/:id/runs`), so
 a dropped connection cannot lose the prompt. Events are written in one batch
-with the final status and usage when the run finishes.
+with the final status and usage when the run finishes. The composer turns that
+usage into a context meter: the newest run's input plus output against the
+model's `AGENT_CONTEXT_WINDOW` (default 128000), amber from 75% and red from
+90%.
 
 ## Backend principles
 
@@ -178,7 +181,7 @@ enforce their own boundaries: paths stay inside the workspace unless
 **Remote access is explicit and reconnects itself.** The optional `ssh` block
 names one host, user and remote workspace. Onboarding reads the access notes,
 prefills a target (`ssh deploy@host`) and verifies it before the project is
-finished. `rig-ssh check` opens the connection once, and the desktop re-runs it
+finished. `rig-ssh-check` opens the connection once, and the desktop re-runs it
 when the project opens and before a run, so a saved target returns without
 another setup pass. While the session is open, the chat keeps a plaque at the
 top with the target and `Reconnect` / `Disconnect`. File tools use SFTP and
@@ -186,11 +189,12 @@ never leave the remote workspace; host keys are checked against `known_hosts`,
 passwords are not supported, and remote writes and commands are separate
 switches that still pass through the approval cards.
 
-**Side effects need a person.** `write_file` exists only with
-`write.workspace`, and every write and command pauses the stream with an
-approval card showing the tool, target and preview. The decision goes back over
-a second authenticated route; deny, timeout, stop and disconnect all fail
-closed. Read tools never prompt.
+**Side effects need a person.** Every write and command pauses the stream with
+an approval card showing the tool, target and preview. The decision goes back
+over a second authenticated route; deny, timeout, stop and disconnect all fail
+closed. Read tools never prompt. When a capability is disabled, the agent can
+call `request_permission`; the user may allow it for this run only or save it
+permanently in `.rig/permissions.json`.
 
 **Secrets stay server-side.** Model keys, the auth secret and the agent token
 exist only in the box's environment. Clients get a 15-minute JWT and an
@@ -210,40 +214,68 @@ this scale SQLite plus HTTP is the whole system.
 ## Workspace and infrastructure tools
 
 ```sh
-make tools       # build bin/rig-fs, bin/rig-exec, bin/rig-ssh, bin/rig-infra, bin/rig-docker
+make tools       # build one bin/rig-* binary per agent tool
 make test-go     # go test ./...
 ```
 
-| Command | What it does |
+| Binary | What it does |
 | --- | --- |
-| `rig-fs list --root DIR [--depth N] [--max N] [PATH]` | entries with type, size and mtime; skips `.git`, `node_modules`, build output |
-| `rig-fs read --root DIR [--offset N] [--limit N] [--allow-workspace=BOOL] [--allow-external] PATH` | UTF-8 text in line ranges |
-| `rig-fs search --root DIR [--glob GLOB] [--regex] QUERY [PATH]` | matching lines with path and line number |
-| `rig-ssh list --host H --user U --workspace DIR [--depth N] [PATH]` | same listing on a remote host over SFTP |
-| `rig-ssh read --host H --user U --workspace DIR PATH` | UTF-8 text from the remote workspace |
-| `rig-ssh search --host H --user U --workspace DIR QUERY [PATH]` | matching remote lines |
-| `rig-ssh write --host H --user U --workspace DIR PATH` | replace one remote file; parents must exist |
-| `rig-ssh run --host H --user U --workspace DIR --allow LIST -- CMD` | one allowlisted command through the remote login shell; arguments are quoted |
-| `rig-infra overview\|resources\|network` | read-only host facts: OS, uptime, CPU, memory, disks, interfaces, routes, DNS |
-| `rig-infra ports [--max N]` | listening sockets with the owning process when the OS allows it |
-| `rig-infra processes [--limit N] [--sort rss\|cpu]` | top processes by memory or CPU time |
-| `rig-infra services [--user]` | systemd units and their state |
-| `rig-docker overview\|containers\|inspect\|logs\|stats\|images\|networks\|volumes` | read-only Docker daemon state over the Engine API; inspect drops `Config.Env` |
+| `rig-list-directory --root DIR [--depth N] [--max N] [PATH]` | entries with type, size and mtime; skips `.git`, `node_modules`, build output |
+| `rig-read-file --root DIR [--offset N] [--limit N] [--allow-workspace=BOOL] [--allow-external] PATH` | UTF-8 text in line ranges |
+| `rig-search-workspace --root DIR [--glob GLOB] [--regex] QUERY [PATH]` | matching lines with path and line number |
+| `rig-write-file --root DIR PATH` | create or replace one file; stdin carries the content |
+| `rig-run-command --root DIR --allow LIST -- CMD` | one allowlisted command without a shell |
+| `rig-ssh-list-directory --host H --user U --workspace DIR [--depth N] [PATH]` | same listing on a remote host over SFTP |
+| `rig-ssh-read-file --host H --user U --workspace DIR PATH` | UTF-8 text from the remote workspace |
+| `rig-ssh-search-workspace --host H --user U --workspace DIR QUERY [PATH]` | matching remote lines |
+| `rig-ssh-write-file --host H --user U --workspace DIR PATH` | replace one remote file; parents must exist |
+| `rig-ssh-run-command --host H --user U --workspace DIR --allow LIST -- CMD` | one allowlisted command through the remote login shell; arguments are quoted |
+| `rig-ssh-check --host H --user U --workspace DIR` | verify the target, host key, identity and SFTP workspace |
+| `rig-infra-overview`, `-resources`, `-network` | read-only host facts: OS, uptime, CPU, memory, disks, interfaces, routes, DNS |
+| `rig-infra-ports [--max N]` | listening sockets with the owning process when the OS allows it |
+| `rig-infra-processes [--limit N] [--sort rss\|cpu]` | top processes by memory or CPU time |
+| `rig-infra-services [--user]` | systemd units and their state |
+| `rig-docker-overview`, `-containers`, `-inspect`, `-logs`, `-stats`, `-images`, `-networks`, `-volumes` | read-only Docker daemon state over the Engine API; inspect drops `Config.Env` |
 
 The agent wraps each command as a LangGraph tool (`list_directory`, `read_file`,
 `search_workspace`, `write_file`, `run_command`, the `ssh_*` variants, the
-`infra_*` inventory and the `docker_*` state tools). A new tool is a new binary
-plus a thin Python wrapper; the wire protocol and the renderer do not change.
-Host inventory is opt-in with `infra.enabled`; Docker state needs both
+`infra_*` inventory and the `docker_*` state tools). A new access tool is a new
+binary plus a thin Python wrapper; the wire protocol and the renderer do not
+change. Host inventory is opt-in with `infra.enabled`; Docker state needs both
 `infra.enabled` and `infra.docker`. Both are read-only, so they never pause for
 an approval.
 
-The agent can also draw charts with `render_chart`. It is a pure Python tool
-because it reads no files and talks to no host: the model supplies a title,
-unit, kind and up to 24 label/value points, and the tool emits a `chart` event.
-The desktop renders it in the chat and the Overview page lists the saved charts
-from the project's run log. Charts never need an approval and stay available
-even when the project has no folder yet.
+The agent can also draw charts with `render_chart` and headline metric tiles
+with `render_stats`. Both are pure Python tools because they read no files and
+talk to no host: the model supplies the data, the tools validate it and emit a
+`chart` or `stats` event. Charts come as bar, line, area or pie with up to 24
+label/value points; metric tiles are one to eight preformatted values with an
+optional hint and trend. The desktop renders both in the chat, and the Overview
+page lists what the agent saved from the project's run log — there is no mock
+dashboard. Charts and tiles never need an approval and stay available even when
+the project has no folder yet.
+
+`render_diagram` draws UML-style diagrams the same way: nodes and arrows as
+data, never SVG. Flow diagrams show boxes and dependencies, class diagrams add
+fields and methods, and sequence diagrams show participants and ordered
+messages. The desktop ranks nodes in the direction of the arrows, spaces the
+layers, routes arrows around the boxes and labels every edge, so the model
+only supplies short labels and structure; the prompt asks for four to eight
+nodes and forward arrows instead of one crowded picture. Nodes are
+interactive: selecting a box opens a panel with the service description and
+short facts such as runtime, port, repository path, health endpoint, owner or
+status, and the agent is told to fill those from tool output only, omitting
+what it cannot verify. Every diagram is saved to the project's run log and
+listed on the Diagrams page, again with no mock content. Each diagram has a
+stable id.
+
+Before every run the desktop loads the project's saved diagrams, charts and
+metric tiles and sends them with the request. The agent gets a compact summary
+of that baseline in its system prompt, so it can answer a question the visuals
+already cover without calling a tool, and `read_diagrams`, `read_charts` and
+`read_stats` return the full specs as JSON when it needs exact values or older
+items. Passing an existing diagram id to `render_diagram` updates the saved
+version in place instead of duplicating it.
 
 An SSH target lives in the same project file. Add the host key first
 (`ssh-keyscan -H deploy.example.com >> ~/.ssh/known_hosts`), then enable it from

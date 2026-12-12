@@ -1,4 +1,4 @@
-// Command rig-docker reports Docker container state without a shell.
+// Package docker implements read-only Docker inspection.
 //
 // It talks to the Docker Engine HTTP API over the local socket (or DOCKER_HOST
 // when it is a unix:// or tcp:// address) and only ever issues GET requests.
@@ -8,7 +8,7 @@
 //
 // Every command prints one JSON object. The agent binds the tool only when the
 // project's `.rig/permissions.json` turns the `infra.docker` switch on.
-package main
+package docker
 
 import (
 	"context"
@@ -208,8 +208,44 @@ type overviewResult struct {
 	Images            int    `json:"images"`
 }
 
-func main() {
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+// Overview reports the Docker daemon version and counts.
+func Overview(args []string, stdout, stderr io.Writer) int {
+	return runOverview(args, stdout, stderr)
+}
+
+// Containers lists containers.
+func Containers(args []string, stdout, stderr io.Writer) int {
+	return runContainers(args, stdout, stderr)
+}
+
+// Inspect shows one container.
+func Inspect(args []string, stdout, stderr io.Writer) int {
+	return runInspect(args, stdout, stderr)
+}
+
+// Logs tail one container's logs.
+func Logs(args []string, stdout, stderr io.Writer) int {
+	return runLogs(args, stdout, stderr)
+}
+
+// Stats snapshots container resource usage.
+func Stats(args []string, stdout, stderr io.Writer) int {
+	return runStats(args, stdout, stderr)
+}
+
+// Images lists local images.
+func Images(args []string, stdout, stderr io.Writer) int {
+	return runImages(args, stdout, stderr)
+}
+
+// Networks lists Docker networks.
+func Networks(args []string, stdout, stderr io.Writer) int {
+	return runNetworks(args, stdout, stderr)
+}
+
+// Volumes lists Docker volumes.
+func Volumes(args []string, stdout, stderr io.Writer) int {
+	return runVolumes(args, stdout, stderr)
 }
 
 func run(args []string, stdout, stderr io.Writer) int {

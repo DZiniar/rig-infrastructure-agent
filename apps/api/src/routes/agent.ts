@@ -94,8 +94,8 @@ agentRoutes.post('/agent/runs/:runId/approvals/:approvalId', async (c) => {
   const scope =
     decision === 'deny'
       ? 'once'
-      : body?.scope === 'run'
-        ? 'run'
+      : body?.scope === 'run' || body?.scope === 'forever'
+        ? body.scope
         : 'once'
 
   let response: Response

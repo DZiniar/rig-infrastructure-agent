@@ -22,11 +22,31 @@ install: ## install JS and Python dependencies
 tools: ## build the Go tools into bin/ (needs Go 1.25+)
 	@command -v $(GO) >/dev/null 2>&1 || { echo "$(GO) not found; install Go to build the workspace tools" >&2; exit 1; }
 	@mkdir -p bin
-	$(GO) -C tools build -trimpath -o ../bin/rig-fs ./fs
-	$(GO) -C tools build -trimpath -o ../bin/rig-exec ./exec
-	$(GO) -C tools build -trimpath -o ../bin/rig-ssh ./ssh
-	$(GO) -C tools build -trimpath -o ../bin/rig-infra ./infra
-	$(GO) -C tools build -trimpath -o ../bin/rig-docker ./docker
+	$(GO) -C tools build -trimpath -o ../bin/rig-list-directory ./fs-list
+	$(GO) -C tools build -trimpath -o ../bin/rig-read-file ./fs-read
+	$(GO) -C tools build -trimpath -o ../bin/rig-search-workspace ./fs-search
+	$(GO) -C tools build -trimpath -o ../bin/rig-write-file ./fs-write
+	$(GO) -C tools build -trimpath -o ../bin/rig-run-command ./exec-run
+	$(GO) -C tools build -trimpath -o ../bin/rig-ssh-list-directory ./ssh-list
+	$(GO) -C tools build -trimpath -o ../bin/rig-ssh-read-file ./ssh-read
+	$(GO) -C tools build -trimpath -o ../bin/rig-ssh-search-workspace ./ssh-search
+	$(GO) -C tools build -trimpath -o ../bin/rig-ssh-write-file ./ssh-write
+	$(GO) -C tools build -trimpath -o ../bin/rig-ssh-run-command ./ssh-run
+	$(GO) -C tools build -trimpath -o ../bin/rig-ssh-check ./ssh-check
+	$(GO) -C tools build -trimpath -o ../bin/rig-infra-overview ./infra-overview
+	$(GO) -C tools build -trimpath -o ../bin/rig-infra-resources ./infra-resources
+	$(GO) -C tools build -trimpath -o ../bin/rig-infra-network ./infra-network
+	$(GO) -C tools build -trimpath -o ../bin/rig-infra-ports ./infra-ports
+	$(GO) -C tools build -trimpath -o ../bin/rig-infra-processes ./infra-processes
+	$(GO) -C tools build -trimpath -o ../bin/rig-infra-services ./infra-services
+	$(GO) -C tools build -trimpath -o ../bin/rig-docker-overview ./docker-overview
+	$(GO) -C tools build -trimpath -o ../bin/rig-docker-containers ./docker-containers
+	$(GO) -C tools build -trimpath -o ../bin/rig-docker-inspect ./docker-inspect
+	$(GO) -C tools build -trimpath -o ../bin/rig-docker-logs ./docker-logs
+	$(GO) -C tools build -trimpath -o ../bin/rig-docker-stats ./docker-stats
+	$(GO) -C tools build -trimpath -o ../bin/rig-docker-images ./docker-images
+	$(GO) -C tools build -trimpath -o ../bin/rig-docker-networks ./docker-networks
+	$(GO) -C tools build -trimpath -o ../bin/rig-docker-volumes ./docker-volumes
 
 env: ## create .env from .env.example if .env does not exist yet
 	@test -f .env || (cp .env.example .env && echo "created .env — fill in the secrets")

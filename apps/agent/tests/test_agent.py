@@ -1,5 +1,6 @@
 """Unit tests for the pure helpers around the Rig agent service."""
 
+import asyncio
 import json
 import os
 import tempfile
@@ -9,12 +10,17 @@ from unittest.mock import patch
 
 from rig_agent.agents import (
     RIG_CHART_PROMPT,
+    RIG_DIAGRAM_PROMPT,
     RIG_EXTERNAL_ONLY_PROMPT,
     RIG_EXTERNAL_READ_PROMPT,
     RIG_NO_TOOLS_PROMPT,
+    RIG_PERMISSION_PROMPT,
+    RIG_SAVED_VISUALS_PROMPT,
     RIG_SSH_PROMPT,
+    RIG_SSH_SETUP_PROMPT,
     RIG_TOOLS_PROMPT,
     project_context,
+    saved_visuals_context,
     system_prompt,
 )
 from rig_agent.app import (
@@ -23,6 +29,7 @@ from rig_agent.app import (
     chunk_text,
     chunk_usage,
     encode,
+    pump_graph,
     tool_args,
     tool_detail,
 )
@@ -30,6 +37,7 @@ from rig_agent.tools import (
     build_workspace_tools,
     check_ssh_target,
     exec_commands,
+    grant_permission,
     infra_access,
     read_permissions,
     ssh_target,
@@ -103,10 +111,83 @@ class ToolEventTests(unittest.TestCase):
     def test_detail_uses_the_first_meaningful_key(self) -> None:
         self.assertEqual(tool_detail({"path": "a", "command": "ls"}), "ls")
         self.assertEqual(tool_detail({"query": "  error  "}), "error")
+        self.assertEqual(tool_detail({"argv": ["free", "-h"]}), "free -h")
         self.assertEqual(tool_detail({}), "read-only")
 
     def test_detail_is_shortened(self) -> None:
         self.assertEqual(len(tool_detail({"path": "x" * 400})), 160)
+
+
+class PumpGraphTests(unittest.IsolatedAsyncioTestCase):
+    async def collect(self, events: list[dict]) -> list[dict]:
+        class FakeGraph:
+            async def astream_events(self, *_args, **_kwargs):
+                for event in events:
+                    yield event
+
+        queue: asyncio.Queue[bytes | None] = asyncio.Queue()
+        await pump_graph(FakeGraph(), [], queue)
+        collected: list[dict] = []
+        while True:
+            item = await queue.get()
+            if item is None:
+                break
+            collected.append(json.loads(item))
+        return collected
+
+    async def test_replays_a_tool_result_before_marking_it_done(self) -> None:
+        events = await self.collect(
+            [
+                {
+                    "event": "on_tool_start",
+                    "name": "docker_containers",
+                    "run_id": "t1",
+                    "data": {"input": {}},
+                },
+                {
+                    "event": "on_tool_end",
+                    "name": "docker_containers",
+                    "run_id": "t1",
+                    "data": {"output": SimpleNamespace(content="8 containers")},
+                },
+            ]
+        )
+        names = [event["type"] for event in events]
+        self.assertIn("tool_output", names)
+        done_tool = max(i for i, name in enumerate(names) if name == "tool")
+        self.assertLess(names.index("tool_output"), done_tool)
+        output = next(event for event in events if event["type"] == "tool_output")
+        self.assertEqual(output["name"], "docker_containers")
+        self.assertEqual(output["stream"], "stdout")
+        self.assertEqual(output["delta"], "8 containers")
+
+    async def test_does_not_replay_a_streaming_command(self) -> None:
+        events = await self.collect(
+            [
+                {
+                    "event": "on_tool_start",
+                    "name": "run_command",
+                    "run_id": "t2",
+                    "data": {"input": {"argv": ["uptime"]}},
+                },
+                {
+                    "event": "on_tool_end",
+                    "name": "run_command",
+                    "run_id": "t2",
+                    "data": {"output": SimpleNamespace(content="$ fake\ndone")},
+                },
+            ]
+        )
+        self.assertNotIn(
+            "tool_output", [event["type"] for event in events]
+        )
+        done = next(
+            event["tool"]
+            for event in events
+            if event["type"] == "tool" and event["tool"]["state"] == "done"
+        )
+        self.assertEqual(done["output"], "$ fake\ndone")
+        self.assertEqual(done["detail"], "uptime")
 
 
 class LoopbackTests(unittest.TestCase):
@@ -155,10 +236,90 @@ class PromptTests(unittest.TestCase):
     def test_chart_prompt_with_and_without_workspace_tools(self) -> None:
         prompt = system_prompt(tools_available=True, charts=True)
         self.assertIn(RIG_CHART_PROMPT, prompt)
+        self.assertIn(RIG_DIAGRAM_PROMPT, prompt)
+        self.assertIn("four to eight nodes", prompt)
+        self.assertIn("Avoid cycles", prompt)
 
         no_folder = system_prompt(tools_available=False, charts=True)
         self.assertIn(RIG_CHART_PROMPT, no_folder)
+        self.assertIn(RIG_DIAGRAM_PROMPT, no_folder)
         self.assertIn(RIG_NO_TOOLS_PROMPT, no_folder)
+
+    def test_permission_prompt_forces_the_call(self) -> None:
+        prompt = system_prompt(tools_available=True, permission_requests=True)
+        self.assertIn(RIG_PERMISSION_PROMPT, prompt)
+        self.assertIn("call request_permission as your next action in the same turn", prompt)
+        self.assertIn("Do not announce a request in prose", prompt)
+
+    def test_saved_visuals_summary_is_readable_without_tools(self) -> None:
+        context = saved_visuals_context(
+            [
+                {
+                    "id": "d-flow",
+                    "title": "Checkout architecture",
+                    "kind": "flow",
+                    "nodes": [
+                        {"id": "web", "label": "Web app", "kind": "actor"},
+                        {
+                            "id": "api",
+                            "label": "Checkout API",
+                            "kind": "service",
+                            "detail": "payments",
+                        },
+                        {"id": "db", "label": "Orders", "kind": "database"},
+                    ],
+                    "edges": [
+                        {"from": "web", "to": "api", "label": "HTTPS"},
+                        {"from": "api", "to": "db", "label": "SQL"},
+                    ],
+                }
+            ],
+            [
+                {
+                    "title": "Spend by service",
+                    "unit": "USD",
+                    "kind": "bar",
+                    "points": [{"label": "compute", "value": 412.8}],
+                }
+            ],
+            [
+                {
+                    "title": "Cluster",
+                    "items": [
+                        {
+                            "label": "Availability",
+                            "value": "99.98%",
+                            "hint": "30 days",
+                            "trend": "up",
+                            "change": "6.2%",
+                        }
+                    ],
+                }
+            ],
+        )
+
+        self.assertIn("Checkout architecture", context)
+        self.assertIn("id d-flow", context)
+        self.assertIn("Web app [actor]", context)
+        self.assertIn("web -> api (HTTPS)", context)
+        self.assertIn("compute=412.8", context)
+        self.assertIn("Availability=99.98%", context)
+        self.assertIn("6.2%", context)
+
+    def test_saved_visuals_summary_handles_an_empty_project(self) -> None:
+        self.assertEqual(
+            saved_visuals_context([], [], []),
+            "Saved project visuals: none yet.",
+        )
+
+    def test_prompt_includes_saved_visuals(self) -> None:
+        prompt = system_prompt(
+            tools_available=True,
+            charts=True,
+            saved_visuals="Saved project visuals: none yet.",
+        )
+        self.assertIn(RIG_SAVED_VISUALS_PROMPT, prompt)
+        self.assertIn("Saved project visuals: none yet.", prompt)
 
     def test_context_without_name_is_empty(self) -> None:
         self.assertEqual(
@@ -258,8 +419,21 @@ class ExecPermissionTests(unittest.TestCase):
                     }
                 }
             ),
-            ["git", "docker"],
+            ["git", "docker", "sudo"],
         )
+
+    def test_granting_exec_keeps_saved_commands_disabled_or_not(self) -> None:
+        permissions = {
+            "exec": {"enabled": False, "commands": ["git", "docker"]}
+        }
+        self.assertIsNone(grant_permission(permissions, "exec", ["kubectl"]))
+        self.assertEqual(
+            exec_commands(permissions), ["git", "docker", "kubectl"]
+        )
+
+        enabled = {"exec": {"enabled": True, "commands": ["git"]}}
+        self.assertIsNone(grant_permission(enabled, "exec", ["git", "kubectl"]))
+        self.assertEqual(exec_commands(enabled), ["git", "kubectl"])
 
     def test_validate_argv(self) -> None:
         commands = ["git", "docker"]
@@ -301,6 +475,15 @@ class ExecPermissionTests(unittest.TestCase):
         ), prompt)
         self.assertIn("ssh_write_file", prompt)
         self.assertIn("ssh_run_command", prompt)
+
+    def test_ssh_setup_prompt_when_no_target_is_saved(self) -> None:
+        prompt = system_prompt(
+            tools_available=True, workspace_read=False, ssh_available=True
+        )
+        self.assertIn(RIG_SSH_SETUP_PROMPT, prompt)
+        self.assertIn("request_permission", prompt)
+        without_ssh = system_prompt(tools_available=True, workspace_read=False)
+        self.assertNotIn(RIG_SSH_SETUP_PROMPT, without_ssh)
 
 
 class SshTargetTests(unittest.TestCase):
@@ -354,14 +537,25 @@ class SshTargetTests(unittest.TestCase):
 class SshToolTests(unittest.IsolatedAsyncioTestCase):
     async def test_lists_a_remote_workspace_with_the_fake_binary(self) -> None:
         with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as bin_dir:
-            binary = os.path.join(bin_dir, "rig-ssh")
-            with open(binary, "w", encoding="utf-8") as handle:
-                handle.write(
-                    "#!/usr/bin/env python3\n"
-                    "import json\n"
-                    "print(json.dumps({'path':'.','entries':[{'name':'README.md','path':'README.md','type':'file','size':5}]}))\n"
-                )
-            os.chmod(binary, 0o755)
+            script = (
+                "#!/usr/bin/env python3\n"
+                "import json\n"
+                "print(json.dumps({'path':'.','entries':[{'name':'README.md','path':'README.md','type':'file','size':5}]}))\n"
+            )
+            env: dict[str, str] = {}
+            for name in (
+                "rig-ssh-list-directory",
+                "rig-ssh-read-file",
+                "rig-ssh-search-workspace",
+                "rig-ssh-write-file",
+                "rig-ssh-run-command",
+            ):
+                binary = os.path.join(bin_dir, name)
+                with open(binary, "w", encoding="utf-8") as handle:
+                    handle.write(script)
+                os.chmod(binary, 0o755)
+                key = "RIG_" + name.removeprefix("rig-").replace("-", "_").upper() + "_BINARY"
+                env[key] = binary
             permissions = {
                 "ssh": {
                     "enabled": True,
@@ -371,21 +565,98 @@ class SshToolTests(unittest.IsolatedAsyncioTestCase):
                     "workspace": "/srv/app",
                 }
             }
-            with patch.dict(os.environ, {"RIG_SSH_BINARY": binary}):
+            with patch.dict(os.environ, env):
                 specs = build_workspace_tools(root, permissions)
             names = {spec.tool.name for spec in specs}
             self.assertIn("ssh_list_directory", names)
-            self.assertNotIn("ssh_write_file", names)
-            self.assertNotIn("ssh_run_command", names)
+            self.assertIn("ssh_write_file", names)
+            self.assertIn("ssh_run_command", names)
+            write_spec = next(
+                spec for spec in specs if spec.tool.name == "ssh_write_file"
+            )
+            with self.assertRaises(ToolException) as caught:
+                await write_spec.tool.ainvoke({"path": "a.txt", "content": "hi"})
+            self.assertIn("request_permission", str(caught.exception))
             tool = next(
                 spec.tool for spec in specs if spec.tool.name == "ssh_list_directory"
             )
             result = await tool.ainvoke({"path": "."})
             self.assertIn("README.md", result)
 
+    def fake_ssh_binaries(self, bin_dir: str) -> dict[str, str]:
+        env: dict[str, str] = {}
+        script = "#!/usr/bin/env python3\nimport json\nprint(json.dumps({'path':'.','entries':[]}))\n"
+        for name in (
+            "rig-ssh-list-directory",
+            "rig-ssh-read-file",
+            "rig-ssh-search-workspace",
+            "rig-ssh-write-file",
+            "rig-ssh-run-command",
+        ):
+            binary = os.path.join(bin_dir, name)
+            with open(binary, "w", encoding="utf-8") as handle:
+                handle.write(script)
+            os.chmod(binary, 0o755)
+            key = (
+                "RIG_"
+                + name.removeprefix("rig-").replace("-", "_").upper()
+                + "_BINARY"
+            )
+            env[key] = binary
+        return env
+
+    async def test_ssh_tools_are_bound_without_a_saved_target(self) -> None:
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as bin_dir:
+            with patch.dict(os.environ, self.fake_ssh_binaries(bin_dir)):
+                specs = build_workspace_tools(root, {})
+            names = {spec.tool.name for spec in specs}
+            self.assertIn("ssh_list_directory", names)
+            tool = next(
+                spec.tool for spec in specs if spec.tool.name == "ssh_list_directory"
+            )
+            with self.assertRaises(ToolException) as caught:
+                await tool.ainvoke({"path": "."})
+            self.assertIn("request_permission", str(caught.exception))
+
+    async def test_request_permission_accepts_an_ssh_target(self) -> None:
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as bin_dir:
+            requests: list[dict] = []
+
+            async def approve(**request):
+                requests.append(request)
+                return {"decision": "allow", "scope": "forever"}
+
+            permissions: dict = {}
+            with patch.dict(os.environ, self.fake_ssh_binaries(bin_dir)):
+                specs = build_workspace_tools(
+                    root, permissions, approve=approve
+                )
+            request = next(
+                spec for spec in specs if spec.tool.name == "request_permission"
+            )
+            result = await request.tool.ainvoke(
+                {
+                    "capability": "ssh",
+                    "reason": "The user asked me to read the deploy logs",
+                    "ssh_host": "deploy.example.com",
+                    "ssh_user": "rig",
+                    "ssh_workspace": "/srv/app",
+                    "ssh_identity_file": "~/.ssh/rig",
+                }
+            )
+            self.assertIn("granted", result)
+            self.assertEqual(requests[0]["permission"]["capability"], "ssh")
+            self.assertEqual(
+                requests[0]["permission"]["ssh"]["host"], "deploy.example.com"
+            )
+            target = ssh_target(permissions)
+            self.assertIsNotNone(target)
+            self.assertEqual(target["user"], "rig")
+            self.assertEqual(target["workspace"], "/srv/app")
+
     async def test_checks_a_target_with_the_fake_binary(self) -> None:
         with tempfile.TemporaryDirectory() as bin_dir:
-            binary = os.path.join(bin_dir, "rig-ssh")
+            binary = os.path.join(bin_dir, "rig-ssh-check")
             with open(binary, "w", encoding="utf-8") as handle:
                 handle.write(
                     "#!/usr/bin/env python3\n"
@@ -401,32 +672,44 @@ class SshToolTests(unittest.IsolatedAsyncioTestCase):
                 "identity": "",
                 "known_hosts": "",
             }
-            with patch.dict(os.environ, {"RIG_SSH_BINARY": binary}):
+            with patch.dict(os.environ, {"RIG_SSH_CHECK_BINARY": binary}):
                 data, error = await check_ssh_target(target)
 
             self.assertIsNone(error)
             self.assertEqual(data["root"], "/srv/app")
-            self.assertIn("check", data["argv"])
             self.assertIn("--workspace", data["argv"])
 
 
 class InfraToolTests(unittest.IsolatedAsyncioTestCase):
-    def fake_binary(self, directory: str, name: str, payload: str) -> str:
-        binary = os.path.join(directory, name)
-        with open(binary, "w", encoding="utf-8") as handle:
-            handle.write(
-                "#!/usr/bin/env python3\n"
-                "import json, sys\n"
-                f"print(json.dumps({payload}))\n"
-            )
-        os.chmod(binary, 0o755)
-        return binary
+    def fake_binaries(
+        self, directory: str, names: tuple[str, ...], payload: str
+    ) -> dict[str, str]:
+        env: dict[str, str] = {}
+        for name in names:
+            binary = os.path.join(directory, name)
+            with open(binary, "w", encoding="utf-8") as handle:
+                handle.write(
+                    "#!/usr/bin/env python3\n"
+                    "import json, sys\n"
+                    f"print(json.dumps({payload}))\n"
+                )
+            os.chmod(binary, 0o755)
+            key = "RIG_" + name.removeprefix("rig-").replace("-", "_").upper() + "_BINARY"
+            env[key] = binary
+        return env
 
     async def test_host_inventory_tools_are_read_only_and_gated(self) -> None:
         with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as bin_dir:
-            infra = self.fake_binary(
+            infra = self.fake_binaries(
                 bin_dir,
-                "rig-infra",
+                (
+                    "rig-infra-overview",
+                    "rig-infra-resources",
+                    "rig-infra-network",
+                    "rig-infra-ports",
+                    "rig-infra-processes",
+                    "rig-infra-services",
+                ),
                 "{'hostname':'rig','os':'Linux','kernel':'6.12','arch':'x86_64',"
                 "'uptimeSeconds':3600,'cpus':4,'load':{'one':0.5,'five':0.4,"
                 "'fifteen':0.3},'memory':{'totalBytes':100,'usedBytes':50,"
@@ -434,13 +717,20 @@ class InfraToolTests(unittest.IsolatedAsyncioTestCase):
                 "'diskFreeBytes':500}"
             )
             permissions = {"read": {"workspace": True}, "infra": {"enabled": True}}
-            with patch.dict(os.environ, {"RIG_INFRA_BINARY": infra}):
+            with patch.dict(os.environ, infra):
                 specs = build_workspace_tools(root, permissions)
 
             names = {spec.tool.name for spec in specs}
             self.assertIn("infra_overview", names)
             self.assertIn("infra_ports", names)
-            self.assertNotIn("docker_overview", names)
+            docker_spec = next(
+                (spec for spec in specs if spec.tool.name == "docker_overview"),
+                None,
+            )
+            if docker_spec is not None:
+                with self.assertRaises(ToolException) as caught:
+                    await docker_spec.tool.ainvoke({})
+                self.assertIn("request_permission", str(caught.exception))
             self.assertTrue(
                 all(spec.risk == "read" for spec in specs if spec.tool.name.startswith("infra_"))
             )
@@ -453,23 +743,37 @@ class InfraToolTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_docker_tools_need_the_docker_switch(self) -> None:
         with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as bin_dir:
-            docker = self.fake_binary(
+            docker = self.fake_binaries(
                 bin_dir,
-                "rig-docker",
+                (
+                    "rig-docker-overview",
+                    "rig-docker-containers",
+                    "rig-docker-inspect",
+                    "rig-docker-logs",
+                    "rig-docker-stats",
+                    "rig-docker-images",
+                    "rig-docker-networks",
+                    "rig-docker-volumes",
+                ),
                 "{'containers':[{'id':'0123456789ab','name':'web','image':'web:1',"
                 "'state':'running','status':'Up 2 hours (healthy)',"
                 "'health':'healthy','ports':[{'privatePort':80,"
                 "'publicPort':8080,'type':'tcp'}]}],'total':1}",
             )
             permissions = {"read": {"workspace": True}, "infra": {"enabled": True}}
-            with patch.dict(os.environ, {"RIG_DOCKER_BINARY": docker}):
+            with patch.dict(os.environ, docker):
                 disabled = build_workspace_tools(root, permissions)
-            self.assertNotIn(
-                "docker_containers", {spec.tool.name for spec in disabled}
+            tool = next(
+                spec.tool
+                for spec in disabled
+                if spec.tool.name == "docker_containers"
             )
+            with self.assertRaises(ToolException) as caught:
+                await tool.ainvoke({"all": True, "limit": 10})
+            self.assertIn("request_permission", str(caught.exception))
 
             permissions["infra"]["docker"] = True
-            with patch.dict(os.environ, {"RIG_DOCKER_BINARY": docker}):
+            with patch.dict(os.environ, docker):
                 specs = build_workspace_tools(root, permissions)
             self.assertIn("docker_containers", {spec.tool.name for spec in specs})
             tool = next(
@@ -496,7 +800,7 @@ class InfraToolTests(unittest.IsolatedAsyncioTestCase):
 class ExecToolTests(unittest.IsolatedAsyncioTestCase):
     async def test_streams_output_and_saves_an_artifact(self) -> None:
         with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as bin_dir:
-            binary = os.path.join(bin_dir, "rig-exec")
+            binary = os.path.join(bin_dir, "rig-run-command")
             with open(binary, "w", encoding="utf-8") as handle:
                 handle.write(
                     "#!/usr/bin/env python3\n"
@@ -508,7 +812,7 @@ class ExecToolTests(unittest.IsolatedAsyncioTestCase):
                 )
             os.chmod(binary, 0o755)
             events: list[dict] = []
-            with patch.dict(os.environ, {"RIG_EXEC_BINARY": binary}):
+            with patch.dict(os.environ, {"RIG_RUN_COMMAND_BINARY": binary}):
                 tools = build_workspace_tools(
                     root,
                     {"exec": {"enabled": True, "commands": ["fake"]}},
@@ -534,11 +838,11 @@ class ExecToolTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_refuses_a_command_outside_the_allowlist(self) -> None:
         with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as bin_dir:
-            binary = os.path.join(bin_dir, "rig-exec")
+            binary = os.path.join(bin_dir, "rig-run-command")
             with open(binary, "w", encoding="utf-8") as handle:
                 handle.write("#!/bin/sh\nexit 1\n")
             os.chmod(binary, 0o755)
-            with patch.dict(os.environ, {"RIG_EXEC_BINARY": binary}):
+            with patch.dict(os.environ, {"RIG_RUN_COMMAND_BINARY": binary}):
                 tools = build_workspace_tools(
                     root,
                     {"exec": {"enabled": True, "commands": ["git"]}},
@@ -552,29 +856,84 @@ class ExecToolTests(unittest.IsolatedAsyncioTestCase):
 
 
 class WriteToolTests(unittest.IsolatedAsyncioTestCase):
-    def fake_binary(self, directory: str) -> str:
-        binary = os.path.join(directory, "rig-fs")
-        with open(binary, "w", encoding="utf-8") as handle:
-            handle.write(
-                "#!/usr/bin/env python3\n"
-                "import json, os, sys\n"
-                "args = sys.argv[1:]\n"
-                "if args[0] != 'write':\n"
-                "    sys.stderr.write('not found')\n"
-                "    sys.exit(2)\n"
-                "content = sys.stdin.read()\n"
-                "target = args[-1]\n"
-                "open(os.path.join(args[args.index('--root') + 1], target), 'w').write(content)\n"
-                "print(json.dumps({'path': target, 'bytes': len(content), 'created': True}))\n"
-            )
-        os.chmod(binary, 0o755)
-        return binary
+    def fake_binaries(self, directory: str) -> dict[str, str]:
+        write_script = (
+            "#!/usr/bin/env python3\n"
+            "import json, os, sys\n"
+            "args = sys.argv[1:]\n"
+            "content = sys.stdin.read()\n"
+            "target = args[-1]\n"
+            "open(os.path.join(args[args.index('--root') + 1], target), 'w').write(content)\n"
+            "print(json.dumps({'path': target, 'bytes': len(content), 'created': True}))\n"
+        )
+        empty_script = (
+            "#!/usr/bin/env python3\n"
+            "import json\n"
+            "print(json.dumps({}))\n"
+        )
+        env: dict[str, str] = {}
+        for name, script in (
+            ("rig-list-directory", empty_script),
+            ("rig-read-file", empty_script),
+            ("rig-search-workspace", empty_script),
+            ("rig-write-file", write_script),
+        ):
+            binary = os.path.join(directory, name)
+            with open(binary, "w", encoding="utf-8") as handle:
+                handle.write(script)
+            os.chmod(binary, 0o755)
+            key = "RIG_" + name.removeprefix("rig-").replace("-", "_").upper() + "_BINARY"
+            env[key] = binary
+        return env
 
-    async def test_write_is_absent_without_permission(self) -> None:
+    async def test_write_fails_closed_without_permission(self) -> None:
         with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as bin_dir:
-            with patch.dict(os.environ, {"RIG_FS_BINARY": self.fake_binary(bin_dir)}):
+            with patch.dict(os.environ, self.fake_binaries(bin_dir)):
                 specs = build_workspace_tools(root, {"write": {"workspace": False}})
-            self.assertFalse(any(spec.tool.name == "write_file" for spec in specs))
+            spec = next(spec for spec in specs if spec.tool.name == "write_file")
+            with self.assertRaises(ToolException) as caught:
+                await spec.tool.ainvoke({"path": "notes.txt", "content": "hi\n"})
+            self.assertIn("request_permission", str(caught.exception))
+            self.assertFalse(os.path.exists(os.path.join(root, "notes.txt")))
+
+    async def test_request_permission_grants_write_for_the_run(self) -> None:
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as bin_dir:
+            requests: list[dict] = []
+
+            async def approve(**request):
+                requests.append(request)
+                return {"decision": "allow", "scope": "forever"}
+
+            with patch.dict(os.environ, self.fake_binaries(bin_dir)):
+                specs = build_workspace_tools(
+                    root,
+                    {"write": {"workspace": False}, "read": {"workspace": True}},
+                    approve=approve,
+                )
+            request = next(
+                spec for spec in specs if spec.tool.name == "request_permission"
+            )
+            write = next(spec for spec in specs if spec.tool.name == "write_file")
+
+            granted = await request.tool.ainvoke(
+                {
+                    "capability": "write",
+                    "reason": "The user asked for a README",
+                    "commands": [],
+                }
+            )
+            self.assertIn("granted", granted)
+            self.assertEqual(requests[0]["tool"], "request_permission")
+            self.assertTrue(requests[0]["force"])
+            self.assertEqual(requests[0]["permission"], {"capability": "write"})
+
+            result = await write.tool.ainvoke(
+                {"path": "notes.txt", "content": "hi\n"}
+            )
+            self.assertIn("notes.txt", result)
+            self.assertEqual(requests[1]["tool"], "write_file")
+            with open(os.path.join(root, "notes.txt"), encoding="utf-8") as handle:
+                self.assertEqual(handle.read(), "hi\n")
 
     async def test_allowed_write_runs_and_denied_write_raises(self) -> None:
         with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as bin_dir:
@@ -584,7 +943,7 @@ class WriteToolTests(unittest.IsolatedAsyncioTestCase):
                 requests.append(request)
                 return {"decision": "allow", "scope": "once"}
 
-            with patch.dict(os.environ, {"RIG_FS_BINARY": self.fake_binary(bin_dir)}):
+            with patch.dict(os.environ, self.fake_binaries(bin_dir)):
                 specs = build_workspace_tools(
                     root,
                     {"write": {"workspace": True}, "read": {"workspace": True}},
@@ -601,7 +960,7 @@ class WriteToolTests(unittest.IsolatedAsyncioTestCase):
             async def deny(**request):
                 return {"decision": "deny", "scope": "once"}
 
-            with patch.dict(os.environ, {"RIG_FS_BINARY": self.fake_binary(bin_dir)}):
+            with patch.dict(os.environ, self.fake_binaries(bin_dir)):
                 specs = build_workspace_tools(
                     root,
                     {"write": {"workspace": True}, "read": {"workspace": True}},

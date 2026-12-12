@@ -6,6 +6,7 @@ import type {
   RunArtifact,
   TokenUsage,
   ToolCall,
+  TranscriptBlock,
 } from '@rig/shared'
 
 export type PendingApproval = {
@@ -19,6 +20,7 @@ export type UiMessage = {
   content: string
   createdAt: number
   tools?: ToolCall[]
+  blocks?: TranscriptBlock[]
   artifacts?: RunArtifact[]
   charts?: ChartSpec[]
   approvals?: PendingApproval[]
