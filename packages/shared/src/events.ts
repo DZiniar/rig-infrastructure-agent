@@ -266,6 +266,14 @@ export function isDiagramSpec(value: unknown): value is DiagramSpec {
       return false
     }
     if (
+      entry.service !== undefined &&
+      (typeof entry.service !== 'string' ||
+        !entry.service.trim() ||
+        entry.service.length > 80)
+    ) {
+      return false
+    }
+    if (
       entry.details !== undefined &&
       (!Array.isArray(entry.details) ||
         entry.details.length > 8 ||

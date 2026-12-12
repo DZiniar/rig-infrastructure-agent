@@ -128,6 +128,21 @@ describe('parseChatEventLine', () => {
     ).toBeNull()
   })
 
+  it('keeps a node observability service name', () => {
+    const event = parseChatEventLine(
+      '{"type":"diagram","diagram":{"id":"d-api","title":"API","kind":"flow","nodes":[{"id":"api","label":"API","service":"checkout-api"}],"edges":[]}}',
+    )
+    expect(event).toMatchObject({
+      type: 'diagram',
+      diagram: { nodes: [{ service: 'checkout-api' }] },
+    })
+    expect(
+      parseChatEventLine(
+        '{"type":"diagram","diagram":{"id":"d-api","title":"API","kind":"flow","nodes":[{"id":"api","label":"API","service":"  "}],"edges":[]}}',
+      ),
+    ).toBeNull()
+  })
+
   it('keeps node descriptions and service facts', () => {
     const event = parseChatEventLine(
       '{"type":"diagram","diagram":{"id":"d-api","title":"API","kind":"flow","nodes":[{"id":"api","label":"API","description":"Validates carts and creates orders.","details":[{"label":"Runtime","value":"Node 22"},{"label":"Port","value":"8080"}]}],"edges":[]}}',

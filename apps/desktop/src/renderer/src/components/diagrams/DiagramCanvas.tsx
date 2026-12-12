@@ -6,7 +6,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { X } from 'lucide-react'
+import { Activity, X } from 'lucide-react'
 import type {
   DiagramKind,
   DiagramNode,
@@ -52,6 +52,63 @@ function nodeFacts(node: DiagramNode): DiagramNodeDetail[] {
 
 function hasNodeDetails(node: DiagramNode): boolean {
   return Boolean(node.description?.trim()) || nodeFacts(node).length > 0
+}
+
+/** The exact service name the agent attached, when it had one from a tool. */
+export function nodeServiceName(node: DiagramNode): string | null {
+  const service = node.service?.trim()
+  return service ? service : null
+}
+
+/**
+ * The name used to look the node up in observability. A node with an explicit
+ * service wins; otherwise the label is a best-effort match against log
+ * services, so older saved diagrams can still open something useful.
+ */
+export function nodeServiceQuery(node: DiagramNode): string {
+  return nodeServiceName(node) ?? node.label.trim()
+}
+
+const STATUS_LABEL = /^(status|state|health|healthcheck|uptime|ready|readiness|liveness)$/i
+
+/** A one-glance summary for the hover tooltip, never longer than a few lines. */
+export function nodeHoverSummary(node: DiagramNode): string {
+  const lines = [node.label]
+  if (node.detail) lines.push(node.detail)
+  if (node.description) lines.push(node.description)
+  // Status-like facts come first, so a broken service is visible on hover.
+  const facts = [...nodeFacts(node)].sort(
+    (a, b) =>
+      Number(STATUS_LABEL.test(b.label)) - Number(STATUS_LABEL.test(a.label)),
+  )
+  for (const fact of facts.slice(0, 4)) {
+    lines.push(`${fact.label}: ${fact.value}`)
+  }
+  if (nodeServiceName(node)) {
+    lines.push('Select the node for logs and details')
+  }
+  return lines.join('\n')
+}
+
+/** Colour a status-like fact so a broken service reads at a glance. */
+function statusTone(value: string): 'ok' | 'warn' | 'bad' | null {
+  const text = value.toLowerCase()
+  if (/(error|fail|down|crash|unreachable|dead|panic|stopped|exited)/.test(text)) {
+    return 'bad'
+  }
+  if (/(warn|degrad|restart|pending|starting|unknown)/.test(text)) {
+    return 'warn'
+  }
+  if (/(ok|healthy|running|active|up|ready|live|passing|online|connected)/.test(text)) {
+    return 'ok'
+  }
+  return null
+}
+
+const statusDot: Record<'ok' | 'warn' | 'bad', string> = {
+  ok: 'bg-ring shadow-[0_0_6px_var(--ring-glow)]',
+  warn: 'bg-warn',
+  bad: 'bg-destructive',
 }
 
 export type DiagramInteraction = {
@@ -353,7 +410,7 @@ function NodeHit({
   interaction,
   children,
 }: {
-  node: Pick<DiagramNode, 'id' | 'label' | 'kind'>
+  node: DiagramNode
   box: { x: number; y: number; width: number; height: number }
   interaction: DiagramInteraction
   children: ReactNode
@@ -384,6 +441,7 @@ function NodeHit({
       onFocus={() => interaction.setFocus(node.id)}
       onBlur={() => interaction.setFocus(null)}
     >
+      <title>{nodeHoverSummary(node)}</title>
       <rect
         x={box.x - 4}
         y={box.y - 4}
@@ -699,14 +757,17 @@ export function NodeDetailsPanel({
   node,
   id,
   onClose,
+  onOpenService,
   className,
 }: {
   node: DiagramNode
   id: string
   onClose: () => void
+  onOpenService?: (service: string) => void
   className?: string
 }) {
   const facts = nodeFacts(node)
+  const service = nodeServiceName(node)
   return (
     <div
       id={id}
@@ -744,23 +805,61 @@ export function NodeDetailsPanel({
           )}
           {facts.length > 0 ? (
             <dl className="mt-3 grid gap-x-5 gap-y-1.5 sm:grid-cols-2">
-              {facts.map((fact, index) => (
-                <div
-                  key={`${fact.label}-${index}`}
-                  className="flex min-w-0 items-baseline justify-between gap-3 border-t border-border/50 pt-1.5"
-                >
-                  <dt className="shrink-0 font-mono text-[10px] tracking-[0.06em] text-muted-2 uppercase">
-                    {fact.label}
-                  </dt>
-                  <dd
-                    className="min-w-0 truncate text-right text-[12px] text-foreground"
-                    title={fact.value}
+              {facts.map((fact, index) => {
+                const tone = STATUS_LABEL.test(fact.label)
+                  ? statusTone(fact.value)
+                  : null
+                return (
+                  <div
+                    key={`${fact.label}-${index}`}
+                    className="flex min-w-0 items-baseline justify-between gap-3 border-t border-border/50 pt-1.5"
                   >
-                    {fact.value}
-                  </dd>
-                </div>
-              ))}
+                    <dt className="shrink-0 font-mono text-[10px] tracking-[0.06em] text-muted-2 uppercase">
+                      {fact.label}
+                    </dt>
+                    <dd
+                      className="flex min-w-0 items-center justify-end gap-1.5 text-right text-[12px] text-foreground"
+                      title={fact.value}
+                    >
+                      {tone ? (
+                        <span
+                          aria-hidden="true"
+                          className={cn(
+                            'size-1.5 shrink-0 rounded-full',
+                            statusDot[tone],
+                          )}
+                        />
+                      ) : null}
+                      <span className="min-w-0 truncate">{fact.value}</span>
+                    </dd>
+                  </div>
+                )
+              })}
             </dl>
+          ) : null}
+          {onOpenService ? (
+            <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border/50 pt-2.5">
+              <button
+                type="button"
+                onClick={() => onOpenService(nodeServiceQuery(node))}
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-md border border-border bg-field px-2 py-1 text-[11.5px] font-medium text-foreground transition-colors hover:bg-accent',
+                  focusRing,
+                )}
+              >
+                <Activity className="size-3.5 text-ring" aria-hidden="true" />
+                Open observability
+              </button>
+              {service ? (
+                <span className="min-w-0 truncate font-mono text-[10px] text-muted-2">
+                  {service}
+                </span>
+              ) : (
+                <span className="text-[10.5px] text-muted-2">
+                  No exact service name saved for this node.
+                </span>
+              )}
+            </div>
           ) : null}
         </div>
         <button

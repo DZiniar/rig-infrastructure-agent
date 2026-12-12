@@ -14,10 +14,12 @@ import {
   ChevronUp,
   Info,
   Search,
+  X,
 } from 'lucide-react'
 import { ProjectEmptyState } from '@/components/ProjectEmptyState'
 import { MultiSeriesChart } from '@/components/observability/MultiSeriesChart'
 import { Badge } from '@/components/ui/badge'
+import { matchObservabilityService } from '@/lib/observability-focus'
 import { relativeTime } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { PageShell } from './PageShell'
@@ -172,12 +174,15 @@ function LogRow({ log }: { log: ObservabilityLog }) {
 function LogStream({
   logs,
   since,
+  service,
+  onServiceChange,
 }: {
   logs: ObservabilityLog[]
   since: number
+  service: string
+  onServiceChange: (service: string) => void
 }) {
   const [search, setSearch] = useState('')
-  const [service, setService] = useState('all')
   const [levels, setLevels] = useState<Set<LogLevel>>(new Set())
   const [newestFirst, setNewestFirst] = useState(true)
 
@@ -246,7 +251,7 @@ function LogStream({
         </div>
         <select
           value={service}
-          onChange={(event) => setService(event.target.value)}
+          onChange={(event) => onServiceChange(event.target.value)}
           aria-label="Filter by service"
           className="h-8 max-w-[180px] rounded-md border border-border bg-field px-2 text-[11px] text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none"
         >
@@ -372,23 +377,35 @@ function AlertList({ spec }: { spec: ProjectObservability['observability'] }) {
   )
 }
 
+/** A service the user opened from a diagram node or elsewhere. */
+export type ObservabilityFocus = {
+  service: string
+  /** Changes on every request, so opening the same service twice re-applies. */
+  nonce: number
+}
+
 export function ObservabilityPage({
   project,
   onCreateProject,
+  focus,
 }: {
   project: Project | null
   onCreateProject?: () => void
+  focus?: ObservabilityFocus | null
 }) {
   const [dashboards, setDashboards] = useState<ProjectObservability[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [span, setSpan] = useState<SpanId>('all')
+  const [service, setService] = useState('all')
 
   useEffect(() => {
     if (!project) {
       setDashboards([])
       setSelectedId(null)
+      setService('all')
       return
     }
+    setService('all')
     let cancelled = false
     void window.rig
       .getProjectObservability(project.id)
@@ -412,6 +429,27 @@ export function ObservabilityPage({
   const current =
     dashboards.find((entry) => entry.observability.id === selectedId) ?? dashboards[0] ?? null
   const spec = current?.observability ?? null
+
+  const services = useMemo(
+    () =>
+      spec
+        ? [...new Set(spec.logs.map((log) => log.service))].sort((a, b) =>
+            a.localeCompare(b),
+          )
+        : [],
+    [spec],
+  )
+  // A diagram node names a service; resolve it against the saved log services
+  // and filter the stream. The snapshot may still be loading, so the effect
+  // re-runs when the resolved name appears.
+  const focusedService = focus
+    ? matchObservabilityService(focus.service, services)
+    : null
+  const focusNonce = focus?.nonce ?? null
+  useEffect(() => {
+    if (focusNonce === null) return
+    setService(focusedService ?? 'all')
+  }, [focusNonce, focusedService])
 
   if (!project) {
     return (
@@ -498,6 +536,38 @@ export function ObservabilityPage({
             </p>
           </div>
 
+          {focus ? (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-ring/30 bg-ring/5 px-3 py-2 text-[12px] leading-5">
+              <Activity className="size-3.5 shrink-0 text-ring" aria-hidden="true" />
+              {focusedService ? (
+                <span className="text-muted-foreground">
+                  Log stream filtered to{' '}
+                  <span className="font-mono text-foreground">
+                    {focusedService}
+                  </span>
+                </span>
+              ) : (
+                <span className="text-muted-foreground">
+                  No saved logs for{' '}
+                  <span className="font-mono text-foreground">
+                    {focus.service}
+                  </span>{' '}
+                  in this snapshot yet
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => setService('all')}
+                className="ml-auto inline-flex items-center gap-1 rounded border border-border bg-card px-1.5 py-0.5 font-mono text-[10px] text-muted-2 transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none"
+              >
+                {focusedService ? (
+                  <X className="size-3" aria-hidden="true" />
+                ) : null}
+                Show all services
+              </button>
+            </div>
+          ) : null}
+
           <div className="grid gap-4 lg:grid-cols-2">
             {spec.panels.map((panel) => (
               <PanelCard key={panel.id} panel={panel} since={since} />
@@ -514,7 +584,12 @@ export function ObservabilityPage({
                 {visibleLogs.length} in range
               </span>
             </div>
-            <LogStream logs={spec.logs} since={since} />
+            <LogStream
+              logs={spec.logs}
+              since={since}
+              service={service}
+              onServiceChange={setService}
+            />
           </div>
         </div>
       )}

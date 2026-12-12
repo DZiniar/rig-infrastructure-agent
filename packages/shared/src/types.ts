@@ -255,6 +255,11 @@ export type DiagramNode = {
   description?: string
   /** Short facts about the service, for example a port, runtime or status. */
   details?: DiagramNodeDetail[]
+  /**
+   * Observability identity of this node: a Docker container, systemd unit or
+   * log/metric service name. Lets the desktop open the node's logs directly.
+   */
+  service?: string
   /** Class diagram fields; ignored by the other kinds. */
   fields?: string[]
   /** Class diagram methods; ignored by the other kinds. */

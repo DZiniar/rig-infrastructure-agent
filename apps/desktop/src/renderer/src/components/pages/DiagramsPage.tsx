@@ -10,9 +10,12 @@ import { PageShell } from './PageShell'
 export function DiagramsPage({
   project,
   onCreateProject,
+  onOpenService,
 }: {
   project: Project | null
   onCreateProject?: () => void
+  /** Open a diagram node's service in the observability page. */
+  onOpenService?: (service: string) => void
 }) {
   const [diagrams, setDiagrams] = useState<ProjectDiagram[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -122,6 +125,7 @@ export function DiagramsPage({
         <DiagramViewport
           key={current.diagram.id}
           diagram={current.diagram}
+          onOpenService={onOpenService}
           className="h-full"
         />
       ) : (

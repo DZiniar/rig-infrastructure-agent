@@ -88,6 +88,8 @@ type ChatPanelProps = {
   onCompact: () => void
   onCancel: () => void
   onNavigate: (page: WorkspacePage) => void
+  /** Open a diagram node's service in the project observability page. */
+  onOpenService?: (service: string) => void
   onApproval: (
     approvalId: string,
     decision: ApprovalDecision,
@@ -382,11 +384,13 @@ function AssistantMessage({
   message,
   runtime,
   model,
+  onOpenService,
   onApproval,
 }: {
   message: UiMessage
   runtime: AppInfo['runtime']
   model?: string
+  onOpenService?: (service: string) => void
   onApproval: (
     approvalId: string,
     decision: ApprovalDecision,
@@ -443,7 +447,13 @@ function AssistantMessage({
         />
       )
     }
-    return <DiagramCard key={`diagram-${index}`} diagram={block.diagram} />
+    return (
+      <DiagramCard
+        key={`diagram-${index}`}
+        diagram={block.diagram}
+        onOpenService={onOpenService}
+      />
+    )
   })
 
   return (
@@ -653,6 +663,7 @@ export function ChatPanel({
   onCompact,
   onCancel,
   onNavigate,
+  onOpenService,
   onApproval,
   onCreateProject,
 }: ChatPanelProps) {
@@ -1110,6 +1121,7 @@ export function ChatPanel({
                     message={message}
                     runtime={runtime}
                     model={model}
+                    onOpenService={onOpenService}
                     onApproval={onApproval}
                   />
                 ),

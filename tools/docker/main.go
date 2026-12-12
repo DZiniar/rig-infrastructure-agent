@@ -22,12 +22,18 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+
+	golangssh "golang.org/x/crypto/ssh"
+	golangagent "golang.org/x/crypto/ssh/agent"
+	"golang.org/x/crypto/ssh/knownhosts"
 )
 
 const (
@@ -39,10 +45,19 @@ const (
 
 var containerRef = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
 var projectName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
+var sshUser = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]{0,31}$`)
 
 type client struct {
-	http *http.Client
-	base string
+	http  *http.Client
+	base  string
+	close func()
+}
+
+// Close tears down the transport, which kills an SSH proxy when one is used.
+func (c *client) Close() {
+	if c.close != nil {
+		c.close()
+	}
 }
 
 type containerPort struct {
@@ -298,14 +313,272 @@ Usage:
   rig-docker volumes
 
 The tool talks to the Docker Engine API over the local socket, or DOCKER_HOST
-when it is a unix:// or tcp:// address. Every request is a GET; there is no way
-to mutate a container. Inspect output drops Config.Env on purpose.
+when it is a unix:// or tcp:// address. When RIG_DOCKER_SSH_HOST is set, it
+proxies the same read-only API through "ssh HOST docker system dial-stdio"
+instead. Every request is a GET; there is no way to mutate a container.
+Inspect output drops Config.Env on purpose.
 
 REF is a container ID or name, letters, digits, dot, dash and underscore only.
 `)
 }
 
+type sshTarget struct {
+	host       string
+	port       int
+	user       string
+	identity   string
+	knownHosts string
+}
+
+// sshTargetFromEnv reads the remote target that the agent sets for a project
+// with an enabled SSH session. Empty means the local daemon.
+func sshTargetFromEnv() (*sshTarget, error) {
+	host := strings.TrimSpace(os.Getenv("RIG_DOCKER_SSH_HOST"))
+	if host == "" {
+		return nil, nil
+	}
+	if strings.ContainsAny(host, "\x00\n\r /@") || strings.HasPrefix(host, "-") {
+		return nil, errors.New("RIG_DOCKER_SSH_HOST must be a plain host name or address")
+	}
+	user := strings.TrimSpace(os.Getenv("RIG_DOCKER_SSH_USER"))
+	if user == "" {
+		return nil, errors.New("RIG_DOCKER_SSH_USER is required for an SSH target")
+	}
+	if !sshUser.MatchString(user) {
+		return nil, errors.New("RIG_DOCKER_SSH_USER must be a plain account name")
+	}
+	port := 22
+	if raw := strings.TrimSpace(os.Getenv("RIG_DOCKER_SSH_PORT")); raw != "" {
+		value, err := strconv.Atoi(raw)
+		if err != nil || value < 1 || value > 65535 {
+			return nil, errors.New("RIG_DOCKER_SSH_PORT must be between 1 and 65535")
+		}
+		port = value
+	}
+	identity := strings.TrimSpace(os.Getenv("RIG_DOCKER_SSH_IDENTITY"))
+	knownHosts := strings.TrimSpace(os.Getenv("RIG_DOCKER_SSH_KNOWN_HOSTS"))
+	for name, value := range map[string]string{
+		"RIG_DOCKER_SSH_IDENTITY":    identity,
+		"RIG_DOCKER_SSH_KNOWN_HOSTS": knownHosts,
+	} {
+		if strings.ContainsAny(value, "\x00\n\r") {
+			return nil, fmt.Errorf("%s may not contain NUL or newlines", name)
+		}
+	}
+	return &sshTarget{
+		host:       host,
+		port:       port,
+		user:       user,
+		identity:   identity,
+		knownHosts: knownHosts,
+	}, nil
+}
+
+func expandHome(path string) string {
+	if strings.HasPrefix(path, "~/") {
+		home, err := os.UserHomeDir()
+		if err == nil {
+			return filepath.Join(home, path[2:])
+		}
+	}
+	return path
+}
+
+func sshAuthMethods(identity string) ([]golangssh.AuthMethod, error) {
+	if identity != "" {
+		data, err := os.ReadFile(identity)
+		if err != nil {
+			return nil, fmt.Errorf("identity %s: %w", identity, err)
+		}
+		signer, err := golangssh.ParsePrivateKey(data)
+		if err != nil {
+			return nil, fmt.Errorf("identity %s: %w", identity, err)
+		}
+		return []golangssh.AuthMethod{golangssh.PublicKeys(signer)}, nil
+	}
+
+	methods := []golangssh.AuthMethod{}
+	if socket := os.Getenv("SSH_AUTH_SOCK"); socket != "" {
+		conn, err := net.Dial("unix", socket)
+		if err == nil {
+			methods = append(
+				methods,
+				golangssh.PublicKeysCallback(golangagent.NewClient(conn).Signers),
+			)
+		}
+	}
+	home, err := os.UserHomeDir()
+	if err == nil {
+		for _, name := range []string{"id_ed25519", "id_ecdsa", "id_rsa"} {
+			data, readErr := os.ReadFile(filepath.Join(home, ".ssh", name))
+			if readErr != nil {
+				continue
+			}
+			signer, parseErr := golangssh.ParsePrivateKey(data)
+			if parseErr != nil {
+				continue
+			}
+			methods = append(methods, golangssh.PublicKeys(signer))
+		}
+	}
+	if len(methods) == 0 {
+		return nil, errors.New(
+			"no SSH identity: set identityFile, start ssh-agent, or add ~/.ssh/id_ed25519",
+		)
+	}
+	return methods, nil
+}
+
+// resolveHostname expands an ~/.ssh/config Host alias without opening a
+// connection. Explicit hosts and IP addresses pass through unchanged.
+func resolveHostname(host string) string {
+	if host == "" || net.ParseIP(host) != nil {
+		return host
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "ssh", "-G", host).Output()
+	if err != nil {
+		return host
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) >= 2 && strings.EqualFold(fields[0], "hostname") {
+			name := fields[1]
+			if name != "" && !strings.HasPrefix(name, "-") {
+				return name
+			}
+		}
+	}
+	return host
+}
+
+func openSSHClient(ctx context.Context, target *sshTarget) (*golangssh.Client, error) {
+	knownHostsPath := expandHome(target.knownHosts)
+	if knownHostsPath == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return nil, errors.New("cannot find the home folder for known_hosts")
+		}
+		knownHostsPath = filepath.Join(home, ".ssh", "known_hosts")
+	}
+	hostKeyCallback, err := knownhosts.New(knownHostsPath)
+	if err != nil {
+		return nil, fmt.Errorf(
+			"known_hosts %s: %w (add the host key with ssh-keyscan first)",
+			knownHostsPath, err,
+		)
+	}
+	auth, err := sshAuthMethods(expandHome(target.identity))
+	if err != nil {
+		return nil, err
+	}
+	config := &golangssh.ClientConfig{
+		User:            target.user,
+		Auth:            auth,
+		HostKeyCallback: hostKeyCallback,
+		Timeout:         10 * time.Second,
+	}
+	address := net.JoinHostPort(resolveHostname(target.host), strconv.Itoa(target.port))
+	var dialer net.Dialer
+	conn, err := dialer.DialContext(ctx, "tcp", address)
+	if err != nil {
+		return nil, fmt.Errorf("ssh %s@%s: %w", target.user, target.host, err)
+	}
+	clientConn, chans, reqs, err := golangssh.NewClientConn(conn, address, config)
+	if err != nil {
+		_ = conn.Close()
+		return nil, fmt.Errorf("ssh %s@%s: %w", target.user, target.host, err)
+	}
+	return golangssh.NewClient(clientConn, chans, reqs), nil
+}
+
+type sshDialer struct {
+	target *sshTarget
+}
+
+func (d *sshDialer) DialContext(ctx context.Context, _, _ string) (net.Conn, error) {
+	client, err := openSSHClient(ctx, d.target)
+	if err != nil {
+		return nil, err
+	}
+	session, err := client.NewSession()
+	if err != nil {
+		_ = client.Close()
+		return nil, fmt.Errorf("ssh session: %w", err)
+	}
+	stdin, err := session.StdinPipe()
+	if err != nil {
+		_ = session.Close()
+		_ = client.Close()
+		return nil, err
+	}
+	stdout, err := session.StdoutPipe()
+	if err != nil {
+		_ = session.Close()
+		_ = client.Close()
+		return nil, err
+	}
+	session.Stderr = os.Stderr
+	if err := session.Start("docker system dial-stdio"); err != nil {
+		_ = session.Close()
+		_ = client.Close()
+		return nil, fmt.Errorf("remote docker: %w", err)
+	}
+
+	local, remote := net.Pipe()
+	go func() {
+		_, _ = io.Copy(stdin, remote)
+		_ = stdin.Close()
+	}()
+	go func() {
+		_, _ = io.Copy(remote, stdout)
+		_ = remote.Close()
+	}()
+	return &sshConn{Conn: local, session: session, client: client}, nil
+}
+
+// sshConn makes one remote Docker API stream look like a local socket.
+type sshConn struct {
+	net.Conn
+	session *golangssh.Session
+	client  *golangssh.Client
+	once    sync.Once
+}
+
+func (c *sshConn) Close() error {
+	err := c.Conn.Close()
+	c.once.Do(func() {
+		_ = c.session.Close()
+		_ = c.client.Close()
+	})
+	return err
+}
+
+func connectSSH(target *sshTarget) *client {
+	dialer := &sshDialer{target: target}
+	transport := &http.Transport{
+		DialContext:        dialer.DialContext,
+		DisableCompression: true,
+	}
+	return &client{
+		http: &http.Client{Transport: transport, Timeout: apiTimout},
+		base: "http://docker",
+		close: func() {
+			transport.CloseIdleConnections()
+		},
+	}
+}
+
 func connect() (*client, error) {
+	target, err := sshTargetFromEnv()
+	if err != nil {
+		return nil, err
+	}
+	if target != nil {
+		return connectSSH(target), nil
+	}
+
 	host := strings.TrimSpace(os.Getenv("DOCKER_HOST"))
 	socket := "/var/run/docker.sock"
 	if host == "" {
@@ -392,6 +665,7 @@ func runOverview(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(stderr, err)
 	}
+	defer client.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), apiTimout)
 	defer cancel()
 
@@ -421,6 +695,9 @@ func runOverview(args []string, stdout, stderr io.Writer) int {
 	socket := "/var/run/docker.sock"
 	if host := strings.TrimSpace(os.Getenv("DOCKER_HOST")); host != "" {
 		socket = host
+	}
+	if target, _ := sshTargetFromEnv(); target != nil {
+		socket = "ssh://" + target.user + "@" + target.host
 	}
 	return writeJSON(stdout, stderr, overviewResult{
 		Socket:            socket,
@@ -478,6 +755,7 @@ func runContainers(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(stderr, err)
 	}
+	defer client.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), apiTimout)
 	defer cancel()
 
@@ -567,6 +845,7 @@ func runInspect(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(stderr, err)
 	}
+	defer client.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), apiTimout)
 	defer cancel()
 
@@ -745,6 +1024,7 @@ func runLogs(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(stderr, err)
 	}
+	defer client.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), apiTimout)
 	defer cancel()
 
@@ -870,6 +1150,7 @@ func runStats(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(stderr, err)
 	}
+	defer client.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), apiTimout*2)
 	defer cancel()
 
@@ -1011,6 +1292,7 @@ func runImages(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(stderr, err)
 	}
+	defer client.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), apiTimout)
 	defer cancel()
 
@@ -1055,6 +1337,7 @@ func runNetworks(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(stderr, err)
 	}
+	defer client.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), apiTimout)
 	defer cancel()
 
@@ -1118,6 +1401,7 @@ func runVolumes(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(stderr, err)
 	}
+	defer client.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), apiTimout)
 	defer cancel()
 

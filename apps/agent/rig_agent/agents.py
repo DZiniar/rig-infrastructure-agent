@@ -43,11 +43,11 @@ RIG_SYSTEM_PROMPT = (
     "turn.\n\n"
     "Prefer a purpose-built tool over a command whenever one covers the task: "
     "list_directory, read_file and search_workspace for files, docker_* for "
-    "Docker, infra_* for local host facts and the ssh_* tools for the remote "
-    "workspace. Reach for run_command or ssh_run_command only when no native "
-    "tool can do it or the user asked for that exact command. Never wrap a "
-    "job a native tool already does in a shell command such as cat, ls, grep "
-    "or find."
+    "Docker on the project host, infra_* for local host facts and the ssh_* "
+    "tools for the remote workspace. Reach for run_command or ssh_run_command "
+    "only when no native tool can do it or the user asked for that exact "
+    "command. Never wrap a job a native tool already does in a shell command "
+    "such as cat, ls, grep or find."
 )
 
 RIG_TOOLS_PROMPT = (
@@ -86,8 +86,9 @@ RIG_EXEC_PROMPT = (
     "The project allowlists these commands for run_command: {commands}. Pass "
     "argv as separate strings: never a shell line, pipe or redirection. The "
     "command runs in the project root with no stdin and no PTY. Prefer "
-    "read-only checks first (git status, docker ps, kubectl get, terraform "
-    "plan); explain anything that changes state before running it. Every "
+    "read-only checks first (git status, kubectl get, terraform plan); use "
+    "docker_* for Docker when those tools are available, and explain anything "
+    "that changes state before running it. Every "
     "command pauses for approval, and the output is streamed to the user and "
     "saved as a run artifact. sudo is refused by the local runner: use "
     "ssh_run_command when a remote host needs it."
@@ -99,10 +100,12 @@ RIG_SSH_PROMPT = (
     "ssh_search_workspace to inspect files on that host instead of guessing. "
     "They read only inside the remote workspace and refuse secret files. The "
     "remote host is a different machine from the local project folder, so say "
-    "which one an answer comes from. Never answer a question about the remote "
-    "host with infra_* or docker_* values: those tools read the local machine. "
-    "Stay inside the remote workspace and do not list home directories, "
-    "sibling projects or unrelated host state unless the user asks for it."
+    "which one an answer comes from. infra_* reads the local machine only; "
+    "docker_* follows this SSH target while it is enabled and remote commands "
+    "are allowed, so use docker_* for Docker on either host. Stay inside the "
+    "remote workspace and do not list "
+    "home directories, sibling projects or unrelated host state unless the "
+    "user asks for it."
 )
 
 RIG_SSH_SETUP_PROMPT = (
@@ -130,9 +133,11 @@ RIG_SSH_EXEC_PROMPT = (
     "command allowlist: {commands}. It runs through the remote login shell "
     "with no stdin or PTY, and every argument is quoted. Prefer read-only "
     "checks, explain changes before running them, and expect a per-call "
-    "approval. sudo is available when it is on the allowlist, but it must be "
-    "passwordless on the host: pass -n to fail fast instead of waiting for a "
-    "prompt that cannot be answered."
+    "approval. When docker_* tools are bound, use them for Docker on this host "
+    "instead of wrapping docker ps, docker logs or docker inspect in "
+    "ssh_run_command. sudo is available when it is on the allowlist, but it "
+    "must be passwordless on the host: pass -n to fail fast instead of waiting "
+    "for a prompt that cannot be answered."
 )
 
 RIG_INFRA_PROMPT = (
@@ -140,7 +145,7 @@ RIG_INFRA_PROMPT = (
     "infra_network, infra_ports, infra_processes and infra_services describe "
     "the local machine where the agent runs. They are not the project folder "
     "and not the SSH target, so name the local host in the answer and never "
-    "present these numbers as VPS or remote values. For remote resources use "
+    "present these numbers as VPS or remote values. For remote host facts use "
     "ssh_run_command with uptime, free, df and nproc; do not substitute local "
     "numbers when that command is unavailable. Prefer a tool over guessing, "
     "and report tool errors instead of inventing facts."
@@ -149,9 +154,11 @@ RIG_INFRA_PROMPT = (
 RIG_DOCKER_PROMPT = (
     "Read-only Docker tools are enabled: docker_overview, docker_containers, "
     "docker_inspect, docker_logs, docker_stats, docker_images, docker_networks "
-    "and docker_volumes read the local Docker daemon. They cannot start, stop "
-    "or change a container and they never inspect the SSH target; for remote "
-    "Docker use ssh_run_command. Never claim otherwise. Logs can contain "
+    "and docker_volumes read the Docker daemon of the project host: the local "
+    "machine, or the configured SSH target while SSH is enabled and remote "
+    "commands are allowed. They cannot start, stop or change a container and "
+    "never run arbitrary commands. Use them instead of docker ps, docker logs "
+    "or docker inspect through run_command or ssh_run_command. Logs can contain "
     "secrets or personal data, so quote only the lines needed to answer."
 )
 
@@ -209,7 +216,10 @@ RIG_DIAGRAM_PROMPT = (
     "interactive: a click opens a details panel, so fill description with one "
     "or two plain sentences about what that service does, and details with up "
     "to eight short label/value facts about the current service, such as "
-    "runtime, port, repository path, health endpoint, owner or status. Ground "
+    "runtime, port, repository path, health endpoint, owner or status. When a "
+    "tool reported the Docker container, systemd unit or log service name for "
+    "a node, set its service field to that exact name so the user can open the "
+    "service's logs from the diagram. Ground "
     "every description and fact in tool output or the user's message; omit "
     "what you do not know instead of inventing it. When you edit a saved "
     "diagram, keep the descriptions you still need in the replacement spec. "

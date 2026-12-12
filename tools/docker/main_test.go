@@ -208,3 +208,54 @@ func TestDaemonErrorIsReadable(t *testing.T) {
 		t.Fatalf("expected a daemon error, got code %d: %s", code, stderr)
 	}
 }
+
+func TestSSHTargetFromEnv(t *testing.T) {
+	t.Setenv("RIG_DOCKER_SSH_HOST", "")
+	t.Setenv("RIG_DOCKER_SSH_USER", "")
+	target, err := sshTargetFromEnv()
+	if err != nil || target != nil {
+		t.Fatalf("empty env should mean local: %+v %v", target, err)
+	}
+
+	t.Setenv("RIG_DOCKER_SSH_HOST", "vps")
+	t.Setenv("RIG_DOCKER_SSH_USER", "admin")
+	t.Setenv("RIG_DOCKER_SSH_PORT", "2222")
+	t.Setenv("RIG_DOCKER_SSH_IDENTITY", "~/.ssh/vps_admin_ed25519")
+	t.Setenv("RIG_DOCKER_SSH_KNOWN_HOSTS", "~/.ssh/known_hosts")
+	target, err = sshTargetFromEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if target.host != "vps" || target.user != "admin" || target.port != 2222 {
+		t.Fatalf("target: %+v", target)
+	}
+	if target.identity != "~/.ssh/vps_admin_ed25519" {
+		t.Fatalf("identity: %+v", target)
+	}
+	if expandHome("~/.ssh/known_hosts") == "~/.ssh/known_hosts" {
+		t.Fatal("expected ~ to expand or the home lookup to fail")
+	}
+}
+
+func TestSSHTargetRejectsUnsafeValues(t *testing.T) {
+	cases := map[string]map[string]string{
+		"host with space": {"RIG_DOCKER_SSH_HOST": "vps extra"},
+		"host flag":       {"RIG_DOCKER_SSH_HOST": "-oProxyCommand=id"},
+		"missing user":    {"RIG_DOCKER_SSH_HOST": "vps"},
+		"bad user":        {"RIG_DOCKER_SSH_HOST": "vps", "RIG_DOCKER_SSH_USER": "admin;id"},
+		"bad port":        {"RIG_DOCKER_SSH_HOST": "vps", "RIG_DOCKER_SSH_USER": "admin", "RIG_DOCKER_SSH_PORT": "0"},
+	}
+	for name, env := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("RIG_DOCKER_SSH_HOST", "")
+			t.Setenv("RIG_DOCKER_SSH_USER", "")
+			t.Setenv("RIG_DOCKER_SSH_PORT", "")
+			for key, value := range env {
+				t.Setenv(key, value)
+			}
+			if _, err := sshTargetFromEnv(); err == nil {
+				t.Fatal("expected an error")
+			}
+		})
+	}
+}

@@ -49,7 +49,9 @@ destructive tool behind this layer; both pause for a decision.
   block) (`apps/agent/rig_agent/tools.py`). The `bin/rig-infra-*` and
   `bin/rig-docker-*` binaries add read-only host and Docker state when
   `infra.enabled` (and `infra.docker`) opt in; they never pause, because they
-  cannot change anything.
+  cannot change anything. With an SSH target that allows remote commands,
+  `docker_*` reads that host through `ssh HOST docker system dial-stdio`
+  instead of the local daemon.
   Writes and commands are approval-gated; reads are not. A read-only Docker
   command (`docker ps`, `stats`, `inspect`, `logs`, `images`, `networks`,
   `volumes` and the matching `docker compose` reads) counts as a read while

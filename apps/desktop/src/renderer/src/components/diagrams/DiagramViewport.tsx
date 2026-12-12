@@ -30,9 +30,12 @@ const gridFloor = 10
  */
 export function DiagramViewport({
   diagram,
+  onOpenService,
   className,
 }: {
   diagram: DiagramSpec
+  /** Open the selected node's service in the project observability page. */
+  onOpenService?: (service: string) => void
   className?: string
 }) {
   const { interaction, selectedNode, panelId, close } =
@@ -342,6 +345,7 @@ export function DiagramViewport({
             node={selectedNode}
             id={panelId}
             onClose={close}
+            onOpenService={onOpenService}
             className="mt-0 max-h-[60vh] overflow-y-auto bg-card/95 shadow-xl backdrop-blur"
           />
         </div>

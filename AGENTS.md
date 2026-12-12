@@ -83,9 +83,12 @@ still blocks deploy.
   accept SVG or markup from the model. It ranks nodes in arrow order, spaces
   layers, routes arrows and sizes the viewBox on its own, so the model only
   supplies data and short labels; the prompt asks for four to eight nodes and
-  forward arrows. Nodes are focusable buttons: selecting one opens a details
-  panel with its `description` and up to eight `details` label/value facts
-  (runtime, port, path, health endpoint, owner, status). The prompt requires
+  forward arrows. Nodes are focusable buttons: hovering one previews its
+  description and facts, selecting one opens a details panel with its
+  `description` and up to eight `details` label/value facts (runtime, port,
+  path, health endpoint, owner, status), and the panel opens the node's
+  `service` in the Observability page, which filters the log stream to that
+  name. The prompt requires
   those facts to come from tool output, never invention. The desktop loads saved diagrams, charts and tiles from the
   run log before each run and sends them with the request. The system prompt
   carries a compact summary of that baseline, so the agent can answer a
@@ -148,7 +151,11 @@ still blocks deploy.
   (`docker_*`) only with `infra.enabled` and `infra.docker`. Both are read-only:
   `rig-infra-*` reads `/proc`, `/sys` and systemd, while `rig-docker-*` issues only
   GET requests to the Docker Engine API and drops `Config.Env` from inspect.
-  Neither tool writes, runs a shell or accepts arbitrary commands.
+  When an SSH target is enabled with remote commands, `docker_*` proxies the same
+  read-only API through `ssh HOST docker system dial-stdio`, so the agent uses
+  `docker_*` for the project host instead of wrapping `docker ps` in
+  `ssh_run_command`. Neither tool writes, runs arbitrary commands or accepts a
+  shell.
 - The SSH session is memory-only in desktop main and is verified with
   `rig-ssh-check` at onboarding, on project open and before a run; it is never
   assumed from the saved file. The chat banner shows connected, connecting and

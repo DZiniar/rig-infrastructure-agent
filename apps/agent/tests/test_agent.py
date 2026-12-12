@@ -41,6 +41,7 @@ from rig_agent.tools import (
     check_ssh_target,
     command_risk,
     docker_read_only,
+    docker_ssh_env,
     exec_commands,
     grant_permission,
     infra_access,
@@ -337,6 +338,25 @@ class PromptTests(unittest.TestCase):
         )
         self.assertIn("infra_overview", prompt)
         self.assertIn("docker_containers", prompt)
+        self.assertIn("configured SSH target", prompt)
+        self.assertIn("instead of docker ps", prompt)
+
+    def test_ssh_prompt_routes_docker_to_the_native_tools(self) -> None:
+        prompt = system_prompt(
+            tools_available=True,
+            workspace_read=False,
+            docker_enabled=True,
+            ssh_target={
+                "user": "rig",
+                "host": "deploy.example.com",
+                "port": 22,
+                "workspace": "/srv/app",
+                "exec": True,
+            },
+            exec_commands=["docker"],
+        )
+        self.assertIn("docker_* follows this SSH target", prompt)
+        self.assertIn("use them for Docker on this host", prompt)
 
     def test_chart_prompt_with_and_without_workspace_tools(self) -> None:
         prompt = system_prompt(tools_available=True, charts=True)
@@ -888,6 +908,89 @@ class InfraToolTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("web", result)
             self.assertIn("running", result)
             self.assertIn("healthy", result)
+
+    async def test_docker_tools_follow_the_ssh_target(self) -> None:
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as bin_dir:
+            binary = os.path.join(bin_dir, "rig-docker-overview")
+            with open(binary, "w", encoding="utf-8") as handle:
+                handle.write(
+                    "#!/usr/bin/env python3\n"
+                    "import json, os\n"
+                    "print(json.dumps({"
+                    "'serverVersion': os.environ.get('RIG_DOCKER_SSH_HOST', 'local'),"
+                    "'apiVersion': '1.55', 'operatingSystem': '',"
+                    "'containersRunning': 7, 'containersPaused': 0,"
+                    "'containersStopped': 0, 'images': 4, 'cpus': 8,"
+                    "'memoryTotalBytes': 2048,"
+                    "'socket': os.environ.get('RIG_DOCKER_SSH_HOST', 'local')"
+                    "}))\n"
+                )
+            os.chmod(binary, 0o755)
+            permissions = {
+                "read": {"workspace": True},
+                "infra": {"enabled": True, "docker": True},
+                "ssh": {
+                    "enabled": True,
+                    "host": "vps",
+                    "port": 2222,
+                    "user": "admin",
+                    "workspace": "/srv/app",
+                    "exec": True,
+                },
+            }
+            with patch.dict(
+                os.environ, {"RIG_DOCKER_OVERVIEW_BINARY": binary}
+            ):
+                specs = build_workspace_tools(root, permissions)
+            tool = next(
+                spec.tool for spec in specs if spec.tool.name == "docker_overview"
+            )
+            result = await tool.ainvoke({})
+            self.assertIn("Docker vps", result)
+            self.assertIn("ssh://admin@vps", result)
+            self.assertEqual(
+                docker_ssh_env(ssh_target(permissions))[
+                    "RIG_DOCKER_SSH_PORT"
+                ],
+                "2222",
+            )
+
+    async def test_docker_tools_need_remote_commands_for_an_ssh_target(self) -> None:
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as bin_dir:
+            docker = self.fake_binaries(
+                bin_dir,
+                (
+                    "rig-docker-overview",
+                    "rig-docker-containers",
+                    "rig-docker-inspect",
+                    "rig-docker-logs",
+                    "rig-docker-stats",
+                    "rig-docker-images",
+                    "rig-docker-networks",
+                    "rig-docker-volumes",
+                ),
+                "{'containers':[],'total':0}",
+            )
+            permissions = {
+                "read": {"workspace": True},
+                "infra": {"enabled": True, "docker": True},
+                "ssh": {
+                    "enabled": True,
+                    "host": "vps",
+                    "port": 22,
+                    "user": "admin",
+                    "workspace": "/srv/app",
+                    "exec": False,
+                },
+            }
+            with patch.dict(os.environ, docker):
+                specs = build_workspace_tools(root, permissions)
+            tool = next(
+                spec.tool for spec in specs if spec.tool.name == "docker_containers"
+            )
+            with self.assertRaises(ToolException) as caught:
+                await tool.ainvoke({"all": True, "limit": 10})
+            self.assertIn("ssh_exec", str(caught.exception))
 
     def test_infra_switches_are_conservative(self) -> None:
         self.assertEqual(infra_access(None), (False, False))

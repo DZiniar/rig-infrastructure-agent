@@ -577,7 +577,10 @@ async def run_agent(body: RunRequest, request: Request) -> AsyncIterator[bytes]:
     commands = exec_commands(permissions_payload)
     remote = ssh_target(permissions_payload)
     infra_enabled, docker_enabled = infra_access(permissions_payload)
-    ssh_available = any(spec.tool.name.startswith("ssh_") for spec in specs)
+    bound = {spec.tool.name for spec in specs}
+    infra_enabled = infra_enabled and "infra_overview" in bound
+    docker_enabled = docker_enabled and "docker_overview" in bound
+    ssh_available = any(name.startswith("ssh_") for name in bound)
     if not ssh_available:
         remote = None
     prompt = system_prompt(

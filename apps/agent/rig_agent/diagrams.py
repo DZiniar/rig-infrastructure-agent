@@ -56,6 +56,9 @@ NodeFactLabel = Annotated[
 NodeFactValue = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)
 ]
+NodeService = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)
+]
 DiagramTitle = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)
 ]
@@ -107,6 +110,14 @@ class DiagramNode(BaseModel):
             "Up to eight short facts shown when the user clicks the node, for "
             "example port, runtime, repository path, health endpoint, owner or "
             "status. Use only facts from tool output or the user."
+        ),
+    )
+    service: NodeService | None = Field(
+        default=None,
+        description=(
+            "Observability identity of this node: the exact Docker container, "
+            "systemd unit, Loki or Prometheus service name returned by a tool. "
+            "The user can open that service's logs from the node."
         ),
     )
     fields: list[ClassLine] | None = Field(
@@ -226,6 +237,8 @@ def diagram_spec(payload: RenderDiagramInput) -> dict[str, Any]:
                 {"label": detail.label, "value": detail.value}
                 for detail in node.details
             ]
+        if node.service:
+            entry["service"] = node.service
         if node.fields:
             entry["fields"] = list(node.fields)
         if node.methods:
@@ -378,8 +391,11 @@ def build_diagram_tools(
             "node's description with one or two sentences about what the "
             "service does, and details with up to eight short label/value "
             "facts such as runtime, port, repository path, health endpoint, "
-            "owner or status. Use only facts from tool output or the user; "
-            "omit what you do not know instead of inventing it. To edit an "
+            "owner or status. When a tool reported the container, unit or log "
+            "service name for a node, set its service field to that exact name "
+            "so the user can open the service's logs from the diagram. Use only "
+            "facts from tool output or the user; omit what you do not know "
+            "instead of inventing it. To edit an "
             "existing diagram, call read_diagrams first, then pass its id and "
             "the full replacement spec, including the descriptions you want to "
             "keep; the saved diagram is updated in place "
@@ -387,9 +403,10 @@ def build_diagram_tools(
             "and 32 arrows, but prefer far fewer. Example: title='Checkout "
             "flow', kind='flow', nodes=[{id:'web',label:'Web app',"
             "kind:'actor'},{id:'api',label:'Checkout API',kind:'service',"
-            "detail:'payments-svc',description:'Validates carts and creates "
-            "orders.',details:[{label:'Runtime',value:'Node 22'},{label:"
-            "'Port',value:'8080'}]},{id:'db',label:'Orders DB',"
+            "detail:'payments-svc',service:'checkout-api',"
+            "description:'Validates carts and creates orders.',details:[{label:"
+            "'Runtime',value:'Node 22'},{label:'Port',value:'8080'}]},"
+            "{id:'db',label:'Orders DB',"
             "kind:'database',detail:'Postgres'}], edges=[{from:'web',to:'api',"
             "label:'POST /checkout'},{from:'api',to:'db',label:'insert'}]."
         ),

@@ -18,7 +18,10 @@ import { LoginScreen } from '@/components/LoginScreen'
 import { NewProjectDialog } from '@/components/NewProjectDialog'
 import { OnboardingDialog } from '@/components/OnboardingDialog'
 import { DiagramsPage } from '@/components/pages/DiagramsPage'
-import { ObservabilityPage } from '@/components/pages/ObservabilityPage'
+import {
+  ObservabilityPage,
+  type ObservabilityFocus,
+} from '@/components/pages/ObservabilityPage'
 import { OverviewPage } from '@/components/pages/OverviewPage'
 import { PermissionsPage } from '@/components/pages/PermissionsPage'
 import { RecentActionsPage } from '@/components/pages/RecentActionsPage'
@@ -58,6 +61,9 @@ export default function App() {
   const [projects, setProjects] = useState<Project[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
   const [page, setPage] = useState<WorkspacePage>('chat')
+  // A service opened from a diagram node; the Observability page filters to it.
+  const [observabilityFocus, setObservabilityFocus] =
+    useState<ObservabilityFocus | null>(null)
   const [threads, setThreads] = useState<Record<string, UiMessage[]>>({})
   /** Conversations per project, newest activity first. */
   const [conversations, setConversations] = useState<Record<string, Thread[]>>(
@@ -709,8 +715,15 @@ export default function App() {
         page={page}
         appInfo={appInfo}
         account={account}
-        onSelect={setActiveId}
-        onNavigate={setPage}
+        onSelect={(projectId) => {
+          setActiveId(projectId)
+          setObservabilityFocus(null)
+        }}
+        onNavigate={(next) => {
+          setPage(next)
+          // Only a diagram node sets a focus; leaving it clears the filter.
+          setObservabilityFocus(null)
+        }}
         onCreate={() => setDialogOpen(true)}
         onDelete={(project) => {
           setDeleteError(null)
@@ -752,6 +765,10 @@ export default function App() {
             onCompact={compactConversation}
             onCancel={cancelRun}
             onNavigate={setPage}
+            onOpenService={(service) => {
+              setObservabilityFocus({ service, nonce: Date.now() })
+              setPage('observability')
+            }}
             onApproval={respondToApproval}
             onCreateProject={() => setDialogOpen(true)}
           />
@@ -766,6 +783,10 @@ export default function App() {
           <DiagramsPage
             project={activeProject}
             onCreateProject={() => setDialogOpen(true)}
+            onOpenService={(service) => {
+              setObservabilityFocus({ service, nonce: Date.now() })
+              setPage('observability')
+            }}
           />
         ) : null}
         {page === 'actions' ? (
@@ -778,6 +799,7 @@ export default function App() {
           <ObservabilityPage
             project={activeProject}
             onCreateProject={() => setDialogOpen(true)}
+            focus={observabilityFocus}
           />
         ) : null}
         {page === 'permissions' ? (

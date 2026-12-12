@@ -10,6 +10,8 @@ import {
 
 type DiagramCardProps = {
   diagram: DiagramSpec
+  /** Open the selected node's service in the project observability page. */
+  onOpenService?: (service: string) => void
   className?: string
 }
 
@@ -17,7 +19,11 @@ type DiagramCardProps = {
  * Draw one agent diagram inline, inside chat. The Diagrams page renders the
  * same drawing in a pannable full-screen canvas instead.
  */
-export function DiagramCard({ diagram, className }: DiagramCardProps) {
+export function DiagramCard({
+  diagram,
+  onOpenService,
+  className,
+}: DiagramCardProps) {
   const { interaction, selectedNode, panelId, inspectable, close } =
     useDiagramSelection(diagram)
 
@@ -51,6 +57,7 @@ export function DiagramCard({ diagram, className }: DiagramCardProps) {
           node={selectedNode}
           id={panelId}
           onClose={close}
+          onOpenService={onOpenService}
         />
       ) : null}
     </figure>

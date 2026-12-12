@@ -241,7 +241,7 @@ make test-go     # go test ./...
 | `rig-infra-ports [--max N]` | listening sockets with the owning process when the OS allows it |
 | `rig-infra-processes [--limit N] [--sort rss\|cpu]` | top processes by memory or CPU time |
 | `rig-infra-services [--user]` | systemd units and their state |
-| `rig-docker-overview`, `-containers`, `-inspect`, `-logs`, `-stats`, `-images`, `-networks`, `-volumes` | read-only Docker daemon state over the Engine API; inspect drops `Config.Env` |
+| `rig-docker-overview`, `-containers`, `-inspect`, `-logs`, `-stats`, `-images`, `-networks`, `-volumes` | read-only Docker daemon state over the Engine API, locally or through the configured SSH host; inspect drops `Config.Env` |
 
 The agent wraps each command as a LangGraph tool (`list_directory`, `read_file`,
 `search_workspace`, `write_file`, `run_command`, the `ssh_*` variants, the
@@ -249,10 +249,14 @@ The agent wraps each command as a LangGraph tool (`list_directory`, `read_file`,
 binary plus a thin Python wrapper; the wire protocol and the renderer do not
 change. Host inventory is opt-in with `infra.enabled`; Docker state needs both
 `infra.enabled` and `infra.docker`. Both are read-only, so they never pause for
-an approval. The same switch also lets the allowlisted `run_command` and
-`ssh_run_command` run read-only Docker calls (`docker ps`, `stats`, `inspect`,
-`logs`, `images`, `networks`, `volumes`, `docker compose ps`/`logs`/`config`)
-without a per-call card; state-changing Docker commands still ask.
+an approval. When the project has an SSH target with remote commands enabled,
+`docker_*` follows that host: `rig-docker-*` proxies the read-only Engine API
+through `ssh HOST docker system dial-stdio`, so the agent uses the Docker tools
+instead of wrapping `docker ps` in `ssh_run_command`. The same switch also lets
+the allowlisted `run_command` and `ssh_run_command` run read-only Docker calls
+(`docker ps`, `stats`, `inspect`, `logs`, `images`, `networks`, `volumes`,
+`docker compose ps`/`logs`/`config`) without a per-call card; state-changing
+Docker commands still ask.
 
 The agent can also draw charts with `render_chart` and headline metric tiles
 with `render_stats`. Both are pure Python tools because they read no files and
@@ -271,9 +275,13 @@ messages. The desktop ranks nodes in the direction of the arrows, spaces the
 layers, routes arrows around the boxes and labels every edge, so the model
 only supplies short labels and structure; the prompt asks for four to eight
 nodes and forward arrows instead of one crowded picture. Nodes are
-interactive: selecting a box opens a panel with the service description and
-short facts such as runtime, port, repository path, health endpoint, owner or
-status, and the agent is told to fill those from tool output only, omitting
+interactive: hovering a box previews its description and facts, and selecting
+one opens a panel with the service description and short facts such as runtime,
+port, repository path, health endpoint, owner or status. The panel also opens
+the node's service in the Observability page: the agent stores the exact Docker
+container, systemd unit or log service name in the node's `service` field, and
+the page filters the log stream to it (older diagrams fall back to matching the
+node label). The agent is told to fill those from tool output only, omitting
 what it cannot verify. Every diagram is saved to the project's run log and
 listed on the Diagrams page, again with no mock content. Each diagram has a
 stable id. The page shows one saved diagram at a time on a full-screen canvas:
@@ -327,19 +335,19 @@ docker compose up --build
 
 SQLite lives in the `rig-data` volume. `ADMIN_URL` points the portal at the
 backoffice; `APP_ORIGINS` must contain both public origins. Replace the compose
-`BETTER_AUTH_SECRET` outside local development. For SSH tools in Docker, mount
-the agent's key, `known_hosts` and ssh-agent socket (or set `identityFile` to a
-mounted key) into the `agent` service; the host paths in the permissions file
-are read inside that container. The frontend images proxy
+`BETTER_AUTH_SECRET` outside local development. For SSH and remote Docker tools
+in Docker, mount the agent's key, `known_hosts` and ssh-agent socket (or set
+`identityFile` to a mounted key) into the `agent` service; the host paths in the
+permissions file are read inside that container. The frontend images proxy
 `/api` to `api`, so only `web` and `admin` need to be exposed by a host reverse
 proxy.
 
 ## Demo target
 
-`examples/checkout-lab` is a self-contained mock platform for trying the project
-view against something that looks real: gateway, catalog, orders, payments,
-notifications, a logger and a tiny random-log generator, with health checks,
-tokens and webhook verification.
+`examples/checkout-lab` is a self-contained mock shop for trying the project
+view against something that looks real: a storefront served by the gateway,
+catalog, orders, payments, notifications, a logger and a simulated shopper,
+with a real request chain, health checks, tokens and webhook verification.
 
 ```sh
 cd examples/checkout-lab
