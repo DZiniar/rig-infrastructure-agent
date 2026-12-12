@@ -395,6 +395,10 @@ async def pump_graph(
                     "detail": details.pop(run_id, "denied or failed"),
                     "state": "error",
                 }
+                raw_error = (event.get("data") or {}).get("error")
+                error_text = " ".join(str(raw_error or "").split())
+                if error_text:
+                    tool["output"] = error_text[:4000]
                 risk = tool_risk(name, args, risks, docker_read)
                 if risk:
                     tool["risk"] = risk

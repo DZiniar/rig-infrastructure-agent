@@ -8,6 +8,9 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from langchain_core.tools import ToolException
+from langgraph.errors import GraphRecursionError
+
 from rig_agent.agents import (
     RIG_CHART_PROMPT,
     RIG_DIAGRAM_PROMPT,
@@ -46,8 +49,6 @@ from rig_agent.tools import (
     validate_argv,
     write_permissions,
 )
-from langchain_core.tools import ToolException
-from langgraph.errors import GraphRecursionError
 
 
 class EncodeTests(unittest.TestCase):
@@ -234,6 +235,34 @@ class PumpGraphTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(done["output"], "$ fake\ndone")
         self.assertEqual(done["detail"], "uptime")
+
+    async def test_tool_errors_keep_the_message(self) -> None:
+        events = await self.collect(
+            [
+                {
+                    "event": "on_tool_start",
+                    "name": "observability_logs",
+                    "run_id": "t3",
+                    "data": {"input": {"query": "web"}},
+                },
+                {
+                    "event": "on_tool_error",
+                    "name": "observability_logs",
+                    "run_id": "t3",
+                    "data": {
+                        "error": ToolException(
+                            "Loki is not configured for this project."
+                        )
+                    },
+                },
+            ]
+        )
+        failed = next(
+            event["tool"]
+            for event in events
+            if event["type"] == "tool" and event["tool"]["state"] == "error"
+        )
+        self.assertIn("Loki is not configured", failed["output"])
 
 
 class RecursionTests(unittest.IsolatedAsyncioTestCase):
